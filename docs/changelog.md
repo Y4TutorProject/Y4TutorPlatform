@@ -13,6 +13,7 @@
 - Added moderation to the architecture overview, API overview and backup runbook.
 - Documented the report record, the signed internal report API and `MODERATION_SHARED_SECRET`.
 - Documented reporting messages from chat, the messaging report route and its moderation settings.
+- Documented the encrypted copy of reported messages, `MODERATION_KEY` and decision log entry 019.
 - Documented the college admin and platform admin roles and the platform admin script.
 - Documented the platform dashboard, platform API routes and the college list for platform admins.
 - Added the admin role decision log entry and test coverage notes.

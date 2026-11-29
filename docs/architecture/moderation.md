@@ -4,7 +4,6 @@
 admin tickets made from them. Other services file reports through a signed
 internal API. Later tickets add the rest:
 
-- YGPT-101 - a secure copy of the reported message for moderators
 - YGPT-102 - endpoints for admins to fetch reports
 - YGPT-103 - duplicate and rate-limit checks
 - YGPT-78 - the admin ticket system, including routing tickets to college or platform admins
@@ -25,10 +24,34 @@ use `http://localhost:5057`. Through the gateway the API is at `/api/moderation/
 | `chatId` | Chat the message is in. Required for message reports, empty for reviews |
 | `reason` | `harassment`, `spam`, `inappropriate` or `other` |
 | `details` | Optional text from the reporter, up to 1000 characters |
+| `content` | Copy of the reported message: `text`, `fileName` and `sentAt`. Required for message reports. Encrypted in the database |
 | `status` | `open` when filed, `closed` when dealt with |
 | `createdAt` | UTC timestamp, set by the service |
 
-The report does not hold the message text yet. That is added in YGPT-101.
+## Reported message copy
+
+Messaging stores messages encrypted with `MESSAGING_KEY`, and a message could
+be deleted after it is reported. So each message report keeps its own copy of
+the message, which messaging decrypts and sends with the report:
+
+```json
+{
+  "text": "The reported message",
+  "fileName": null,
+  "sentAt": "2026-11-29T09:00:00+00:00"
+}
+```
+
+`text` can be empty for a file message, but then `fileName` is required. The
+text can be up to 5000 characters, the longest message messaging accepts. Only
+the file name is copied, not the file.
+
+Before saving, the moderation service encrypts the copy with AES-256-GCM using
+`MODERATION_KEY`, the same method messaging uses. The moderation service never
+needs `MESSAGING_KEY`, and only reported messages are copied. The copy is not
+returned when a report is filed; admins will read it through YGPT-102. If the
+copy cannot be decrypted, for example because the key changed, the report
+loads with `content` set to `null`.
 
 ## API
 
@@ -73,6 +96,17 @@ Shared with the services that file reports (messaging, and later reviews). Gener
 ```sh
 python3 -c 'import secrets; print(secrets.token_hex(32))'
 ```
+
+MODERATION_KEY
+A base64-encoded 32-byte key for encrypting reported message copies. The
+service does not start without a valid key. Generate it with:
+
+```sh
+python3 -c 'import base64,secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())'
+```
+
+Keep this key stable and back it up separately. Saved copies cannot be read
+without the same key.
 
 ## Tests
 

@@ -217,3 +217,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Store reports in the messaging database, or keep tickets in the users or college service.
 
 **Trade-off:** Another service and database to run. Reports need a copy of the reported message, because messaging stores messages encrypted (YGPT-101).
+
+## 019 - Keep an encrypted copy of reported messages
+
+**Date:** 2026-11-29
+
+**Decision:** When a message is reported, messaging sends a decrypted copy of its text, file name and sent time with the report. The moderation service encrypts the copy with its own `MODERATION_KEY` (AES-256-GCM, as messaging uses) before saving it, and leaves it out of the filing response.
+
+**Why:** Moderators need to see what was reported even if the message is deleted later. A separate key means moderation never holds `MESSAGING_KEY`, and only reported messages are copied out of messaging.
+
+**Other options:** Store only the message ID and have moderation ask messaging for the text, give moderation `MESSAGING_KEY`, or store the copy in plain text.
+
+**Trade-off:** Another key to manage and back up. The file itself is not copied, only its name.

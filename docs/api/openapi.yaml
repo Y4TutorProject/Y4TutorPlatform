@@ -1662,6 +1662,26 @@ components:
         details:
           type: string
           maxLength: 1000
+        content:
+          type:
+          - object
+          - 'null'
+          description: Copy of the reported message. Required for message reports. Stored encrypted and
+            not returned when a report is filed.
+          properties:
+            text:
+              type: string
+              maxLength: 5000
+            fileName:
+              type:
+              - string
+              - 'null'
+              maxLength: 255
+            sentAt:
+              type: string
+          required:
+          - text
+          - sentAt
       required:
       - source
       - reporterId

@@ -39,6 +39,12 @@ python3 -c 'import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_
 
 Set that value as `LMS_ENCRYPTION_KEY`. Keep this stable if you wish to keep using the saved LMS credentials
 
+Generate the moderation key the same way as `MESSAGING_KEY`, and set it as `MODERATION_KEY`. The moderation service does not start without it:
+
+```sh
+python3 -c 'import base64,secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())'
+```
+
 For local HTTP, ensure theses settings are set
 
 ```sh

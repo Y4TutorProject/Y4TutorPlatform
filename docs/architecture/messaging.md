@@ -220,7 +220,10 @@ Messaging checks that the session user is a member of the chat and that the
 message is in that chat and was sent by the other member. It then files the
 report with the [moderation service](moderation.md), signed with
 `MODERATION_SHARED_SECRET`. The report includes the user's college, which
-`/mychats/me` saves in the messaging session from the dashboard's user context.
+`/mychats/me` saves in the messaging session from the dashboard's user context,
+and a decrypted copy of the message's text, file name and sent time. Moderation
+encrypts the copy again with its own key. See
+[reported message copy](moderation.md#reported-message-copy).
 
 | Result | When |
 |---|---|
