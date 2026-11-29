@@ -275,6 +275,9 @@ def create_app(config=None):
                 "source": "message",
                 "reporterId": user_id,
                 "reportedUserId": _id(message.senderId),
+                # So admins see names, not just IDs. Saved in the session by /mychats/me.
+                "reporterUsername": session.get("usernames", {}).get(user_id),
+                "reportedUsername": session.get("usernames", {}).get(_id(message.senderId)),
                 "collegeId": session.get("college"),
                 "targetId": _id(message.id),
                 "chatId": chat_id,

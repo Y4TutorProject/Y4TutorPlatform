@@ -538,6 +538,47 @@ paths:
           $ref: '#/components/responses/Conflict'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /api/users/users/{user_id}/suspend:
+    post:
+      tags:
+      - Users
+      summary: Suspend an account
+      operationId: suspendUser
+      description: Platform admins can suspend anyone except platform admins. College admins can suspend
+        students and tutors in their own college. Nobody can suspend themselves. Called by the
+        moderation service when a ticket is resolved.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The account is suspended.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/colleges/college:
     get:
       tags:
@@ -1475,6 +1516,269 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /api/moderation/tickets:
+    get:
+      tags:
+      - Moderation
+      summary: List tickets for an admin
+      operationId: listTickets
+      description: College admins get their college's tickets; platform admins get escalated tickets and
+        tickets with no college. Most recently updated first.
+      security:
+      - UsersSession: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [open, in_progress, resolved, dismissed]
+      responses:
+        '200':
+          description: The admin's tickets.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tickets:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Ticket'
+                required:
+                - tickets
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/moderation/tickets/summary:
+    get:
+      tags:
+      - Moderation
+      summary: Count active tickets per college
+      operationId: getTicketSummary
+      description: Platform admins only. Used by the platform dashboard's college cards.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Open and escalated counts per college ID, and tickets with no college.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  colleges:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        open:
+                          type: integer
+                        escalated:
+                          type: integer
+                  noCollege:
+                    type: integer
+                required:
+                - colleges
+                - noCollege
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/moderation/tickets/{ticket_id}:
+    get:
+      tags:
+      - Moderation
+      summary: Get a ticket with its reports
+      operationId: getTicket
+      description: Includes each report with its decrypted message copy, and canAct, which says whether
+        this admin can change the ticket.
+      security:
+      - UsersSession: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The ticket and its reports.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Ticket'
+                - type: object
+                  properties:
+                    reports:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Report'
+                    canAct:
+                      type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/moderation/tickets/{ticket_id}/notes:
+    post:
+      tags:
+      - Moderation
+      summary: Add an internal note
+      operationId: addTicketNote
+      description: Only admins who can act on the ticket.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '201':
+          description: The updated ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The ticket is already resolved or dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/tickets/{ticket_id}/status:
+    post:
+      tags:
+      - Moderation
+      summary: Change a ticket's status
+      operationId: changeTicketStatus
+      description: Resolved and dismissed are final and close the ticket's reports. suspendUser asks the users API to suspend the reported user; if that fails the ticket is not changed (403, 404 or 502).
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [in_progress, resolved, dismissed]
+                note:
+                  type: string
+                  maxLength: 2000
+                suspendUser:
+                  type: boolean
+                  description: Only with status resolved.
+              required:
+              - status
+      responses:
+        '200':
+          description: The updated ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The ticket is already resolved or dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/tickets/{ticket_id}/escalate:
+    post:
+      tags:
+      - Moderation
+      summary: Escalate a ticket to platform admins
+      operationId: escalateTicket
+      description: College admins only. The ticket becomes read-only for the college.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: The updated ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The ticket is already resolved or dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/lms/college/{college_id}/lms/import:
     parameters:
     - name: college_id
@@ -1743,6 +2047,16 @@ components:
         reportedUserId:
           type: string
           description: Must be different from reporterId.
+        reporterUsername:
+          type:
+          - string
+          - 'null'
+          maxLength: 50
+        reportedUsername:
+          type:
+          - string
+          - 'null'
+          maxLength: 50
         collegeId:
           type:
           - string
@@ -1792,6 +2106,77 @@ components:
       - reportedUserId
       - targetId
       - reason
+    Ticket:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        source:
+          type: string
+          enum: [message, review]
+        targetId:
+          type: string
+        chatId:
+          type: [string, 'null']
+        reportedUserId:
+          type: string
+        reportedUsername:
+          type: [string, 'null']
+        collegeId:
+          type: [string, 'null']
+        level:
+          type: string
+          enum: [college, platform]
+        status:
+          type: string
+          enum: [open, in_progress, resolved, dismissed]
+        reportIds:
+          type: array
+          items:
+            type: string
+        reportCount:
+          type: integer
+        reasons:
+          type: array
+          items:
+            type: string
+        notes:
+          type: array
+          items:
+            type: object
+            properties:
+              authorId:
+                type: string
+              authorUsername:
+                type: [string, 'null']
+              text:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+        escalatedAt:
+          type: [string, 'null']
+          format: date-time
+        resolution:
+          type: [object, 'null']
+          properties:
+            byId:
+              type: string
+            byUsername:
+              type: [string, 'null']
+            suspendedUser:
+              type: boolean
+            at:
+              type: string
+              format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, source, targetId, reportedUserId, level, status, reportIds, reportCount, reasons, notes, createdAt, updatedAt]
     Report:
       allOf:
       - $ref: '#/components/schemas/ReportCreate'

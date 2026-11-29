@@ -24,6 +24,7 @@
       <div><dt>Suspended accounts</dt><dd>{{ summary.by_status.get('suspended', 0) }}</dd></div>
       <div><dt>Colleges</dt><dd>{{ colleges | length }}</dd></div>
       <div><dt>Active colleges</dt><dd>{{ college_statuses.get('active', 0) }}</dd></div>
+      <div><dt>Tickets with no college</dt><dd>{{ tickets_without_college if tickets_without_college is not none else '–' }}</dd></div>
     </dl>
     {% else %}
     <p class="mb-0">Account counts are unavailable. The users service could not be reached.</p>
@@ -62,10 +63,13 @@
             <div><dt>Students</dt><dd>{{ college.accounts.students }}</dd></div>
             <div><dt>Tutors</dt><dd>{{ college.accounts.tutors }}</dd></div>
           </dl>
-          {# Moderation tickets: fill this in when moderation_svc exists (YGPT-76). #}
           <div class="platform-college-tickets">
             <h4>Tickets</h4>
-            <p class="mb-0">No ticket service yet.</p>
+            {% if college.tickets is none %}
+            <p class="mb-0">Ticket counts are unavailable.</p>
+            {% else %}
+            <p class="mb-0">{{ college.tickets.open }} open{% if college.tickets.escalated %} · {{ college.tickets.escalated }} escalated to platform admins{% endif %}</p>
+            {% endif %}
           </div>
         </article>
       </div>
@@ -74,6 +78,8 @@
     {% endif %}
   </div>
 </section>
+
+{% with ticket_scope="platform" %}{% include "_tickets.html" %}{% endwith %}
 
 <section class="card" id="platform-admins" aria-labelledby="platform-admins-title">
   <div class="card-body p-4">

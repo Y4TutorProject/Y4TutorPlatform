@@ -1,6 +1,7 @@
 import json
 from http.cookies import SimpleCookie
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
@@ -24,29 +25,65 @@ class UsersAuthClient:
         self.base_url = base_url.rstrip("/")
         self.opener = build_opener(NoRedirect())
 
+    def _request(self, method, path, session_cookie, user_agent, csrf_token=None):
+        """Send a request to the users API with the browser's session. Returns (status, body)."""
+        cookie = SimpleCookie()
+        cookie["tutor_session"] = session_cookie
+        headers = {"Cookie": cookie.output(header="").strip(), "User-Agent": user_agent}
+        if csrf_token:
+            headers["X-CSRFToken"] = csrf_token
+        if method == "POST":
+            headers["Content-Type"] = "application/json"
+        request = Request(self.base_url + path, headers=headers, method=method,
+                          data=b"{}" if method == "POST" else None)
+        try:
+            with self.opener.open(request, timeout=5) as response:
+                return response.status, json.load(response)
+        except HTTPError as error:
+            try:
+                return error.code, json.load(error)
+            except ValueError:
+                return error.code, {}
+            finally:
+                error.close()
+        except (URLError, OSError, ValueError):
+            raise AuthenticationError("Authentication service temporarily unavailable.", 503) from None
+
+    def _user(self, status, body):
+        if status == 401:
+            raise AuthenticationError("Authentication required.", 401)
+        if status == 400:
+            raise AuthenticationError("Missing, invalid, or expired CSRF token.", 400)
+        if status != 200:
+            raise AuthenticationError("Authentication service temporarily unavailable.", 503)
+        user = body.get("user")
+        if not isinstance(user, dict) or not user.get("email_verified"):
+            raise AuthenticationError("Authentication required.", 401)
+        return user
+
     def authenticate(self, session_cookie, user_agent):
-        """Return the signed-in user from the users API.
+        """Return the signed-in user for a read request.
 
         Raises AuthenticationError with 401 for no or an invalid session, or 503
         if the users API cannot be reached.
         """
         if not session_cookie:
             raise AuthenticationError("Authentication required.", 401)
-        cookie = SimpleCookie()
-        cookie["tutor_session"] = session_cookie
-        request = Request(self.base_url + "/users/me", headers={
-            "Cookie": cookie.output(header="").strip(), "User-Agent": user_agent,
-        })
-        try:
-            with self.opener.open(request, timeout=5) as response:
-                user = json.load(response).get("user")
-        except HTTPError as error:
-            error.close()
-            if error.code == 401:
-                raise AuthenticationError("Authentication required.", 401) from None
-            raise AuthenticationError("Authentication service temporarily unavailable.", 503) from None
-        except (URLError, OSError, ValueError):
-            raise AuthenticationError("Authentication service temporarily unavailable.", 503) from None
-        if not isinstance(user, dict) or not user.get("email_verified"):
-            raise AuthenticationError("Authentication required.", 401)
-        return user
+        return self._user(*self._request("GET", "/users/me", session_cookie, user_agent))
+
+    def verify(self, session_cookie, user_agent, csrf_token):
+        """Return the signed-in user for a write, after the users API checks the CSRF token.
+
+        Raises AuthenticationError with 400 for a bad CSRF token, as well as the
+        errors from authenticate.
+        """
+        self.authenticate(session_cookie, user_agent)
+        return self._user(*self._request("POST", "/auth/verify", session_cookie, user_agent, csrf_token))
+
+    def suspend_user(self, session_cookie, user_agent, csrf_token, user_id):
+        """Ask the users API to suspend an account as the signed-in admin.
+
+        The users API decides whether this admin may suspend that account.
+        Returns (status, body).
+        """
+        return self._request("POST", f"/users/{quote(str(user_id), safe='')}/suspend", session_cookie, user_agent, csrf_token)

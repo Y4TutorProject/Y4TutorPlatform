@@ -229,3 +229,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Store only the message ID and have moderation ask messaging for the text, give moderation `MESSAGING_KEY`, or store the copy in plain text.
 
 **Trade-off:** Another key to manage and back up. The file itself is not copied, only its name.
+
+## 020 - One ticket per reported message, handled by college then platform admins
+
+**Date:** 2026-11-29
+
+**Decision:** Reports about the same message or review join one active ticket. Tickets go to the reported college's admins; tickets with no college, and tickets a college admin escalates, go to platform admins. Resolving a ticket can suspend the reported user through a new users endpoint, which checks the admin may suspend that account.
+
+**Why:** Several reports about one message should be handled once, with every reason visible. College admins know their users, so they handle tickets first, with platform admins as the next step. Asking the users service to suspend, with the admin's own session, keeps account rules in the service that owns accounts.
+
+**Other options:** One ticket per report, let platform admins act on every ticket, or let moderation change account status directly.
+
+**Trade-off:** Platform admins do not see a college's tickets until they are escalated. Suspension can only be undone in the database for now. Reports filed before tickets existed have no ticket.

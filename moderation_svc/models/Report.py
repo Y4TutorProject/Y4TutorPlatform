@@ -8,6 +8,8 @@ class Report:
         self.source: ReportSource = ReportSource(reportData['source'])
         self.reporterId: str = reportData['reporterId']
         self.reportedUserId: str = reportData['reportedUserId']
+        self.reporterUsername: str = reportData.get('reporterUsername')
+        self.reportedUsername: str = reportData.get('reportedUsername')
         self.collegeId: str = reportData.get('collegeId')  # None routes to platform admins
         self.targetId: str = reportData['targetId']  # the message or review being reported
         self.chatId: str = reportData.get('chatId')  # only for message reports
@@ -24,6 +26,8 @@ class Report:
             "source": self.source.value,  # store the strings, not the Enums
             "reporterId": self.reporterId,
             "reportedUserId": self.reportedUserId,
+            "reporterUsername": self.reporterUsername,
+            "reportedUsername": self.reportedUsername,
             "collegeId": self.collegeId,
             "targetId": self.targetId,
             "chatId": self.chatId,
