@@ -238,6 +238,7 @@ services:
       - FLASK_ENV=development
       - MONGO_URI=mongodb://admin:password@moderation_db:27017/?authSource=admin
       - MONGO_DB_NAME=moderation_db
+      - MODERATION_SHARED_SECRET=${MODERATION_SHARED_SECRET:-}
     depends_on:
       moderation_db:
         condition: service_healthy
