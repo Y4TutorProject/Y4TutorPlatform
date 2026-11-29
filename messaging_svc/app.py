@@ -15,6 +15,7 @@ from werkzeug.utils import secure_filename
 from dataload import get_last_read_message_id, mark_chat_read, dao
 from models.Chat import Chat
 from models.Message import Message
+from moderation_client import ModerationUnavailable, file_report
 
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", 10 * 1024 * 1024))
 ALLOWED_FILE_MIME_TYPES = {
@@ -44,6 +45,8 @@ def create_app(config=None):
         SECRET_KEY=os.environ.get("SECRET_KEY"),
         DASHBOARD_SHARED_SECRET=os.environ.get("DASHBOARD_SHARED_SECRET"),
         MONGO_FILE_BUCKET_NAME=os.environ.get("MONGO_FILE_BUCKET_NAME"),        
+        MODERATION_API_URL=os.environ.get("MODERATION_API_URL"),
+        MODERATION_SHARED_SECRET=os.environ.get("MODERATION_SHARED_SECRET"),
         MAX_CONTENT_LENGTH=MAX_UPLOAD_BYTES + 64 * 1024,
         SESSION_COOKIE_NAME="messaging_session",
         SESSION_COOKIE_HTTPONLY=True,
@@ -172,6 +175,9 @@ def create_app(config=None):
 
         session["user"] = user_id
         session["usernames"] = usernames
+        # Saved so reports from this user reach their college's admins.
+        college_id = request.get_json(silent=True)["user"].get("college_id")
+        session["college"] = college_id if isinstance(college_id, str) and college_id else None
         chats = load_chats(user_id, usernames)
         return jsonify({"chats": chats}), 200
         
@@ -240,6 +246,50 @@ def create_app(config=None):
         if chat_messages:
             mark_chat_read(user_id, chat_id, chat_messages[-1]["messageId"])
         return jsonify({"success": True})
+
+    @app.route("/mychats/chat/<chat_id>/messages/<message_id>/report", methods=["POST"])
+    def report_message(chat_id: str, message_id: str):
+        """Report the other member's message to the moderation service."""
+        chat_id = _id(chat_id)
+        user_id = session.get("user")
+        chat = dao.get_chat(chat_id)
+        if (
+            user_id is None
+            or chat is None
+            or user_id not in {_id(member_id) for member_id in chat.members}
+        ):
+            return jsonify({"error": "Chat not found"}), 404
+
+        message = dao.get_message(_id(message_id))
+        if message is None or _id(message.chatId) != chat_id:
+            return jsonify({"error": "Message not found"}), 404
+        if _id(message.senderId) == user_id:
+            return jsonify({"error": "You cannot report your own message"}), 400
+
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Expected a JSON object"}), 400
+
+        try:
+            status, body = file_report(app.config, {
+                "source": "message",
+                "reporterId": user_id,
+                "reportedUserId": _id(message.senderId),
+                "collegeId": session.get("college"),
+                "targetId": _id(message.id),
+                "chatId": chat_id,
+                "reason": data.get("reason"),
+                "details": data.get("details"),
+            })
+        except ModerationUnavailable as error:
+            app.logger.warning("Could not file report: %s", error)
+            return jsonify({"error": "Reporting is unavailable. Please try again later."}), 503
+        if status == 400:
+            return jsonify({"error": body.get("error", "Invalid report")}), 400
+        if status != 201:
+            app.logger.warning("Moderation service refused report with status %s", status)
+            return jsonify({"error": "Reporting is unavailable. Please try again later."}), 503
+        return jsonify({"reportId": body.get("id"), "status": body.get("status")}), 201
 
     @app.route("/mychats/chat/<chat_id>/files", methods=["POST"])
     def upload_chat_file(chat_id: str):
