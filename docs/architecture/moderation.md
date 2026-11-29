@@ -2,12 +2,9 @@
 
 `moderation_svc` stores reports about messages and reviews, and will store the
 admin tickets made from them. Other services file reports through a signed
-internal API. Later tickets add the rest:
+internal API, and admins read them through the gateway. Later tickets add the
+rest:
 
-- YGPT-99 - a **Report** action in chat that calls this service through messaging
-- YGPT-101 - a secure copy of the reported message for moderators
-- YGPT-102 - endpoints for admins to fetch reports
-- YGPT-103 - duplicate and rate-limit checks
 - YGPT-78 - the admin ticket system, including routing tickets to college or platform admins
 
 From Docker containers use `http://moderation_svc:5000`. From the host machine
@@ -26,16 +23,42 @@ use `http://localhost:5057`. Through the gateway the API is at `/api/moderation/
 | `chatId` | Chat the message is in. Required for message reports, empty for reviews |
 | `reason` | `harassment`, `spam`, `inappropriate` or `other` |
 | `details` | Optional text from the reporter, up to 1000 characters |
+| `content` | Copy of the reported message: `text`, `fileName` and `sentAt`. Required for message reports. Encrypted in the database |
 | `status` | `open` when filed, `closed` when dealt with |
 | `createdAt` | UTC timestamp, set by the service |
 
-The report does not hold the message text yet. That is added in YGPT-101.
+## Reported message copy
+
+Messaging stores messages encrypted with `MESSAGING_KEY`, and a message could
+be deleted after it is reported. So each message report keeps its own copy of
+the message, which messaging decrypts and sends with the report:
+
+```json
+{
+  "text": "The reported message",
+  "fileName": null,
+  "sentAt": "2026-11-29T09:00:00+00:00"
+}
+```
+
+`text` can be empty for a file message, but then `fileName` is required. The
+text can be up to 5000 characters, the longest message messaging accepts. Only
+the file name is copied, not the file.
+
+Before saving, the moderation service encrypts the copy with AES-256-GCM using
+`MODERATION_KEY`, the same method messaging uses. The moderation service never
+needs `MESSAGING_KEY`, and only reported messages are copied. The copy is not
+returned when a report is filed or listed; admins read it from `/reports/<id>`. If the
+copy cannot be decrypted, for example because the key changed, the report
+loads with `content` set to `null`.
 
 ## API
 
 | Method | Path | Result |
 |---|---|---|
-| `POST` | `/internal/reports` | `201` with the new report, `400` if fields are missing or invalid, or `401` if the signature is wrong |
+| `POST` | `/internal/reports` | `201` with the new report, `400` if fields are missing or invalid, `401` if the signature is wrong, `409` if already reported, or `429` if over the report limit |
+| `GET` | `/reports` | `200` with the reports the admin may see, newest first, without `content` |
+| `GET` | `/reports/<id>` | `200` with the report and its decrypted `content`, or `404` |
 | `GET` | `/health` | `200` with `{"status": "healthy"}` |
 
 Every path under `/internal/` needs `X-Moderation-Signature`: the HMAC-SHA256
@@ -43,13 +66,50 @@ hex digest of the raw request body using `MODERATION_SHARED_SECRET`. This is
 the same check the sessions service uses for the dashboard, with a separate
 secret. If the secret is not set, every internal request is refused.
 
-The calling service must check who the reporter is before filing. For a message
-report, messaging checks that the reporter is a member of the chat and that the
-message is from the other member.
+### Duplicates and the report limit
 
-When admin endpoints are added, fetching reports must be scoped by role:
-college admins see their own college's reports and platform admins see every
-college's (YGPT-102). See [admin roles](users.md#admin-roles).
+A person can have only one open report about the same message or review. Filing
+it again returns `409` with "You have already reported this". Once the earlier
+report is closed, it can be reported again. A unique partial index,
+`one_open_report_per_target`, on `reporterId`, `source` and `targetId` for open
+reports backs this up when two reports arrive at the same moment.
+
+Each person can file up to `MODERATION_REPORT_LIMIT` reports (default 10) in
+any rolling hour. More returns `429`. Reports older than an hour no longer
+count. The duplicate check runs first, so reporting the same message again says
+it is already reported even when the person is at the limit.
+
+The calling service must check who the reporter is before filing. Messaging
+files message reports from the **Report** link in chat, after checking that the
+reporter is a member of the chat and that the message is from the other member.
+See [reporting messages](messaging.md#reporting-messages).
+
+### Reading reports
+
+`/reports` and `/reports/<id>` are for admins signed in through the gateway.
+The service checks the browser's `tutor_session` cookie with the users API at
+`/users/me`, the same way the college service does, so no CSRF token is needed
+for these `GET` requests.
+
+| Account | Sees |
+|---|---|
+| `platform_admin` | Every report, including reports with no college |
+| `college_admin` with a college | Only reports for their own college |
+| Anyone else | `403` |
+
+A college admin's `college_id` is only set after the college service confirms
+they own that college, so the service uses it as the admin's college. See
+[admin roles](users.md#admin-roles).
+
+`/reports` takes optional filters:
+
+- `status` - `open` or `closed`. Any other value returns `400`.
+- `collegeId` - platform admins can list one college. A college admin asking for
+  another college gets `403`.
+
+A report outside a college admin's college returns `404` from `/reports/<id>`,
+the same as a report that does not exist. Signed-out requests get `401`, and
+`503` means the users API could not be reached.
 
 ## Database
 
@@ -67,12 +127,30 @@ collections, each with a unique index on `id`:
 MONGO_URI, MONGO_DB_NAME
 Connection to `moderation_db`.
 
+MODERATION_REPORT_LIMIT
+Most reports one person can file in an hour. Optional; defaults to 10.
+
+USERS_API_URL
+Users API used to check admin sessions. Defaults to `http://gateway/api/users`;
+going through the gateway keeps the users session binding the same as at login.
+
 MODERATION_SHARED_SECRET
 Shared with the services that file reports (messaging, and later reviews). Generate it with:
 
 ```sh
 python3 -c 'import secrets; print(secrets.token_hex(32))'
 ```
+
+MODERATION_KEY
+A base64-encoded 32-byte key for encrypting reported message copies. The
+service does not start without a valid key. Generate it with:
+
+```sh
+python3 -c 'import base64,secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())'
+```
+
+Keep this key stable and back it up separately. Saved copies cannot be read
+without the same key.
 
 ## Tests
 

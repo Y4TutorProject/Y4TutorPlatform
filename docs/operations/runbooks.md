@@ -67,7 +67,7 @@ After the fix, sign in again and send a message between two test accounts. Check
 
 ## Back up local data
 
-Database files are bind-mounted under the six service directories. Saved LMS credentials also need the matching `LMS_ENCRYPTION_KEY`.
+Database files are bind-mounted under the six service directories. Saved LMS credentials also need the matching `LMS_ENCRYPTION_KEY`, and reported message copies need the matching `MODERATION_KEY`.
 
 Stop the stack before copying database files. Choose an unused archive name:
 

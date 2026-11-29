@@ -41,6 +41,13 @@ python3 -c 'import base64,secrets; print(base64.b64encode(secrets.token_bytes(32
 Keep this key secret and backed up securely. Previously stored messages cannot
 be decrypted without the same key.
 
+MODERATION_API_URL
+Base URL of the moderation service, `http://moderation_svc:5000` in Docker.
+
+MODERATION_SHARED_SECRET
+Shared with the moderation service to sign reports. If it or
+`MODERATION_API_URL` is not set, reporting returns `503`.
+
 ## Message encryption
 
 Message bodies are encrypted with AES-256-GCM before being saved in the MongoDB
@@ -190,6 +197,45 @@ GET /mychats/chat/{chatId}/files/{messageId}
 
 Returns `404` if the chat is not found, the message is not a file message in
 that chat, or the stored file is missing.
+
+## Reporting messages
+
+A chat member can report a message from the other member. In the chat, each of
+the other person's messages has a **Report** link. It opens a form with a reason
+(harassment, spam, inappropriate content or other) and optional details of up to
+1000 characters.
+
+```http
+POST /mychats/chat/{chatId}/messages/{messageId}/report
+```
+
+```json
+{
+  "reason": "harassment",
+  "details": "Sent rude messages after the session."
+}
+```
+
+Messaging checks that the session user is a member of the chat and that the
+message is in that chat and was sent by the other member. It then files the
+report with the [moderation service](moderation.md), signed with
+`MODERATION_SHARED_SECRET`. The report includes the user's college, which
+`/mychats/me` saves in the messaging session from the dashboard's user context,
+and a decrypted copy of the message's text, file name and sent time. Moderation
+encrypts the copy again with its own key. See
+[reported message copy](moderation.md#reported-message-copy).
+
+| Result | When |
+|---|---|
+| `201` with `reportId` and `status` | Report filed |
+| `400` | Own message, body is not a JSON object, or moderation rejected the reason or details |
+| `409` | The user has already reported this message. The chat shows it as reported |
+| `429` | The user has sent too many reports in the last hour |
+| `404` | Chat not found, user is not a member, or message is not in the chat |
+| `503` | Moderation is not configured, cannot be reached or refused the request |
+
+Like the other browser routes, this relies on the `SameSite=Lax` messaging
+session cookie, which browsers do not send on cross-site requests.
 
 ## Messaging endpoints
 

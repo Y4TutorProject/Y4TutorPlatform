@@ -65,6 +65,7 @@ def render_chat_with(current, other):
             "id": current["id"],
             "username": current["username"],
             "status": "active",
+            "college_id": current.get("college_id"),
         },
         "users": {other["id"]: other["username"]},
         "otherUserId": other["id"],

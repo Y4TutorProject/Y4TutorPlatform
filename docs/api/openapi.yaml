@@ -24,7 +24,8 @@ tags:
     dashboard_svc, not by browsers.
 - name: Moderation
   description: Reports and admin tickets served by moderation_svc under /api/moderation/. Internal
-    routes are called by messaging and reviews, not by browsers.
+    routes are called by messaging and reviews, not by browsers. Browsers report messages through
+    the messaging report route. Admins read reports with their users session.
 - name: Gateway
 security: []
 paths:
@@ -1250,6 +1251,75 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/messaging/mychats/chat/{chat_id}/messages/{message_id}/report:
+    parameters:
+    - $ref: '#/components/parameters/ChatId'
+    - $ref: '#/components/parameters/MessageId'
+    post:
+      tags: [Messaging]
+      summary: Report the other member's message
+      operationId: reportMessage
+      description: Checks the session user is a chat member and the message is from the other member,
+        then files the report with the moderation service.
+      security:
+      - MessagingSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  enum:
+                  - harassment
+                  - spam
+                  - inappropriate
+                  - other
+                details:
+                  type: string
+                  maxLength: 1000
+              required:
+              - reason
+      responses:
+        '201':
+          description: Report filed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reportId:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                required:
+                - reportId
+                - status
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Chat or message not found, or the session user is not a member.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The reporter already has an open report about this message or review.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The reporter has filed MODERATION_REPORT_LIMIT reports in the last hour.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /health:
     get:
       tags:
@@ -1313,6 +1383,98 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: The reporter already has an open report about this message or review.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The reporter has filed MODERATION_REPORT_LIMIT reports in the last hour.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/reports:
+    get:
+      tags:
+      - Moderation
+      summary: List reports for an admin
+      operationId: listReports
+      description: Platform admins see every report; college admins see only their own college's.
+        Newest first. The message copy is left out.
+      security:
+      - UsersSession: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - open
+          - closed
+      - name: collegeId
+        in: query
+        required: false
+        description: Platform admins can list one college. College admins asking for another college
+          get 403.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Reports the admin may see.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reports:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Report'
+                required:
+                - reports
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/moderation/reports/{report_id}:
+    get:
+      tags:
+      - Moderation
+      summary: Get one report with the message copy
+      operationId: getReport
+      description: Includes the decrypted content. Reports outside a college admin's college return
+        404.
+      security:
+      - UsersSession: []
+      parameters:
+      - name: report_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The report with its message copy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /api/lms/college/{college_id}/lms/import:
     parameters:
     - name: college_id
@@ -1604,6 +1766,26 @@ components:
         details:
           type: string
           maxLength: 1000
+        content:
+          type:
+          - object
+          - 'null'
+          description: Copy of the reported message. Required for message reports. Stored encrypted and
+            not returned when a report is filed.
+          properties:
+            text:
+              type: string
+              maxLength: 5000
+            fileName:
+              type:
+              - string
+              - 'null'
+              maxLength: 255
+            sentAt:
+              type: string
+          required:
+          - text
+          - sentAt
       required:
       - source
       - reporterId

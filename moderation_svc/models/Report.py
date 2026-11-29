@@ -13,6 +13,8 @@ class Report:
         self.chatId: str = reportData.get('chatId')  # only for message reports
         self.reason: ReportReason = ReportReason(reportData['reason'])
         self.details: str = reportData.get('details') or ""
+        # Copy of the reported message: text, fileName and sentAt. Encrypted in the database.
+        self.content: dict = reportData.get('content')
         self.status: ReportStatus = ReportStatus(reportData['status'])
         self.createdAt: str = reportData['createdAt']
 
@@ -27,6 +29,7 @@ class Report:
             "chatId": self.chatId,
             "reason": self.reason.value,
             "details": self.details,
+            "content": self.content,
             "status": self.status.value,
             "createdAt": self.createdAt,
         }

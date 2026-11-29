@@ -2,24 +2,52 @@ import hashlib
 import hmac
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from flask import Flask, jsonify, request
+from pymongo.errors import DuplicateKeyError
 
 from moderation_svc.models.Report import Report
 from moderation_svc.objects.ReportReason import ReportReason
 from moderation_svc.objects.ReportSource import ReportSource
 from moderation_svc.objects.ReportStatus import ReportStatus
+from moderation_svc.users_auth import AuthenticationError, UsersAuthClient
 
 REQUIRED_FIELDS = ["source", "reporterId", "reportedUserId", "targetId", "reason"]
 MAX_DETAILS_LENGTH = 1000
+MAX_CONTENT_TEXT_LENGTH = 5000  # the longest message messaging accepts
+MAX_FILE_NAME_LENGTH = 255
+REPORT_LIMIT_WINDOW = timedelta(hours=1)
 
 
-def create_app(config=None, dao=None):
+def _content_from_request(content, required):
+    """Validate the copy of the reported message, or return an error message."""
+    if content is None:
+        return None, ("content is required for message reports" if required else None)
+    if not isinstance(content, dict):
+        return None, "content must be an object"
+    text, file_name, sent_at = content.get("text"), content.get("fileName"), content.get("sentAt")
+    if not isinstance(text, str) or not isinstance(sent_at, str) or not sent_at:
+        return None, "content needs text and sentAt"
+    if file_name is not None and not isinstance(file_name, str):
+        return None, "content.fileName must be a string"
+    if len(text) > MAX_CONTENT_TEXT_LENGTH or len(file_name or "") > MAX_FILE_NAME_LENGTH:
+        return None, "content is too long"
+    if not text and not file_name:
+        return None, "content needs text or a fileName"
+    return {"text": text, "fileName": file_name or None, "sentAt": sent_at}, None
+
+
+def create_app(config=None, dao=None, auth_client=None):
     """Create the moderation API. Tickets are added in YGPT-78."""
     app = Flask(__name__)
     app.config.from_mapping(
         MODERATION_SHARED_SECRET=os.environ.get("MODERATION_SHARED_SECRET"),
+        # Check sessions through the gateway, like college_svc, so the users
+        # service sees the same address the browser signed in from.
+        USERS_API_URL=os.environ.get("USERS_API_URL", "http://gateway/api/users"),
+        # Most reports one person can file in an hour.
+        MODERATION_REPORT_LIMIT=int(os.environ.get("MODERATION_REPORT_LIMIT", "10")),
     )
     if config:
         app.config.update(config)
@@ -31,6 +59,7 @@ def create_app(config=None, dao=None):
         dao.connect_to_database()
         dao.setup_database()
     app.extensions["moderation_dao"] = dao
+    auth = auth_client or UsersAuthClient(app.config["USERS_API_URL"])
 
     def _internal_request_is_trusted():
         """Messaging and reviews sign the request body, like the dashboard does for sessions."""
@@ -76,6 +105,9 @@ def create_app(config=None, dao=None):
         details = (data.get("details") or "").strip()
         if len(details) > MAX_DETAILS_LENGTH:
             return None, f"details must be {MAX_DETAILS_LENGTH} characters or fewer"
+        content, error = _content_from_request(data.get("content"), required=source == ReportSource.MESSAGE)
+        if error:
+            return None, error
 
         return Report({
             "id": str(uuid.uuid4()),
@@ -87,6 +119,7 @@ def create_app(config=None, dao=None):
             "chatId": data.get("chatId") if source == ReportSource.MESSAGE else None,
             "reason": reason.value,
             "details": details,
+            "content": content,
             "status": ReportStatus.OPEN.value,
             "createdAt": datetime.now(timezone.utc).isoformat(),
         }), None
@@ -100,7 +133,63 @@ def create_app(config=None, dao=None):
         report, error = _report_from_request(data)
         if error:
             return jsonify({"error": error}), 400
-        dao.add_report(report)
-        return jsonify(report.to_dict()), 201
+
+        # Checked before the limit, so reporting the same thing again says why it failed.
+        if dao.has_open_report(report.reporterId, report.source.value, report.targetId):
+            return jsonify({"error": "You have already reported this"}), 409
+        since = (datetime.now(timezone.utc) - REPORT_LIMIT_WINDOW).isoformat()
+        if dao.count_reports_since(report.reporterId, since) >= app.config["MODERATION_REPORT_LIMIT"]:
+            return jsonify({"error": "You have sent too many reports. Try again later."}), 429
+        try:
+            dao.add_report(report)
+        except DuplicateKeyError:
+            return jsonify({"error": "You have already reported this"}), 409
+        # Leave the message copy out of the response; only admins should read it (YGPT-102).
+        filed = {key: value for key, value in report.to_dict().items() if key != "content"}
+        return jsonify(filed), 201
+
+    def _admin_scope():
+        """Return the college an admin may see reports for, or None for every college.
+
+        A college admin's college_id is only set once the college service has
+        confirmed they own that college, so it can be used here.
+        """
+        user = auth.authenticate(request.cookies.get("tutor_session"), request.headers.get("User-Agent", ""))
+        roles = user.get("roles") or []
+        if "platform_admin" in roles:
+            return None
+        if "college_admin" in roles and user.get("college_id"):
+            return user["college_id"]
+        raise AuthenticationError("Administrator access required.", 403)
+
+    @app.route('/reports', methods=['GET'])
+    def list_reports():
+        """Reports the signed-in admin may see, newest first, without the message copy."""
+        scope = _admin_scope()
+        status = request.args.get("status")
+        if status is not None and status not in {s.value for s in ReportStatus}:
+            return jsonify({"error": f"status must be one of: {', '.join(s.value for s in ReportStatus)}"}), 400
+        college_id = request.args.get("collegeId")
+        if scope is not None:
+            if college_id not in (None, scope):
+                return jsonify({"error": "College administrators can only see their own college"}), 403
+            college_id = scope
+        reports = dao.list_reports(college_id=college_id, status=status)
+        return jsonify({"reports": [
+            {key: value for key, value in report.to_dict().items() if key != "content"} for report in reports
+        ]}), 200
+
+    @app.route('/reports/<report_id>', methods=['GET'])
+    def get_report(report_id):
+        """One report with the decrypted message copy. Reports outside the admin's college are hidden."""
+        scope = _admin_scope()
+        report = dao.get_report(report_id)
+        if report is None or (scope is not None and report.collegeId != scope):
+            return jsonify({"error": "Report not found"}), 404
+        return jsonify(report.to_dict()), 200
+
+    @app.errorhandler(AuthenticationError)
+    def authentication_error(error):
+        return jsonify({"error": str(error)}), error.status
 
     return app
