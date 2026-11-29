@@ -49,6 +49,7 @@ python3.12 -m venv .venv-matching
 | Academic records and CSV | `test_academic_catalog.py`, `test_manual_academics.py`, `test_csv_import.py` |
 | Student data and preferences | `test_student_moodle.py`, `test_account_page.py`, `test_learning_preferences.py`, `test_dashboard_preferences.py` |
 | Module tutor account roles | `test_module_account_roles.py` |
+| Admin roles and college scoping | `test_platform_admin.py` |
 | Tutor lookup and PWA | `test_dashboard_tutors.py`, `test_pwa.py` |
 
 Tutor account-role tests cover existing approvals, login and authenticated-request
@@ -56,6 +57,10 @@ promotion, preservation of student access, college boundaries, service-token
 validation and unavailable lookups. Account and dashboard preference tests check
 that profiles show learning preferences and the tutor dashboard keeps teaching
 and learning cards with edit links.
+
+Admin role tests cover the platform admin script, signup rejecting the role,
+and HTTP 403 for other colleges' admins and platform admins on college admin
+academic, user directory and LMS routes.
 
 ## JavaScript checks
 

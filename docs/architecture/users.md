@@ -109,6 +109,32 @@ dashboard requires teaching preference setup before entry. **My account** shows
 learning preferences for either active role; teaching preference editing is on
 the tutor dashboard at `/preferences?type=teaching`.
 
+## Admin roles
+
+There are two admin roles:
+
+- `college_admin` - manages one college: its academic records, CSV imports,
+  LMS connection, users and tutor applications. Every college admin route
+  checks that the college's `admin_id` is the signed-in account, so an admin
+  of another college, or an account with the role but no ownership, gets HTTP 403.
+- `platform_admin` - manages the platform across all colleges. It will handle
+  escalated moderation reports and platform bans (YGPT-73). It does not grant
+  college admin access; college admin routes return HTTP 403 for it.
+
+Platform admin cannot be chosen at signup. Grant it to an existing account with
+the script, which writes to the users database (`MONGO_URI` defaults to the
+local Docker database):
+
+```sh
+.venv-auth/bin/python scripts/make_platform_admin.py admin@example.com
+.venv-auth/bin/python scripts/make_platform_admin.py admin@example.com --remove
+```
+
+The role is added alongside the account's other roles and takes effect on the
+next request. When an account has it, `platform_admin` is the `active_role`
+returned at login. In the dashboard, `is_platform_admin` in
+`routes/account.py` checks for the role, next to `can_manage_college`.
+
 ## Username selection
 
 Signup with a username sets `username_completed` to true. Signup without one
@@ -159,7 +185,7 @@ legacy accounts. Invalid input raises `ValueError`; an unknown user returns
 ```sh
 python3.12 -m venv .venv-auth
 .venv-auth/bin/python -m pip install -r users_svc/requirements-dev.txt
-.venv-auth/bin/python -m pytest tests/test_auth.py tests/test_college_auth.py -q
+.venv-auth/bin/python -m pytest tests/test_auth.py tests/test_college_auth.py tests/test_platform_admin.py -q
 ```
 
 Tests use mocked MongoDB and email delivery. The live Mailpit test is in
