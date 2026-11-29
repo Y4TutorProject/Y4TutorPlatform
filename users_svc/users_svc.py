@@ -4,10 +4,11 @@ from werkzeug.security import check_password_hash
 
 from users_svc.Objects.Role import Role
 
-from .credentials import hash_password, normalize_email
+from .credentials import hash_password, normalize_email, normalize_username
 from .interfaces.users_interface import UsersInterface
 from .Objects.UserStatus import UserStatus
 from .Objects.LearningTeachingStyles import LearningTeachingStyles
+from .Objects.User import User
 
 class UsersService(UsersInterface):
     def __init__(self, dao):
@@ -119,3 +120,30 @@ class UsersService(UsersInterface):
         if role not in user.roles:
             user.roles.append(role)
         return user if self.dao.update_user(user) else None
+
+    def create_platform_admin(self, email, username, password):
+        """Create a verified platform admin account that does not belong to a college.
+
+        The account skips username and preference onboarding, so it goes
+        straight to the platform dashboard after signing in.
+
+        Args:
+            email (str): Email address for the new account.
+            username (str): Public username using the signup naming rules.
+            password (str): Plaintext password, 9-128 characters.
+
+        Returns:
+            User: The stored platform admin.
+
+        Raises:
+            ValueError: The email, username or password is invalid.
+            DuplicateKeyError: The email or username is already registered.
+        """
+        email = normalize_email(email)
+        username = normalize_username(username)
+        if not isinstance(password, str) or not 9 <= len(password) <= 128:
+            raise ValueError("Password must be 9-128 characters.")
+        user = User(username, hash_password(password), email, roles=[Role.PLATFORM_ADMIN.value],
+                    email_verified=True, preferences_completed=True, username_completed=True)
+        self.dao.add_user(user)
+        return user

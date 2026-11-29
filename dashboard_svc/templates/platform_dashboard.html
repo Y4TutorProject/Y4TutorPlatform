@@ -1,0 +1,116 @@
+{% extends "dashboard_base.html" %}
+{% block title %}Platform Dashboard{% endblock %}
+{% block body_class %}dashboard-page platform-dashboard-page{% endblock %}
+{% block head %}
+{{ super() }}
+<link rel="stylesheet" href="{{ url_for('static', filename='platform_dashboard.css') }}">
+{% endblock %}
+{% block dashboard_content %}
+<header class="dashboard-heading">
+  <h1>Platform Dashboard</h1>
+  <p>Accounts, colleges and services across the whole platform.</p>
+</header>
+
+<section class="card" aria-labelledby="platform-overview-title">
+  <div class="card-body p-4">
+    <h2 id="platform-overview-title">System overview</h2>
+    {% if summary %}
+    <dl class="platform-stats" id="platform-stats">
+      <div><dt>Accounts</dt><dd>{{ summary.total }}</dd></div>
+      <div><dt>Students</dt><dd>{{ summary.by_role.get('student', 0) }}</dd></div>
+      <div><dt>Tutors</dt><dd>{{ summary.by_role.get('tutor', 0) }}</dd></div>
+      <div><dt>College admins</dt><dd>{{ summary.by_role.get('college_admin', 0) }}</dd></div>
+      <div><dt>Platform admins</dt><dd>{{ summary.by_role.get('platform_admin', 0) }}</dd></div>
+      <div><dt>Suspended accounts</dt><dd>{{ summary.by_status.get('suspended', 0) }}</dd></div>
+      <div><dt>Colleges</dt><dd>{{ colleges | length }}</dd></div>
+      <div><dt>Active colleges</dt><dd>{{ college_statuses.get('active', 0) }}</dd></div>
+    </dl>
+    {% else %}
+    <p class="mb-0">Account counts are unavailable. The users service could not be reached.</p>
+    {% endif %}
+
+    <h3 class="h6 mt-4">Services</h3>
+    <ul class="platform-services" id="platform-services">
+      {% for service in services %}
+      <li class="{{ 'is-up' if service.reachable else 'is-down' }}">
+        {{ service.name }} <span>{{ 'Reachable' if service.reachable else 'Unreachable' }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+
+<section class="card" aria-labelledby="platform-colleges-title">
+  <div class="card-body p-4">
+    <h2 id="platform-colleges-title">Colleges</h2>
+    {% if not colleges_loaded %}
+    <p class="mb-0">Colleges are unavailable. The college service could not be reached.</p>
+    {% elif not colleges %}
+    <p class="mb-0">No colleges are registered yet.</p>
+    {% else %}
+    <div class="row g-3" id="platform-colleges">
+      {% for college in colleges %}
+      <div class="col-md-6 col-xl-4">
+        <article class="platform-college h-100" data-college-id="{{ college.id }}">
+          <div class="platform-college-header">
+            <h3 class="h6 mb-0">{{ college.name }}</h3>
+            <span class="college-status status-{{ college.status }}">{{ college.status | replace('_', ' ') | capitalize }}</span>
+          </div>
+          <p class="small mb-3">{{ college.domain or 'No email domain' }}</p>
+          <dl class="platform-college-counts">
+            <div><dt>Accounts</dt><dd>{{ college.accounts.total }}</dd></div>
+            <div><dt>Students</dt><dd>{{ college.accounts.students }}</dd></div>
+            <div><dt>Tutors</dt><dd>{{ college.accounts.tutors }}</dd></div>
+          </dl>
+          {# Moderation tickets: fill this in when moderation_svc exists (YGPT-76). #}
+          <div class="platform-college-tickets">
+            <h4>Tickets</h4>
+            <p class="mb-0">No ticket service yet.</p>
+          </div>
+        </article>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card" id="platform-admins" aria-labelledby="platform-admins-title">
+  <div class="card-body p-4">
+    <h2 id="platform-admins-title">Platform admins</h2>
+    {% if admins is not none %}
+    <ul class="list-group mb-4" id="platform-admin-list">
+      {% for admin in admins %}
+      <li class="list-group-item">{{ admin.username }} <span class="text-secondary">({{ admin.email }})</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p>The platform admin list is unavailable.</p>
+    {% endif %}
+
+    <h3 class="h6">Create a platform admin</h3>
+    <p>The new account can sign in straight away. It does not belong to a college.</p>
+    <form id="create-platform-admin-form" class="row g-3" novalidate>
+      <div class="col-md-4">
+        <label class="form-label" for="platform-admin-email">Email</label>
+        <input class="form-control" id="platform-admin-email" name="email" type="email" autocomplete="off" required>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="platform-admin-username">Username</label>
+        <input class="form-control" id="platform-admin-username" name="username" autocomplete="off" required
+               pattern="[a-z0-9_]{3,30}" title="3–30 lowercase letters, numbers or underscores">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="platform-admin-password">Password</label>
+        <input class="form-control" id="platform-admin-password" name="password" type="password"
+               autocomplete="new-password" minlength="9" maxlength="128" required>
+      </div>
+      <div class="col-12">
+        <button class="btn btn-dark" type="submit">Create platform admin</button>
+        <p id="platform-admin-status" class="mt-2 mb-0" role="status" aria-live="polite"></p>
+      </div>
+    </form>
+  </div>
+</section>
+<script src="{{ url_for('static', filename='platform_admin.js') }}" defer></script>
+{% endblock %}

@@ -1,7 +1,7 @@
 # Dashboard
 
-The dashboard serves signed-in pages for student, tutor, lecturer and college
-administrator activities. Login and registration have separate frontends.
+The dashboard serves signed-in pages for student, tutor, lecturer, college
+administrator and platform administrator activities. Login and registration have separate frontends.
 The dashboard uses shared templates and static files, and coordinates with
 backend services to display account information, tutors and messages.
 
@@ -15,8 +15,9 @@ flowchart LR
     dashboard -->|Modules and eligible tutors| lms[LMS service]
     dashboard -->|Preference vectors| matching[Matching service]
     dashboard -->|Signed chat requests| messaging[Messaging service]
+    dashboard -->|All colleges for platform admins| college[College service]
     browser -->|Academic and LMS actions through gateway| gateway
-    gateway --> college[College service]
+    gateway --> college
     gateway --> lms
     gateway --> users
 ```
@@ -49,6 +50,7 @@ They are not rendered on their own.
 
 - `student_dashboard.html` - student home ("Find your tutor"): the module list, the tutor results area, and the "Apply to be a tutor" panel with module search.
 - `tutor_dashboard.html` - tutor home: teaching and learning preference cards, rating bars and edit actions. The cards sit side by side on desktop and stack on smaller screens.
+- `platform_dashboard.html` - platform admin home: system overview, service status, college cards and platform admins. See [Platform dashboard](#platform-dashboard).
 - `admin_dashboard.html` - college admin home: academic management, CSV upload, LMS connection settings, imported LMS data and the pending tutor applications review list.
 - `lecturer_dashboard.html` - assigned teaching modules and tutor application reviews.
 - `lecturer_applications.html` - tutor application review page.
@@ -76,12 +78,13 @@ the route blueprints on the app. Dashboard routes use `@login_required` from
 
 - `auth.py` - onboarding step `/choose-username`.
 - `account.py` - `/account` and `/preferences` (`?type=learning` or `?type=teaching`). Also holds `can_manage_college`, the check for admins who have a college.
-- `dashboard.py` - `/dashboard` entry point, `/admin-dashboard`, `/lecturer-dashboard`, `/tutor-applications` and `POST /dashboard/switch/<role>`. The main entry point handles username and tutor preference onboarding, then selects the tutor, student or admin view. College admins can access `/admin-dashboard`; users with both student and tutor roles can switch between them.
+- `dashboard.py` - `/dashboard` entry point, `/admin-dashboard`, `/lecturer-dashboard`, `/tutor-applications` and `POST /dashboard/switch/<role>`. The main entry point handles username and tutor preference onboarding, then selects the tutor, student or admin view. Platform admins with no other dashboard go to `/platform-dashboard`. College admins can access `/admin-dashboard`; users with both student and tutor roles can switch between them.
 - `student.py` - student view and `/get_tutors`, which fetches eligible tutors for a module, attaches matching scores and sorts the results.
 - `tutor.py` - tutor view, plus `is_tutor` and `needs_teaching_preferences`. It defines no routes; `dashboard.py` and `account.py` call it.
 - `admin.py` - college admin view. It defines no routes; `dashboard.py` calls it.
 - `lecturer.py` - loads teaching modules and renders the lecturer dashboard. It defines no routes; `dashboard.py` and `student.py` call it.
 - `roles.py` - selects the active student or tutor role and determines which roles can be switched.
+- `platform.py` - `/platform-dashboard` for platform admins. It loads account counts and platform admins from the users service, every college from the college service, and checks each service.
 - `pwa.py` - public manifest, service worker and PWA assets. See the [PWA guide](../setup/pwa.md).
 - `messaging.py` - `/messages` (chat list) and `/getmessages` (opens or creates a chat with another user).
 - `sessions.py` - temporary test routes `POST /sessions` and `POST /sessions/<id>/complete|cancel`. See [Session test controls](#session-test-controls).
@@ -119,6 +122,30 @@ matching failures, the dashboard logs the failure and returns tutors without sco
 See [Matching system](matching-system.md) for the ranking algorithm and API.
 
 Shared JavaScript is stored in `frontend_shared/static/`.
+
+## Platform dashboard
+
+`/platform-dashboard` is for `platform_admin` accounts; other accounts get HTTP
+403. Platform admins see a **Platform** link in the navigation.
+
+- **System overview** - account counts by role, suspended accounts, and the
+  number of colleges and active colleges, from the users service's
+  `/platform/summary`.
+- **Services** - whether each service answers at `/health`. Any response counts
+  as reachable; only a failed connection shows **Unreachable**.
+- **Colleges** - a card for each college from the college service's
+  `/platform/colleges`, with its status, email domain, account, student and
+  tutor counts, and a **Tickets** section.
+- **Platform admins** - the current list and a form to create another. The form
+  posts to the users service's `/platform/admins` from the browser
+  (`frontend_shared/static/platform_admin.js`).
+
+If a service fails, its section says it is unavailable and the rest of the page
+still loads. A 401 from any lookup sends the browser to `/login`.
+
+The **Tickets** section on each college card says "No ticket service yet". When
+the moderation service (YGPT-76) exists, load each college's tickets in
+`routes/platform.py` and replace the placeholder in `platform_dashboard.html`.
 
 ## Session test controls
 

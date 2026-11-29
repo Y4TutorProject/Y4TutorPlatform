@@ -7,6 +7,12 @@
 - Added Markdown, formatting, local-link and strict MkDocs checks.
 - Added the documentation Actions workflow and Pages deployment configuration.
 
+## 2026-11-29
+
+- Documented the college admin and platform admin roles and the platform admin script.
+- Documented the platform dashboard, platform API routes and the college list for platform admins.
+- Added the admin role decision log entry and test coverage notes.
+
 ## 2026-11-24
 
 - Added the sessions service guide, API reference and decision log entry.

@@ -15,6 +15,20 @@ class MongoUsersDAO(UsersDAO):
             {'id': str(user.id), 'college': str(user.college)},
             {'$addToSet': {'roles': 'tutor'}})
 
+    def set_platform_admin(self, email, granted=True):
+        """Grant or remove the platform admin role for the account with this email.
+
+        Args:
+            email (str): Normalized email address of the account.
+            granted (bool): Add the role when True, remove it when False.
+
+        Returns:
+            bool: True if an account with the email exists.
+        """
+        change = '$addToSet' if granted else '$pull'
+        result = self.collection.update_one({'email': email}, {change: {'roles': 'platform_admin'}})
+        return result.matched_count == 1
+
     def __init__(self, uri=None, db_name=None, collection_name=None):
         """Configure the MongoDB client and collection from arguments or environment
         settings.
@@ -168,6 +182,36 @@ class MongoUsersDAO(UsersDAO):
                 for record in self.collection.find({
                     'college': college_id, 'status': 'active', 'email_verified': True,
                 }).sort('username', 1)]
+
+    def platform_summary(self):
+        """Count accounts across the platform and in each college.
+
+        Returns:
+            dict: ``total``, ``by_role`` and ``by_status`` counts for every
+                account, and ``colleges`` mapping each college ID to its
+                ``total``, ``students``, ``tutors`` and ``admins`` counts.
+        """
+        summary = {"total": 0, "by_role": {}, "by_status": {}, "colleges": {}}
+        for record in self.collection.find({}, {"college": 1, "roles": 1, "status": 1}):
+            roles = record.get("roles") or []
+            summary["total"] += 1
+            status = record.get("status", "unknown")
+            summary["by_status"][status] = summary["by_status"].get(status, 0) + 1
+            for role in roles:
+                summary["by_role"][role] = summary["by_role"].get(role, 0) + 1
+            if record.get("college"):
+                college = summary["colleges"].setdefault(
+                    record["college"], {"total": 0, "students": 0, "tutors": 0, "admins": 0})
+                college["total"] += 1
+                college["students"] += "student" in roles
+                college["tutors"] += "tutor" in roles
+                college["admins"] += "college_admin" in roles
+        return summary
+
+    def list_platform_admins(self):
+        """Return the ID, username, email and status of every platform admin."""
+        return [{key: record.get(key) for key in ("id", "username", "email", "status")}
+                for record in self.collection.find({"roles": "platform_admin"}).sort("username", 1)]
 
     def setup_database(self):
         """Create unique indexes on user ID, username, and email, then return True.

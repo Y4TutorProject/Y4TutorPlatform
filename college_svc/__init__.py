@@ -141,6 +141,21 @@ def create_app(config=None, dao=None, auth_client=None):
         )
         return jsonify(college=college.to_dict()), 201
 
+    @app.get("/platform/colleges")
+    def list_all_colleges():
+        """Return every college and its status for platform admins.
+
+        Returns:
+            Response | tuple[Response, int]: All colleges in name order, or 403
+                for accounts without the platform admin role.
+        """
+        user = app.extensions["users_auth"].authenticate(
+            request.cookies.get("tutor_session"), request.headers.get("User-Agent", ""))
+        if "platform_admin" not in user.get("roles", []):
+            return jsonify(error="Platform administrator access required."), 403
+        colleges = app.extensions["college_service"].list_all_colleges()
+        return jsonify(colleges=[college.to_dict() for college in colleges])
+
     @app.errorhandler(AuthenticationError)
     def authentication_error(error):
         """Return the public authentication error message and its HTTP status.

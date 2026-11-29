@@ -193,3 +193,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Store sessions in the users or messaging service, or have reviews and payments ask the sessions service for changes on a schedule.
 
 **Trade-off:** Another service and database to run. Events are not retried yet, so a missed event needs fixing by hand.
+
+## 017 - Separate platform admin role
+
+**Date:** 2026-11-29
+
+**Decision:** Add a `platform_admin` role alongside `college_admin`. It cannot be chosen at signup. The first platform admin is created by `scripts/make_platform_admin.py`; after that, platform admins create others from the platform dashboard. The role does not include college admin access.
+
+**Why:** Moderation needs someone above college admins to handle escalated reports and platform bans. Keeping the roles separate means existing college ownership checks stay unchanged, and only an existing platform admin or someone with database access can create one.
+
+**Other options:** Set platform admins from an environment variable, let anyone with a signup link become one, or let platform admins pass every college admin check.
+
+**Trade-off:** Creating the first platform admin needs database access. A platform admin can create others but cannot remove them yet; use the script with `--remove`.
