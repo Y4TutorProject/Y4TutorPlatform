@@ -227,6 +227,21 @@ services:
       sessions_db:
         condition: service_healthy
 
+  moderation_svc:
+    container_name: moderation_svc
+    build:
+      context: ./moderation_svc
+      dockerfile: Dockerfile
+    ports:
+      - "5057:5000"
+    environment:
+      - FLASK_ENV=development
+      - MONGO_URI=mongodb://admin:password@moderation_db:27017/?authSource=admin
+      - MONGO_DB_NAME=moderation_db
+    depends_on:
+      moderation_db:
+        condition: service_healthy
+
 # DATABASES
 
   lms_db:
@@ -308,6 +323,22 @@ services:
       - MONGO_INITDB_ROOT_PASSWORD=password
     volumes:
       - ./sessions_svc/sessions_db_data:/data/db
+
+  moderation_db:
+    container_name: moderation_db
+    image: mongo:latest
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    ports:
+      - "27022:27017"
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=admin
+      - MONGO_INITDB_ROOT_PASSWORD=password
+    volumes:
+      - ./moderation_svc/moderation_db_data:/data/db
 
 # TOOLS
 
