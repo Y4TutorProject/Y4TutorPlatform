@@ -121,19 +121,37 @@ There are two admin roles:
   escalated moderation reports and platform bans (YGPT-73). It does not grant
   college admin access; college admin routes return HTTP 403 for it.
 
-Platform admin cannot be chosen at signup. Grant it to an existing account with
-the script, which writes to the users database (`MONGO_URI` defaults to the
-local Docker database):
+Platform admin cannot be chosen at signup. Create the first one with the
+script, which writes to the users database (`MONGO_URI` defaults to the local
+Docker database):
 
 ```sh
-.venv-auth/bin/python scripts/make_platform_admin.py admin@example.com
+.venv-auth/bin/python scripts/make_platform_admin.py admin@example.com --username platform_admin
 .venv-auth/bin/python scripts/make_platform_admin.py admin@example.com --remove
 ```
 
-The role is added alongside the account's other roles and takes effect on the
-next request. When an account has it, `platform_admin` is the `active_role`
-returned at login. In the dashboard, `is_platform_admin` in
-`routes/account.py` checks for the role, next to `can_manage_college`.
+If no account uses the email, the script asks for a password and creates a
+verified account with only the `platform_admin` role and no college. Without
+`--username`, the username is the part of the email before the @. If the
+account already exists, the script adds the role and keeps its other roles.
+
+After that, platform admins can create more from the
+[platform dashboard](dashboard.md#platform-dashboard). New platform admin
+accounts skip username and preference onboarding and can sign in straight away.
+
+When an account has the role, `platform_admin` is the `active_role` returned at
+login. In the dashboard, `is_platform_admin` in `routes/account.py` checks for
+the role, next to `can_manage_college`.
+
+### Platform API
+
+These routes require `platform_admin` and return HTTP 403 for other accounts:
+
+- `GET /platform/summary` - account counts by role and status, and per college.
+- `GET /platform/admins` - every platform admin's ID, username, email and status.
+- `POST /platform/admins` - creates a platform admin from `email`, `username` and
+  `password`, using the signup rules. Needs a users-session CSRF token. Returns
+  201, 400 for invalid details or 409 for a taken email or username.
 
 ## Username selection
 

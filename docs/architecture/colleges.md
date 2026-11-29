@@ -9,6 +9,7 @@ Through the gateway, college routes start with `/api/colleges`. For direct reque
 - `GET /college` - active colleges, sorted by name. Public
 - `GET /college/<college_id>` - active college details, or 404. Public
 - `POST /college` - Create a college. Requires a verified `college_admin` account and a users-session CSRF token.
+- `GET /platform/colleges` - every college, whatever its status, sorted by name. Requires a `platform_admin` account. Used by the [platform dashboard](dashboard.md#platform-dashboard).
 
 To create a college, send:
 

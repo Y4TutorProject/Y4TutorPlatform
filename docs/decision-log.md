@@ -198,10 +198,10 @@ These entries record implemented decisions. Reasons and alternatives were writte
 
 **Date:** 2026-11-29
 
-**Decision:** Add a `platform_admin` role alongside `college_admin`. It cannot be chosen at signup and is granted only by `scripts/make_platform_admin.py`. It does not include college admin access.
+**Decision:** Add a `platform_admin` role alongside `college_admin`. It cannot be chosen at signup. The first platform admin is created by `scripts/make_platform_admin.py`; after that, platform admins create others from the platform dashboard. The role does not include college admin access.
 
-**Why:** Moderation needs someone above college admins to handle escalated reports and platform bans. Keeping the roles separate means existing college ownership checks stay unchanged, and nothing over HTTP can create a platform admin.
+**Why:** Moderation needs someone above college admins to handle escalated reports and platform bans. Keeping the roles separate means existing college ownership checks stay unchanged, and only an existing platform admin or someone with database access can create one.
 
-**Other options:** Set platform admins from an environment variable, add an admin endpoint to grant the role, or let platform admins pass every college admin check.
+**Other options:** Set platform admins from an environment variable, let anyone with a signup link become one, or let platform admins pass every college admin check.
 
-**Trade-off:** Granting the role needs database access. Platform admins have no dashboard page until the moderation work adds one.
+**Trade-off:** Creating the first platform admin needs database access. A platform admin can create others but cannot remove them yet; use the script with `--remove`.

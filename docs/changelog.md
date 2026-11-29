@@ -10,6 +10,7 @@
 ## 2026-11-29
 
 - Documented the college admin and platform admin roles and the platform admin script.
+- Documented the platform dashboard, platform API routes and the college list for platform admins.
 - Added the admin role decision log entry and test coverage notes.
 
 ## 2026-11-24

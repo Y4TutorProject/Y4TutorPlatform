@@ -440,6 +440,100 @@ paths:
               required:
               - role
       description: Requires a verified user session. The role must be one of the valid enrolment roles.
+  /api/users/platform/summary:
+    get:
+      tags:
+      - Users
+      summary: Count accounts across the platform
+      operationId: getPlatformSummary
+      description: Requires platform_admin. Used by the platform dashboard.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Platform-wide and per-college account counts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  summary:
+                    $ref: '#/components/schemas/PlatformSummary'
+                required:
+                - summary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/users/platform/admins:
+    get:
+      tags:
+      - Users
+      summary: List platform admins
+      operationId: listPlatformAdmins
+      description: Requires platform_admin.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Every platform admin account, in username order.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  admins:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PlatformAdmin'
+                required:
+                - admins
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    post:
+      tags:
+      - Users
+      summary: Create a platform admin
+      operationId: createPlatformAdmin
+      description: Requires platform_admin. Creates a verified account with only the platform_admin role
+        and no college. The account can sign in straight away.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformAdminCreate'
+      responses:
+        '201':
+          description: The new platform admin.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  admin:
+                    $ref: '#/components/schemas/PlatformAdmin'
+                required:
+                - admin
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /api/colleges/college:
     get:
       tags:
@@ -520,6 +614,29 @@ paths:
         schema:
           type: string
           format: uuid
+  /api/colleges/platform/colleges:
+    get:
+      tags:
+      - Colleges
+      summary: List every college
+      operationId: listAllColleges
+      description: Requires platform_admin. Unlike the public college list, it includes inactive,
+        suspended and marked-for-deletion colleges.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: All colleges in name order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollegeList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /api/matching/get-recommendations:
     post:
       tags:
@@ -704,7 +821,8 @@ paths:
       operationId: getDashboardPage
       description: Renders the tutor dashboard for tutors, the module and tutor finder for students, and
         the admin dashboard for college administrators who have a college. Redirects to
-        /choose-username when the username is not chosen yet, and to /account for other users.
+        /choose-username when the username is not chosen yet, to /platform-dashboard for platform
+        admins without another dashboard, and to /account for other users.
       security:
       - UsersSession: []
       responses:
@@ -712,6 +830,24 @@ paths:
           $ref: '#/components/responses/HtmlPage'
         '302':
           $ref: '#/components/responses/PageRedirect'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /platform-dashboard:
+    get:
+      tags: [Dashboard]
+      summary: Platform admin dashboard page
+      operationId: getPlatformDashboardPage
+      description: Requires platform_admin. Shows account counts, service status, a card for each
+        college and the platform admin list, with a form to create platform admins.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/HtmlPage'
+        '302':
+          $ref: '#/components/responses/PageRedirect'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '503':
           $ref: '#/components/responses/Unavailable'
   /choose-username:
@@ -1635,6 +1771,7 @@ components:
             - student
             - tutor
             - college_admin
+            - platform_admin
         email_verified:
           type: boolean
         username_completed:
@@ -1701,6 +1838,82 @@ components:
             $ref: '#/components/schemas/College'
       required:
       - colleges
+    AccountCounts:
+      type: object
+      properties:
+        total:
+          type: integer
+        students:
+          type: integer
+        tutors:
+          type: integer
+        admins:
+          type: integer
+          description: College admins in this college.
+      required:
+      - total
+      - students
+      - tutors
+      - admins
+    PlatformSummary:
+      type: object
+      properties:
+        total:
+          type: integer
+          description: Every account, whatever its status.
+        by_role:
+          type: object
+          additionalProperties:
+            type: integer
+        by_status:
+          type: object
+          additionalProperties:
+            type: integer
+        colleges:
+          type: object
+          description: Account counts keyed by college ID.
+          additionalProperties:
+            $ref: '#/components/schemas/AccountCounts'
+      required:
+      - total
+      - by_role
+      - by_status
+      - colleges
+    PlatformAdmin:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        status:
+          type: string
+      required:
+      - id
+      - username
+      - email
+      - status
+    PlatformAdminCreate:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        username:
+          type: string
+          pattern: ^[a-z0-9_]{3,30}$
+        password:
+          type: string
+          minLength: 9
+          maxLength: 128
+      required:
+      - email
+      - username
+      - password
     SignupFields:
       type: object
       properties:
