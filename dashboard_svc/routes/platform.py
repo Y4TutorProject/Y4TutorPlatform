@@ -18,6 +18,7 @@ SERVICES = (
     ("Messaging", "MESSAGING_API_URL"),
     ("Matching", "MATCHING_API_URL"),
     ("Sessions", "SESSIONS_API_URL"),
+    ("Moderation", "MODERATION_API_URL"),
 )
 
 
@@ -25,11 +26,12 @@ class SignedOut(Exception):
     """The users session ended while loading the platform dashboard."""
 
 
-def fetch(base_url_key, path, field):
-    """Return one field of an upstream JSON response, or None if the service fails."""
+def fetch(base_url_key, path, field=None):
+    """Return one field of an upstream JSON response (or all of it), or None if the service fails."""
     try:
         with open_upstream(upstream_request(base_url_key, path)) as response:
-            return json.load(response).get(field)
+            data = json.load(response)
+            return data if field is None else data.get(field)
     except HTTPError as error:
         error.close()
         if error.code == 401:
@@ -63,11 +65,20 @@ def service_status():
     return [{"name": name, "reachable": up} for (name, _), up in zip(SERVICES, reachable)]
 
 
-def college_cards(colleges, summary):
-    """Join each college with its account counts from the users service."""
+def college_cards(colleges, summary, tickets):
+    """Join each college with its account counts and active ticket counts.
+
+    tickets is the moderation summary, or None if moderation could not be reached.
+    """
     counts = (summary or {}).get("colleges") or {}
     empty = {"total": 0, "students": 0, "tutors": 0, "admins": 0}
-    return [{**college, "accounts": counts.get(college.get("id"), empty)} for college in colleges or []]
+    ticket_counts = (tickets or {}).get("colleges") or {}
+    no_tickets = {"open": 0, "escalated": 0}
+    return [{
+        **college,
+        "accounts": counts.get(college.get("id"), empty),
+        "tickets": ticket_counts.get(college.get("id"), no_tickets) if tickets is not None else None,
+    } for college in colleges or []]
 
 
 @bp.get("/platform-dashboard")
@@ -79,6 +90,7 @@ def platform_dashboard():
         summary = fetch("USERS_API_URL", "/platform/summary", "summary")
         admins = fetch("USERS_API_URL", "/platform/admins", "admins")
         colleges = fetch("COLLEGE_API_URL", "/platform/colleges", "colleges")
+        tickets = fetch("MODERATION_API_URL", "/tickets/summary")
     except SignedOut:
         return redirect("/login")
 
@@ -91,7 +103,8 @@ def platform_dashboard():
         user=g.user,
         summary=summary,
         admins=admins,
-        colleges=college_cards(colleges, summary),
+        colleges=college_cards(colleges, summary, tickets),
+        tickets_without_college=(tickets or {}).get("noCollege"),
         colleges_loaded=colleges is not None,
         college_statuses=college_statuses,
         services=service_status(),
