@@ -1306,6 +1306,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: The reporter already has an open report about this message or review.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The reporter has filed MODERATION_REPORT_LIMIT reports in the last hour.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/Unavailable'
   /health:
@@ -1371,6 +1383,18 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: The reporter already has an open report about this message or review.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The reporter has filed MODERATION_REPORT_LIMIT reports in the last hour.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/moderation/reports:
     get:
       tags:

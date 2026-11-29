@@ -229,6 +229,8 @@ encrypts the copy again with its own key. See
 |---|---|
 | `201` with `reportId` and `status` | Report filed |
 | `400` | Own message, body is not a JSON object, or moderation rejected the reason or details |
+| `409` | The user has already reported this message. The chat shows it as reported |
+| `429` | The user has sent too many reports in the last hour |
 | `404` | Chat not found, user is not a member, or message is not in the chat |
 | `503` | Moderation is not configured, cannot be reached or refused the request |
 

@@ -5,7 +5,6 @@ admin tickets made from them. Other services file reports through a signed
 internal API, and admins read them through the gateway. Later tickets add the
 rest:
 
-- YGPT-103 - duplicate and rate-limit checks
 - YGPT-78 - the admin ticket system, including routing tickets to college or platform admins
 
 From Docker containers use `http://moderation_svc:5000`. From the host machine
@@ -57,7 +56,7 @@ loads with `content` set to `null`.
 
 | Method | Path | Result |
 |---|---|---|
-| `POST` | `/internal/reports` | `201` with the new report, `400` if fields are missing or invalid, or `401` if the signature is wrong |
+| `POST` | `/internal/reports` | `201` with the new report, `400` if fields are missing or invalid, `401` if the signature is wrong, `409` if already reported, or `429` if over the report limit |
 | `GET` | `/reports` | `200` with the reports the admin may see, newest first, without `content` |
 | `GET` | `/reports/<id>` | `200` with the report and its decrypted `content`, or `404` |
 | `GET` | `/health` | `200` with `{"status": "healthy"}` |
@@ -66,6 +65,19 @@ Every path under `/internal/` needs `X-Moderation-Signature`: the HMAC-SHA256
 hex digest of the raw request body using `MODERATION_SHARED_SECRET`. This is
 the same check the sessions service uses for the dashboard, with a separate
 secret. If the secret is not set, every internal request is refused.
+
+### Duplicates and the report limit
+
+A person can have only one open report about the same message or review. Filing
+it again returns `409` with "You have already reported this". Once the earlier
+report is closed, it can be reported again. A unique partial index,
+`one_open_report_per_target`, on `reporterId`, `source` and `targetId` for open
+reports backs this up when two reports arrive at the same moment.
+
+Each person can file up to `MODERATION_REPORT_LIMIT` reports (default 10) in
+any rolling hour. More returns `429`. Reports older than an hour no longer
+count. The duplicate check runs first, so reporting the same message again says
+it is already reported even when the person is at the limit.
 
 The calling service must check who the reporter is before filing. Messaging
 files message reports from the **Report** link in chat, after checking that the
@@ -114,6 +126,9 @@ collections, each with a unique index on `id`:
 
 MONGO_URI, MONGO_DB_NAME
 Connection to `moderation_db`.
+
+MODERATION_REPORT_LIMIT
+Most reports one person can file in an hour. Optional; defaults to 10.
 
 USERS_API_URL
 Users API used to check admin sessions. Defaults to `http://gateway/api/users`;
