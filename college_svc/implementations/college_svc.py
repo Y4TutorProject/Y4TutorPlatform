@@ -94,3 +94,11 @@ class CollegeService(CollegeInterface):
         """
         return self.dao.list_active_colleges()
 
+    def list_all_colleges(self):
+        """Return every college for the platform dashboard.
+
+        Returns:
+            list[College]: All colleges sorted by name, including inactive ones.
+        """
+        return self.dao.list_all_colleges()
+

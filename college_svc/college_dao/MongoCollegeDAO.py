@@ -157,6 +157,17 @@ class MongoCollegeDAO(CollegeDAO):
         documents = self.collection.find({"status": "active"}).sort("name", ASCENDING)
         return [self._from_document(document) for document in documents]
 
+    def list_all_colleges(self):
+        """Read every college, whatever its status, in name order.
+
+        Returns:
+            list[College]: All registered colleges.
+
+        Raises:
+            PyMongoError: The database query fails.
+        """
+        return [self._from_document(document) for document in self.collection.find().sort("name", ASCENDING)]
+
     def setup_database(self):
         """Create unique indexes on college ID and name.
 
