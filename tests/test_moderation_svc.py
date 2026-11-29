@@ -367,3 +367,74 @@ def test_auth_client_needs_a_cookie():
     with pytest.raises(AuthenticationError) as error:
         UsersAuthClient("http://gateway/api/users").authenticate(None, "Browser/1.0")
     assert error.value.status == 401
+
+
+# Duplicate and rate-limit checks (YGPT-103)
+
+def test_same_person_cannot_report_the_same_message_twice(client, dao):
+    assert file_report(client, MESSAGE_REPORT).status_code == 201
+    response = file_report(client, MESSAGE_REPORT)
+    assert response.status_code == 409
+    assert "already reported" in response.json["error"]
+    assert dao.reports.count_documents({}) == 1
+
+
+def test_others_and_other_targets_can_still_be_reported(client, dao):
+    assert file_report(client, MESSAGE_REPORT).status_code == 201
+    assert file_report(client, {**MESSAGE_REPORT, "targetId": "message-2"}).status_code == 201
+    assert file_report(client, {**MESSAGE_REPORT, "reporterId": "student-2"}).status_code == 201
+    review = {**MESSAGE_REPORT, "source": "review", "chatId": None}
+    assert file_report(client, review).status_code == 201
+    assert dao.reports.count_documents({}) == 4
+
+
+def test_can_report_again_once_the_earlier_report_is_closed(client, dao):
+    report_id = file_report(client, MESSAGE_REPORT).json["id"]
+    dao.reports.update_one({"id": report_id}, {"$set": {"status": "closed"}})
+    assert file_report(client, MESSAGE_REPORT).status_code == 201
+
+
+def test_database_index_stops_duplicates_that_arrive_together(client, dao, monkeypatch):
+    # Both requests pass the app's check before either is saved; the index refuses the second.
+    dao.setup_database()  # the service does this at startup; the test fixture skips it
+    assert "one_open_report_per_target" in dao.reports.index_information()
+    monkeypatch.setattr(dao, "has_open_report", lambda *args: False)
+    assert file_report(client, MESSAGE_REPORT).status_code == 201
+    assert file_report(client, MESSAGE_REPORT).status_code == 409
+    assert dao.reports.count_documents({}) == 1
+
+
+@pytest.fixture
+def limited_client(dao):
+    app = create_app({"TESTING": True, "MODERATION_SHARED_SECRET": SECRET, "MODERATION_REPORT_LIMIT": 3}, dao=dao)
+    return app.test_client()
+
+
+def test_reports_are_limited_per_person_per_hour(limited_client, dao):
+    for number in range(3):
+        assert file_report(limited_client, {**MESSAGE_REPORT, "targetId": f"m{number}"}).status_code == 201
+    response = file_report(limited_client, {**MESSAGE_REPORT, "targetId": "m3"})
+    assert response.status_code == 429
+    assert "too many reports" in response.json["error"]
+    assert dao.reports.count_documents({}) == 3
+
+    # The limit is per person.
+    assert file_report(limited_client, {**MESSAGE_REPORT, "reporterId": "student-2", "targetId": "m3"}).status_code == 201
+
+
+def test_reports_older_than_an_hour_do_not_count(limited_client, dao):
+    for number in range(3):
+        file_report(limited_client, {**MESSAGE_REPORT, "targetId": f"m{number}"})
+    dao.reports.update_many({}, {"$set": {"createdAt": "2020-01-01T00:00:00+00:00"}})
+    assert file_report(limited_client, {**MESSAGE_REPORT, "targetId": "m3"}).status_code == 201
+
+
+def test_repeat_report_says_already_reported_even_at_the_limit(limited_client):
+    for number in range(3):
+        file_report(limited_client, {**MESSAGE_REPORT, "targetId": f"m{number}"})
+    assert file_report(limited_client, {**MESSAGE_REPORT, "targetId": "m0"}).status_code == 409
+
+
+def test_limit_defaults_to_ten(dao, monkeypatch):
+    monkeypatch.delenv("MODERATION_REPORT_LIMIT", raising=False)
+    assert create_app({"TESTING": True}, dao=dao).config["MODERATION_REPORT_LIMIT"] == 10

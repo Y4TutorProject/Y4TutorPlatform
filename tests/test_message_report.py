@@ -110,12 +110,17 @@ def test_body_must_be_json_object(client, login, message, filed):
     assert filed == []
 
 
-def test_moderation_validation_errors_are_passed_on(client, login, message, filed):
-    filed.reply = (400, {"error": "reason must be one of: harassment, spam"})
+@pytest.mark.parametrize("status, error", [
+    (400, "reason must be one of: harassment, spam"),
+    (409, "You have already reported this"),
+    (429, "You have sent too many reports. Try again later."),
+])
+def test_moderation_errors_for_the_user_are_passed_on(client, login, message, filed, status, error):
+    filed.reply = (status, {"error": error})
     login("1")
-    response = report(client, body={"reason": "rude"})
-    assert response.status_code == 400
-    assert response.json["error"] == "reason must be one of: harassment, spam"
+    response = report(client)
+    assert response.status_code == status
+    assert response.json["error"] == error
 
 
 @pytest.mark.parametrize("reply", [moderation_client.ModerationUnavailable("down"), (401, {}), (500, {})])
