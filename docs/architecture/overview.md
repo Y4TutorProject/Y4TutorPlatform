@@ -35,6 +35,7 @@ flowchart LR
     sessions --> sessionsdb[(Sessions database)]
     moderation --> moderationdb[(Moderation database)]
     messaging -->|Signed reports| moderation
+    moderation -->|Admin session checks| gateway
 ```
 
 The diagram omits individual route prefixes for readability. See the API overview and the gateway configuration for these routes.

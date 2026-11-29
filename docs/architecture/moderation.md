@@ -2,9 +2,9 @@
 
 `moderation_svc` stores reports about messages and reviews, and will store the
 admin tickets made from them. Other services file reports through a signed
-internal API. Later tickets add the rest:
+internal API, and admins read them through the gateway. Later tickets add the
+rest:
 
-- YGPT-102 - endpoints for admins to fetch reports
 - YGPT-103 - duplicate and rate-limit checks
 - YGPT-78 - the admin ticket system, including routing tickets to college or platform admins
 
@@ -49,7 +49,7 @@ the file name is copied, not the file.
 Before saving, the moderation service encrypts the copy with AES-256-GCM using
 `MODERATION_KEY`, the same method messaging uses. The moderation service never
 needs `MESSAGING_KEY`, and only reported messages are copied. The copy is not
-returned when a report is filed; admins will read it through YGPT-102. If the
+returned when a report is filed or listed; admins read it from `/reports/<id>`. If the
 copy cannot be decrypted, for example because the key changed, the report
 loads with `content` set to `null`.
 
@@ -58,6 +58,8 @@ loads with `content` set to `null`.
 | Method | Path | Result |
 |---|---|---|
 | `POST` | `/internal/reports` | `201` with the new report, `400` if fields are missing or invalid, or `401` if the signature is wrong |
+| `GET` | `/reports` | `200` with the reports the admin may see, newest first, without `content` |
+| `GET` | `/reports/<id>` | `200` with the report and its decrypted `content`, or `404` |
 | `GET` | `/health` | `200` with `{"status": "healthy"}` |
 
 Every path under `/internal/` needs `X-Moderation-Signature`: the HMAC-SHA256
@@ -70,9 +72,32 @@ files message reports from the **Report** link in chat, after checking that the
 reporter is a member of the chat and that the message is from the other member.
 See [reporting messages](messaging.md#reporting-messages).
 
-When admin endpoints are added, fetching reports must be scoped by role:
-college admins see their own college's reports and platform admins see every
-college's (YGPT-102). See [admin roles](users.md#admin-roles).
+### Reading reports
+
+`/reports` and `/reports/<id>` are for admins signed in through the gateway.
+The service checks the browser's `tutor_session` cookie with the users API at
+`/users/me`, the same way the college service does, so no CSRF token is needed
+for these `GET` requests.
+
+| Account | Sees |
+|---|---|
+| `platform_admin` | Every report, including reports with no college |
+| `college_admin` with a college | Only reports for their own college |
+| Anyone else | `403` |
+
+A college admin's `college_id` is only set after the college service confirms
+they own that college, so the service uses it as the admin's college. See
+[admin roles](users.md#admin-roles).
+
+`/reports` takes optional filters:
+
+- `status` - `open` or `closed`. Any other value returns `400`.
+- `collegeId` - platform admins can list one college. A college admin asking for
+  another college gets `403`.
+
+A report outside a college admin's college returns `404` from `/reports/<id>`,
+the same as a report that does not exist. Signed-out requests get `401`, and
+`503` means the users API could not be reached.
 
 ## Database
 
@@ -89,6 +114,10 @@ collections, each with a unique index on `id`:
 
 MONGO_URI, MONGO_DB_NAME
 Connection to `moderation_db`.
+
+USERS_API_URL
+Users API used to check admin sessions. Defaults to `http://gateway/api/users`;
+going through the gateway keeps the users session binding the same as at login.
 
 MODERATION_SHARED_SECRET
 Shared with the services that file reports (messaging, and later reviews). Generate it with:

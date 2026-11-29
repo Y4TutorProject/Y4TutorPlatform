@@ -25,7 +25,7 @@ tags:
 - name: Moderation
   description: Reports and admin tickets served by moderation_svc under /api/moderation/. Internal
     routes are called by messaging and reviews, not by browsers. Browsers report messages through
-    the messaging report route.
+    the messaging report route. Admins read reports with their users session.
 - name: Gateway
 security: []
 paths:
@@ -1371,6 +1371,86 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/moderation/reports:
+    get:
+      tags:
+      - Moderation
+      summary: List reports for an admin
+      operationId: listReports
+      description: Platform admins see every report; college admins see only their own college's.
+        Newest first. The message copy is left out.
+      security:
+      - UsersSession: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - open
+          - closed
+      - name: collegeId
+        in: query
+        required: false
+        description: Platform admins can list one college. College admins asking for another college
+          get 403.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Reports the admin may see.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reports:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Report'
+                required:
+                - reports
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/moderation/reports/{report_id}:
+    get:
+      tags:
+      - Moderation
+      summary: Get one report with the message copy
+      operationId: getReport
+      description: Includes the decrypted content. Reports outside a college admin's college return
+        404.
+      security:
+      - UsersSession: []
+      parameters:
+      - name: report_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The report with its message copy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /api/lms/college/{college_id}/lms/import:
     parameters:
     - name: college_id
