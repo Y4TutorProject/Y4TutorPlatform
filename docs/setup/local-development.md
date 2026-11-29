@@ -25,7 +25,7 @@ Copy the example .env
 cp .env.example .env
 ```
 
-Generate a separate value for each of the secret values `SECRET_KEY, SESSION_SECRET, DASHBOARD_SHARED_SECRET, COLLEGE_SYNC_TOKEN, EVENTS_SHARED_SECRET`. The dashboard requires `SESSION_SECRET` to save the selected role in its session.
+Generate a separate value for each of the secret values `SECRET_KEY, SESSION_SECRET, DASHBOARD_SHARED_SECRET, COLLEGE_SYNC_TOKEN, EVENTS_SHARED_SECRET, MODERATION_SHARED_SECRET`. The dashboard requires `SESSION_SECRET` to save the selected role in its session.
 
 ```sh
 python3 -c 'import secrets; print(secrets.token_hex(32))'
