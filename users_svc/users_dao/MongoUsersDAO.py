@@ -15,6 +15,20 @@ class MongoUsersDAO(UsersDAO):
             {'id': str(user.id), 'college': str(user.college)},
             {'$addToSet': {'roles': 'tutor'}})
 
+    def set_platform_admin(self, email, granted=True):
+        """Grant or remove the platform admin role for the account with this email.
+
+        Args:
+            email (str): Normalized email address of the account.
+            granted (bool): Add the role when True, remove it when False.
+
+        Returns:
+            bool: True if an account with the email exists.
+        """
+        change = '$addToSet' if granted else '$pull'
+        result = self.collection.update_one({'email': email}, {change: {'roles': 'platform_admin'}})
+        return result.matched_count == 1
+
     def __init__(self, uri=None, db_name=None, collection_name=None):
         """Configure the MongoDB client and collection from arguments or environment
         settings.
