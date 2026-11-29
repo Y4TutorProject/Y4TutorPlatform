@@ -153,9 +153,13 @@ services:
       - SOCKETIO_CORS_ALLOWED_ORIGINS=${PUBLIC_BASE_URL:-*}
       - MESSAGING_KEY=${MESSAGING_KEY}
       - MONGO_FILE_BUCKET_NAME=messaging_files
+      - MODERATION_API_URL=http://moderation_svc:5000
+      - MODERATION_SHARED_SECRET=${MODERATION_SHARED_SECRET:-}
     depends_on:
       messaging_db:
         condition: service_healthy
+      moderation_svc:
+        condition: service_started
 
   dashboard_svc:
     container_name: dashboard_svc
