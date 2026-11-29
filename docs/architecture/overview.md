@@ -34,6 +34,7 @@ flowchart LR
     messaging --> chatdb[(Messaging database)]
     sessions --> sessionsdb[(Sessions database)]
     moderation --> moderationdb[(Moderation database)]
+    messaging -->|Signed reports| moderation
 ```
 
 The diagram omits individual route prefixes for readability. See the API overview and the gateway configuration for these routes.
@@ -49,7 +50,7 @@ The diagram omits individual route prefixes for readability. See the API overvie
 | Registration API | Signup and email verification | Users database and Mailpit |
 | College API | College ownership, courses, modules and manual assignments | College database |
 | LMS API and worker | Connections, imports, scheduled syncs and module participation | LMS database, college API and Moodle |
-| Messaging | Stored chats, messages, read state and [Socket.IO](http://Socket.IO) delivery | Messaging database |
+| Messaging | Stored chats, messages, read state, message reports and [Socket.IO](http://Socket.IO) delivery | Messaging database and moderation API |
 | Matching | Standalone preference-vector ranking endpoint | Supplied vectors |
 | Sessions | Tutoring session records and signed session events for reviews and payments | Sessions database |
 | Moderation | Reports about messages and reviews, and admin tickets | Moderation database |

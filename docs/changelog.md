@@ -12,6 +12,7 @@
 - Added the moderation service guide, decision log entry and health check API reference.
 - Added moderation to the architecture overview, API overview and backup runbook.
 - Documented the report record, the signed internal report API and `MODERATION_SHARED_SECRET`.
+- Documented reporting messages from chat, the messaging report route and its moderation settings.
 - Documented the college admin and platform admin roles and the platform admin script.
 - Documented the platform dashboard, platform API routes and the college list for platform admins.
 - Added the admin role decision log entry and test coverage notes.

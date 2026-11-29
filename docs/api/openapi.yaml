@@ -24,7 +24,8 @@ tags:
     dashboard_svc, not by browsers.
 - name: Moderation
   description: Reports and admin tickets served by moderation_svc under /api/moderation/. Internal
-    routes are called by messaging and reviews, not by browsers.
+    routes are called by messaging and reviews, not by browsers. Browsers report messages through
+    the messaging report route.
 - name: Gateway
 security: []
 paths:
@@ -1250,6 +1251,63 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/messaging/mychats/chat/{chat_id}/messages/{message_id}/report:
+    parameters:
+    - $ref: '#/components/parameters/ChatId'
+    - $ref: '#/components/parameters/MessageId'
+    post:
+      tags: [Messaging]
+      summary: Report the other member's message
+      operationId: reportMessage
+      description: Checks the session user is a chat member and the message is from the other member,
+        then files the report with the moderation service.
+      security:
+      - MessagingSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  enum:
+                  - harassment
+                  - spam
+                  - inappropriate
+                  - other
+                details:
+                  type: string
+                  maxLength: 1000
+              required:
+              - reason
+      responses:
+        '201':
+          description: Report filed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reportId:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                required:
+                - reportId
+                - status
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Chat or message not found, or the session user is not a member.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /health:
     get:
       tags:

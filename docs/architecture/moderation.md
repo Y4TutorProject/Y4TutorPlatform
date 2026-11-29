@@ -4,7 +4,6 @@
 admin tickets made from them. Other services file reports through a signed
 internal API. Later tickets add the rest:
 
-- YGPT-99 - a **Report** action in chat that calls this service through messaging
 - YGPT-101 - a secure copy of the reported message for moderators
 - YGPT-102 - endpoints for admins to fetch reports
 - YGPT-103 - duplicate and rate-limit checks
@@ -43,9 +42,10 @@ hex digest of the raw request body using `MODERATION_SHARED_SECRET`. This is
 the same check the sessions service uses for the dashboard, with a separate
 secret. If the secret is not set, every internal request is refused.
 
-The calling service must check who the reporter is before filing. For a message
-report, messaging checks that the reporter is a member of the chat and that the
-message is from the other member.
+The calling service must check who the reporter is before filing. Messaging
+files message reports from the **Report** link in chat, after checking that the
+reporter is a member of the chat and that the message is from the other member.
+See [reporting messages](messaging.md#reporting-messages).
 
 When admin endpoints are added, fetching reports must be scoped by role:
 college admins see their own college's reports and platform admins see every
