@@ -1,0 +1,28 @@
+.platform-dashboard-page .platform-stats,
+.platform-dashboard-page .platform-college-counts { display: grid; gap: 12px; margin: 20px 0 0; }
+.platform-dashboard-page .platform-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.platform-dashboard-page .platform-college-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 16px; }
+.platform-dashboard-page .platform-stats > div,
+.platform-dashboard-page .platform-college-counts > div { padding: 14px 16px; border: 1px solid #e5e5e5; border-radius: 8px; background: #f7f7f7; }
+.platform-dashboard-page dt { color: #68616d; font-size: .75rem; font-weight: 600; }
+.platform-dashboard-page dd { margin: 4px 0 0; color: #161616; font-size: 1.4rem; font-weight: 700; }
+.platform-dashboard-page .platform-college-counts dd { font-size: 1.1rem; }
+.platform-services { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.platform-services li { padding: 6px 12px; border-radius: 999px; font-size: .85rem; font-weight: 600; }
+.platform-services span { font-weight: 400; }
+.platform-services .is-up { background: #dcfce7; color: #166534; }
+.platform-services .is-down { background: #fee2e2; color: #991b1b; }
+.platform-college { padding: 20px; border: 1px solid #e5e5e5; border-radius: 12px; background: #fff; }
+.platform-college-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.college-status { padding: 3px 10px; border-radius: 999px; font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.college-status.status-active { background: #dcfce7; color: #166534; }
+.college-status.status-inactive { background: #eee; color: #444; }
+.college-status.status-suspended,
+.college-status.status-marked_for_deletion { background: #fee2e2; color: #991b1b; }
+.platform-college-tickets { padding-top: 12px; border-top: 1px solid #e5e5e5; }
+.platform-college-tickets h4 { margin: 0 0 4px; font-size: .85rem; font-weight: 700; }
+.platform-college-tickets p { font-size: .85rem; }
+
+@media (max-width: 767px) {
+  .platform-dashboard-page .platform-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

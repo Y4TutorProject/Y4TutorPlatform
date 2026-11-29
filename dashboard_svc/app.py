@@ -5,6 +5,7 @@ from flask import Flask, g
 from jinja2 import ChoiceLoader, FileSystemLoader
 
 from routes import register_routes
+from routes.account import is_platform_admin
 from routes.roles import resolve_active_role, switchable_roles
 from users_client import create_opener
 import logging
@@ -21,6 +22,7 @@ def create_app(config=None):
     app.jinja_loader = ChoiceLoader([app.jinja_loader, FileSystemLoader(shared / "templates")])
 
     app.config["USERS_API_URL"] = os.getenv("USERS_API_URL", "http://gateway/api/users")
+    app.config["COLLEGE_API_URL"] = os.getenv("COLLEGE_API_URL", "http://gateway/api/colleges")
     app.config["LMS_API_URL"] = os.getenv("LMS_API_URL", "http://gateway/api/lms")
     app.config["MESSAGING_API_URL"] = os.getenv("MESSAGING_API_URL", "http://gateway/api/messaging")
     app.config["MATCHING_API_URL"] = os.getenv("MATCHING_API_URL", "http://gateway/api/matching")
@@ -38,7 +40,8 @@ def create_app(config=None):
     def inject_roles():
         user = getattr(g, "user", None)
         if not user:
-            return {"roles": [], "switchable_roles": [], "active_role": None, "can_switch": False}
+            return {"roles": [], "switchable_roles": [], "active_role": None, "can_switch": False,
+                    "is_platform_admin": False}
         available = switchable_roles(user)
 
         return {
@@ -46,6 +49,7 @@ def create_app(config=None):
             "switchable_roles": available,
             "active_role": resolve_active_role(user),
             "can_switch": len(available) > 1,
+            "is_platform_admin": is_platform_admin(user),
         }
 
     register_routes(app)

@@ -2,7 +2,7 @@ from flask import Blueprint, abort, g, redirect, render_template, session
 
 from users_client import login_required
 from .roles import switchable_roles, resolve_active_role
-from .account import can_manage_college
+from .account import can_manage_college, is_platform_admin
 from .admin import render_admin_dashboard
 from .student import render_student_dashboard
 from .tutor import needs_teaching_preferences, render_tutor_dashboard
@@ -40,6 +40,8 @@ def dashboard():
         return render_student_dashboard(user, manages_college)
     if manages_college:
         return render_admin_dashboard(user, manages_college)
+    if is_platform_admin(user):
+        return redirect("/platform-dashboard")
     return redirect("/account")
 
 # role switching e.g. letting a user switch between tutor and student dashboards if they have both roles
