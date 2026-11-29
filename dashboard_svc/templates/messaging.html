@@ -62,5 +62,26 @@
       </div>
     </section>
   </div>
+  <dialog id="report-dialog" class="report-dialog" aria-labelledby="report-title">
+    <form id="report-form" method="dialog" novalidate>
+      <h2 id="report-title">Report message</h2>
+      <p class="report-hint">An admin will review the message and this report. The other person is not told who reported it.</p>
+      <label class="form-label" for="report-reason">Reason</label>
+      <select class="form-select" id="report-reason" name="reason" required>
+        <option value="">Choose a reason</option>
+        <option value="harassment">Harassment or bullying</option>
+        <option value="spam">Spam</option>
+        <option value="inappropriate">Inappropriate content</option>
+        <option value="other">Other</option>
+      </select>
+      <label class="form-label mt-3" for="report-details">Details <span class="report-optional">(optional)</span></label>
+      <textarea class="form-control" id="report-details" name="details" rows="3" maxlength="1000"></textarea>
+      <p id="report-status" class="report-status" role="status" aria-live="polite"></p>
+      <div class="report-actions">
+        <button type="button" id="report-cancel" class="messages-upload">Cancel</button>
+        <button type="submit" id="report-submit" class="messages-send">Send report</button>
+      </div>
+    </form>
+  </dialog>
 </main>
 {% endblock %}

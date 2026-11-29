@@ -37,6 +37,16 @@
 .messages-send { min-width: 84px; border-color: #000; background: #000; color: #fff; }
 .messages-send:hover { border-color: #333; background: #333; }
 .messages-page .chat-item:focus-visible, .messages-send:focus-visible { outline: 3px solid #ad97c1; outline-offset: 2px; }
+.message-report { display: inline-block; margin-top: 6px; padding: 0; border: 0; background: none; color: #68616d; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.message-report:hover { color: #302636; }
+.message-report:disabled { color: #8d8197; text-decoration: none; cursor: default; }
+.message-report:focus-visible, .messages-upload:focus-visible { outline: 3px solid #ad97c1; outline-offset: 2px; }
+.report-dialog { width: min(440px, calc(100% - 32px)); padding: 24px; border: 1px solid #ded5e5; border-radius: 12px; color: #222; }
+.report-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.report-dialog h2 { margin: 0 0 8px; font-size: 1.1rem; font-weight: 700; }
+.report-hint, .report-optional { color: #68616d; font-size: 13px; }
+.report-status { min-height: 1.2em; margin: 12px 0 0; color: #991b1b; font-size: 13px; }
+.report-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .messages-page #no-chat-message { position: absolute; top: 50%; left: 0; width: 100%; padding: 24px; transform: translateY(-25%); text-align: center; pointer-events: none; }
 .messages-empty-icon { display: grid; place-items: center; width: 60px; height: 60px; margin: 0 auto 20px; border-radius: 18px; background: #f5eff9; color: #8d719f; font-size: 2rem; line-height: 1; }
 .messages-page #no-chat-message h3 { margin: 0 0 10px; font-size: 1.1rem; font-weight: 650; }

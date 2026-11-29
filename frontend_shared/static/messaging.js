@@ -226,11 +226,79 @@ function createChatItem(message, displayName) {
   metadata.innerText = formatChatTime(message.timestamp);
 
   bubble.appendChild(metadata);
+  if (!mine && message.messageId) bubble.appendChild(reportButton(message));
   item.appendChild(bubble);
   document.getElementById("conversation-messages").appendChild(item);
 
   const area = document.getElementById("conversation-area");
   area.scrollTop = area.scrollHeight;
+}
+
+// ---- Reporting messages ----
+const reportDialog = document.getElementById("report-dialog");
+const reportForm = document.getElementById("report-form");
+const reportStatus = document.getElementById("report-status");
+let reportingMessage = null;
+let reportingButton = null;
+
+/** A "Report" button for another person's message. It opens the report dialog. */
+function reportButton(message) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "message-report";
+  button.innerText = "Report";
+  button.setAttribute("aria-label", "Report this message");
+  button.addEventListener("click", () => openReportDialog(message, button));
+  return button;
+}
+
+function openReportDialog(message, button) {
+  if (!reportDialog) return;
+  reportingMessage = message;
+  reportingButton = button;
+  reportForm.reset();
+  reportStatus.innerText = "";
+  reportDialog.showModal();
+  document.getElementById("report-reason").focus();
+}
+
+/** Sends the report to messaging, which checks the chat and passes it to moderation. */
+async function submitReport(event) {
+  event.preventDefault();
+  const reason = reportForm.elements.reason.value;
+  if (!reason) {
+    reportStatus.innerText = "Choose a reason.";
+    return;
+  }
+  const submit = document.getElementById("report-submit");
+  submit.disabled = true;
+  reportStatus.innerText = "Sending report…";
+  const { chatId, messageId } = reportingMessage;
+  try {
+    const response = await fetch(
+      `/api/messaging/mychats/chat/${encodeURIComponent(String(chatId))}/messages/${encodeURIComponent(String(messageId))}/report`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason, details: reportForm.elements.details.value.trim() }),
+      }
+    );
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Report failed (${response.status})`);
+    reportDialog.close();
+    reportingButton.innerText = "Reported";
+    reportingButton.disabled = true;
+    showChatStatus("Report sent. An admin will review it.");
+  } catch (error) {
+    reportStatus.innerText = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+if (reportForm) {
+  reportForm.addEventListener("submit", submitReport);
+  document.getElementById("report-cancel").addEventListener("click", () => reportDialog.close());
 }
 
 /** Shows the message composer and hides the "no chat selected" hint. */
