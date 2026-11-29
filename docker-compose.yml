@@ -245,6 +245,7 @@ services:
       - MODERATION_SHARED_SECRET=${MODERATION_SHARED_SECRET:-}
       - MODERATION_KEY=${MODERATION_KEY}
       - USERS_API_URL=http://gateway/api/users
+      - MODERATION_REPORT_LIMIT=${MODERATION_REPORT_LIMIT:-10}
     depends_on:
       moderation_db:
         condition: service_healthy
