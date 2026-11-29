@@ -205,3 +205,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Set platform admins from an environment variable, let anyone with a signup link become one, or let platform admins pass every college admin check.
 
 **Trade-off:** Creating the first platform admin needs database access. A platform admin can create others but cannot remove them yet; use the script with `--remove`.
+
+## 018 - Add a separate moderation service
+
+**Date:** 2026-11-29
+
+**Decision:** Add `moderation_svc` with its own database, `moderation_db`, to store message reports and admin tickets. It starts as a scaffold with only a health check; reports and tickets are added in YGPT-98, YGPT-102 and YGPT-78.
+
+**Why:** Reports come from messaging now and from reviews later, and both college and platform admins work on the tickets. One service owning reports and tickets keeps that logic out of messaging and the users service.
+
+**Other options:** Store reports in the messaging database, or keep tickets in the users or college service.
+
+**Trade-off:** Another service and database to run. Reports need a copy of the reported message, because messaging stores messages encrypted (YGPT-101).

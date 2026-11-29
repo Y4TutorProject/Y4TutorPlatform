@@ -22,6 +22,9 @@ tags:
 - name: Sessions
   description: Tutoring session records served by sessions_svc under /api/sessions/. Called by
     dashboard_svc, not by browsers.
+- name: Moderation
+  description: Message reports and admin tickets served by moderation_svc under /api/moderation/. Only
+    the health check exists so far.
 - name: Gateway
 security: []
 paths:
@@ -1263,6 +1266,25 @@ paths:
               example: 'ok
 
                 '
+  /api/moderation/health:
+    get:
+      tags:
+      - Moderation
+      summary: Check moderation service health
+      operationId: getModerationHealth
+      responses:
+        '200':
+          description: The moderation service is running.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                required:
+                - status
   /api/lms/college/{college_id}/lms/import:
     parameters:
     - name: college_id

@@ -30,6 +30,7 @@ nav:
       - LMS adapters and mapping: architecture/lms-adapters.md
       - Matching system: architecture/matching-system.md
       - Messaging: architecture/messaging.md
+      - Moderation: architecture/moderation.md
       - Notifications: architecture/notifications.md
       - Sessions: architecture/sessions.md
   - API and services:
