@@ -50,8 +50,8 @@ They are not rendered on their own.
 
 - `student_dashboard.html` - student home ("Find your tutor"): the module list, the tutor results area, and the "Apply to be a tutor" panel with module search.
 - `tutor_dashboard.html` - tutor home: teaching and learning preference cards, rating bars and edit actions. The cards sit side by side on desktop and stack on smaller screens.
-- `platform_dashboard.html` - platform admin home: system overview, service status, college cards and platform admins. See [Platform dashboard](#platform-dashboard).
-- `admin_dashboard.html` - college admin home: academic management, CSV upload, LMS connection settings, imported LMS data and the pending tutor applications review list.
+- `platform_dashboard.html` - platform admin home: system overview, service status, college cards, tickets and platform admins. See [Platform dashboard](#platform-dashboard).
+- `admin_dashboard.html` - college admin home: academic management, CSV upload, LMS connection settings, imported LMS data, tickets and the pending tutor applications review list.
 - `lecturer_dashboard.html` - assigned teaching modules and tutor application reviews.
 - `lecturer_applications.html` - tutor application review page.
 - `account.html` - account details (username, email) and learning preferences, regardless of the active role. Teaching preferences are managed from the tutor dashboard.
@@ -68,6 +68,7 @@ They are not rendered on their own.
 - `_lms_settings.html` - admin form to save the college's LMS connection and run a sync.
 - `_lms_imported_data.html` - admin table of the data imported from the LMS.
 - `_tutor_reviews.html` - tutor application review controls used by lecturer pages.
+- `_tickets.html` - moderation tickets list and detail, used by the admin and platform dashboards. Set `ticket_scope` to `college` or `platform` when including it. See [Tickets](#tickets).
 - `_lms_profile.html` - LMS profile information partial; no current dashboard template includes it.
 
 ## Routes
@@ -128,14 +129,16 @@ Shared JavaScript is stored in `frontend_shared/static/`.
 `/platform-dashboard` is for `platform_admin` accounts; other accounts get HTTP
 403. Platform admins see a **Platform** link in the navigation.
 
-- **System overview** - account counts by role, suspended accounts, and the
+- **System overview** - account counts by role, suspended accounts, the
   number of colleges and active colleges, from the users service's
-  `/platform/summary`.
+  `/platform/summary`, and tickets with no college from the moderation
+  service's `/tickets/summary`.
 - **Services** - whether each service answers at `/health`. Any response counts
   as reachable; only a failed connection shows **Unreachable**.
 - **Colleges** - a card for each college from the college service's
   `/platform/colleges`, with its status, email domain, account, student and
-  tutor counts, and a **Tickets** section.
+  tutor counts, and how many of its tickets are open and escalated.
+- **Tickets** - escalated tickets and tickets with no college. See [Tickets](#tickets).
 - **Platform admins** - the current list and a form to create another. The form
   posts to the users service's `/platform/admins` from the browser
   (`frontend_shared/static/platform_admin.js`).
@@ -143,9 +146,26 @@ Shared JavaScript is stored in `frontend_shared/static/`.
 If a service fails, its section says it is unavailable and the rest of the page
 still loads. A 401 from any lookup sends the browser to `/login`.
 
-The **Tickets** section on each college card says "No ticket service yet". When
-the moderation service (YGPT-76) exists, load each college's tickets in
-`routes/platform.py` and replace the placeholder in `platform_dashboard.html`.
+If the moderation service cannot be reached, the college cards say ticket counts
+are unavailable.
+
+## Tickets
+
+The college admin dashboard and the platform dashboard both include
+`_tickets.html`. Its script, `frontend_shared/static/tickets.js`, calls the
+[moderation service](moderation.md#tickets) from the browser through the
+gateway, and gets a CSRF token from `/api/users/auth/csrf` before each change.
+
+College admins see their college's tickets. Platform admins see escalated
+tickets and tickets with no college. The list shows open and in-progress
+tickets by default, and **Show** filters by status.
+
+Selecting a ticket shows who was reported, each report with its reason,
+details and a copy of the message, and the internal notes. Admins who can act
+on it can add a note, start working on it, dismiss or resolve it, and college
+admins can escalate it. Resolving can also suspend the reported user's account,
+after a confirmation. Escalated tickets stay visible to the college but cannot
+be changed there.
 
 ## Session test controls
 

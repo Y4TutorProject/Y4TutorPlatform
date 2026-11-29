@@ -27,6 +27,7 @@ def create_app(config=None):
     app.config["MESSAGING_API_URL"] = os.getenv("MESSAGING_API_URL", "http://gateway/api/messaging")
     app.config["MATCHING_API_URL"] = os.getenv("MATCHING_API_URL", "http://gateway/api/matching")
     app.config["SESSIONS_API_URL"] = os.getenv("SESSIONS_API_URL", "http://gateway/api/sessions")
+    app.config["MODERATION_API_URL"] = os.getenv("MODERATION_API_URL", "http://gateway/api/moderation")
     app.config["DASHBOARD_SHARED_SECRET"] = os.getenv("DASHBOARD_SHARED_SECRET")
     app.config["SECRET_KEY"] = os.getenv("SESSION_SECRET")
     if config:

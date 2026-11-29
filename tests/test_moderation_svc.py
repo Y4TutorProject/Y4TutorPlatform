@@ -73,7 +73,8 @@ def test_dao_uses_configured_database_name(monkeypatch):
 # Report model (YGPT-100)
 
 def test_report_round_trips_through_dict():
-    data = {**MESSAGE_REPORT, "id": "r1", "status": "open", "createdAt": "2026-11-29T10:00:00+00:00"}
+    data = {**MESSAGE_REPORT, "id": "r1", "status": "open", "createdAt": "2026-11-29T10:00:00+00:00",
+            "reporterUsername": "student", "reportedUsername": "tutor"}
     assert Report(data).to_dict() == data
 
 
@@ -109,7 +110,9 @@ def test_message_report_is_stored_as_open(client, dao):
     assert "content" not in report
     expected = {key: value for key, value in MESSAGE_REPORT.items() if key != "content"}
     assert {key: report[key] for key in expected} == expected
-    assert dao.get_report(report["id"]).to_dict() == {**report, "content": MESSAGE_REPORT["content"]}
+    assert report["ticketId"]
+    stored = {key: value for key, value in report.items() if key != "ticketId"}
+    assert dao.get_report(report["id"]).to_dict() == {**stored, "content": MESSAGE_REPORT["content"]}
 
 
 def test_review_report_does_not_need_a_chat(client):
@@ -328,6 +331,10 @@ def test_admin_routes_do_not_need_the_internal_signature(admin_client):
 
 # UsersAuthClient
 
+class Answer(BytesIO):
+    status = 200
+
+
 class Opener:
     def __init__(self, result):
         self.result = result
@@ -337,7 +344,7 @@ class Opener:
         self.request = request
         if isinstance(self.result, Exception):
             raise self.result
-        return BytesIO(json.dumps({"user": self.result}).encode())
+        return Answer(json.dumps({"user": self.result}).encode())
 
 
 def test_auth_client_forwards_the_session_and_returns_the_user():

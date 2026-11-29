@@ -27,6 +27,7 @@ class Upstream:
             "/platform/summary": {"summary": SUMMARY},
             "/platform/admins": {"admins": ADMINS},
             "/platform/colleges": {"colleges": COLLEGES},
+            "/tickets/summary": {"colleges": {"c1": {"open": 3, "escalated": 1}}, "noCollege": 2},
         }
         self.down = set()
 
@@ -58,6 +59,7 @@ def frontend(upstream):
         "USERS_API_URL": "http://users.test", "COLLEGE_API_URL": "http://college.test",
         "LMS_API_URL": "http://lms.test", "MESSAGING_API_URL": "http://messaging.test",
         "MATCHING_API_URL": "http://matching.test", "SESSIONS_API_URL": "http://sessions.test",
+        "MODERATION_API_URL": "http://moderation.test",
     })
     app.extensions["users_opener"] = upstream
     client = app.test_client()
@@ -78,7 +80,8 @@ def test_platform_dashboard_shows_system_overview(frontend):
     assert "<dt>Suspended accounts</dt><dd>1</dd>" in html
     assert "<dt>Colleges</dt><dd>2</dd>" in html
     assert "<dt>Active colleges</dt><dd>1</dd>" in html
-    assert html.count("Reachable</span>") == 6
+    assert html.count("Reachable</span>") == 7
+    assert "<dt>Tickets with no college</dt><dd>2</dd>" in html
 
 
 def test_platform_dashboard_has_a_card_per_college_with_status_counts_and_tickets(frontend):
@@ -87,7 +90,8 @@ def test_platform_dashboard_has_a_card_per_college_with_status_counts_and_ticket
     assert "status-active" in html and "status-suspended" in html
     assert "<dt>Students</dt><dd>3</dd>" in html
     assert "No email domain" in html
-    assert html.count("No ticket service yet.") == 2
+    assert "3 open · 1 escalated to platform admins" in html
+    assert "0 open" in html  # South College has no tickets
 
 
 def test_platform_dashboard_lists_admins_and_create_form(frontend):
@@ -135,3 +139,27 @@ def test_platform_nav_link_only_for_platform_admins(frontend, upstream):
     assert 'href="/platform-dashboard"' in page(frontend)
     upstream.user = {**STUDENT, "username_completed": True}
     assert 'href="/platform-dashboard"' not in frontend.get("/account").get_data(as_text=True)
+
+
+def test_platform_dashboard_has_the_tickets_section(frontend):
+    html = page(frontend)
+    assert 'id="tickets" data-scope="platform"' in html
+    assert "tickets.js" in html
+
+
+def test_ticket_counts_unavailable_when_moderation_is_down(frontend, upstream):
+    upstream.down = {"http://moderation.test"}
+    html = page(frontend)
+    assert html.count("Ticket counts are unavailable.") == 2
+    assert "<dt>Tickets with no college</dt><dd>–</dd>" in html
+    assert "Colleges are unavailable" not in html
+
+
+def test_college_admin_dashboard_has_the_tickets_section(frontend, upstream):
+    upstream.user = {"id": "a1", "username": "admin", "roles": ["college_admin"], "college_id": "c1",
+                     "email_verified": True, "username_completed": True}
+    response = frontend.get("/admin-dashboard")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert 'id="tickets" data-scope="college"' in html
+    assert "tickets.css" in html

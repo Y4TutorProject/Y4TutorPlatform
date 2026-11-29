@@ -1,0 +1,337 @@
+import pytest
+
+from moderation_svc.app import create_app
+from moderation_svc.users_auth import AuthenticationError
+from test_moderation_svc import MESSAGE_REPORT, SECRET, dao, file_report  # noqa: F401
+
+PLATFORM_ADMIN = {"id": "p1", "username": "platform", "roles": ["platform_admin"], "email_verified": True}
+COLLEGE_ADMIN = {"id": "a1", "username": "admin1", "roles": ["college_admin"], "college_id": "college-1",
+                 "email_verified": True}
+OTHER_ADMIN = {"id": "a2", "username": "admin2", "roles": ["college_admin"], "college_id": "college-2",
+               "email_verified": True}
+STUDENT = {"id": "s1", "username": "student", "roles": ["student"], "college_id": "college-1", "email_verified": True}
+CSRF = {"X-CSRFToken": "token"}
+
+
+class FakeAuth:
+    """Stands in for the users API. Writes need a CSRF token; suspensions are recorded."""
+
+    def __init__(self):
+        self.user = COLLEGE_ADMIN
+        self.suspended = []
+        self.suspend_reply = (200, {"user": {"status": "suspended"}})
+
+    def authenticate(self, session_cookie, user_agent):
+        if not session_cookie:
+            raise AuthenticationError("Authentication required.", 401)
+        return self.user
+
+    def verify(self, session_cookie, user_agent, csrf_token):
+        user = self.authenticate(session_cookie, user_agent)
+        if not csrf_token:
+            raise AuthenticationError("Missing, invalid, or expired CSRF token.", 400)
+        return user
+
+    def suspend_user(self, session_cookie, user_agent, csrf_token, user_id):
+        self.suspended.append(user_id)
+        return self.suspend_reply
+
+
+@pytest.fixture
+def auth():
+    return FakeAuth()
+
+
+@pytest.fixture
+def client(dao, auth):
+    dao.setup_database()
+    app = create_app({"TESTING": True, "MODERATION_SHARED_SECRET": SECRET}, dao=dao, auth_client=auth)
+    client = app.test_client()
+    client.set_cookie("tutor_session", "signed-session")
+    return client
+
+
+def report(client, **changes):
+    response = file_report(client, {**MESSAGE_REPORT, **changes})
+    assert response.status_code == 201, response.json
+    return response.json
+
+
+def ticket(client, ticket_id):
+    response = client.get(f"/tickets/{ticket_id}")
+    assert response.status_code == 200, response.json
+    return response.json
+
+
+def post(client, path, body=None):
+    return client.post(path, json=body or {}, headers=CSRF)
+
+
+# Tickets made from reports (YGPT-104, YGPT-105)
+
+def test_report_opens_a_ticket_for_its_college(client):
+    filed = report(client)
+    opened = ticket(client, filed["ticketId"])
+    assert opened["status"] == "open"
+    assert opened["level"] == "college"
+    assert opened["collegeId"] == "college-1"
+    assert opened["reportedUserId"] == "tutor-1"
+    assert opened["reportIds"] == [filed["id"]]
+    assert opened["reportCount"] == 1
+    assert opened["reasons"] == ["harassment"]
+
+
+def test_more_reports_about_the_same_message_join_its_ticket(client):
+    first = report(client)
+    second = report(client, reporterId="student-2", reason="spam")
+    third = report(client, reporterId="student-3", reason="spam")
+    assert first["ticketId"] == second["ticketId"] == third["ticketId"]
+    joined = ticket(client, first["ticketId"])
+    assert joined["reportCount"] == 3
+    assert joined["reasons"] == ["harassment", "spam"]
+    assert [r["reporterId"] for r in joined["reports"]] == ["student-1", "student-2", "student-3"]
+
+
+def test_another_message_gets_its_own_ticket(client):
+    assert report(client)["ticketId"] != report(client, targetId="message-2")["ticketId"]
+
+
+def test_report_with_no_college_goes_to_platform_admins(client, auth):
+    filed = report(client, collegeId=None)
+    auth.user = PLATFORM_ADMIN
+    assert ticket(client, filed["ticketId"])["level"] == "platform"
+
+
+def test_reports_arriving_together_still_share_a_ticket(client, dao, monkeypatch):
+    first = report(client)
+    real = dao.get_active_ticket
+    calls = []
+
+    def miss_first_time(*args):
+        calls.append(args)
+        return None if len(calls) == 1 else real(*args)
+
+    monkeypatch.setattr(dao, "get_active_ticket", miss_first_time)
+    second = report(client, reporterId="student-2")
+    assert second["ticketId"] == first["ticketId"]
+    assert dao.tickets.count_documents({}) == 1
+
+
+def test_closed_ticket_is_not_reused(client):
+    first = report(client)
+    post(client, f"/tickets/{first['ticketId']}/status", {"status": "dismissed"})
+    again = report(client)
+    assert again["ticketId"] != first["ticketId"]
+
+
+# Who sees which tickets (YGPT-106)
+
+def listed(client, query=""):
+    response = client.get("/tickets" + query)
+    assert response.status_code == 200, response.json
+    return [t["targetId"] for t in response.json["tickets"]]
+
+
+def test_college_admin_sees_only_their_college(client, auth):
+    report(client, targetId="mine")
+    report(client, targetId="theirs", collegeId="college-2")
+    report(client, targetId="nobody", collegeId=None)
+    assert listed(client) == ["mine"]
+    auth.user = OTHER_ADMIN
+    assert listed(client) == ["theirs"]
+
+
+def test_platform_admin_sees_escalated_and_no_college_tickets(client, auth):
+    report(client, targetId="college-ticket")
+    escalated = report(client, targetId="escalated")
+    report(client, targetId="nobody", collegeId=None)
+    post(client, f"/tickets/{escalated['ticketId']}/escalate")
+
+    auth.user = PLATFORM_ADMIN
+    assert sorted(listed(client)) == ["escalated", "nobody"]
+    assert client.get(f"/tickets/{report(client, targetId='x')['ticketId']}").status_code == 404
+
+
+def test_list_can_filter_by_status(client):
+    keep = report(client, targetId="kept")
+    done = report(client, targetId="done")
+    post(client, f"/tickets/{done['ticketId']}/status", {"status": "resolved"})
+    post(client, f"/tickets/{keep['ticketId']}/status", {"status": "in_progress"})
+    assert listed(client, "?status=resolved") == ["done"]
+    assert listed(client, "?status=in_progress") == ["kept"]
+    assert client.get("/tickets?status=closed").status_code == 400
+
+
+def test_ticket_detail_has_reports_with_message_copies(client):
+    filed = report(client)
+    detail = ticket(client, filed["ticketId"])
+    assert detail["reports"][0]["content"] == MESSAGE_REPORT["content"]
+    assert detail["canAct"] is True
+
+
+def test_other_colleges_tickets_are_hidden(client, auth):
+    filed = report(client)
+    auth.user = OTHER_ADMIN
+    assert client.get(f"/tickets/{filed['ticketId']}").status_code == 404
+    assert post(client, f"/tickets/{filed['ticketId']}/notes", {"note": "hi"}).status_code == 404
+
+
+@pytest.mark.parametrize("user", [STUDENT, {**COLLEGE_ADMIN, "college_id": None}])
+def test_non_admins_are_refused(client, auth, user):
+    filed = report(client)
+    auth.user = user
+    assert client.get("/tickets").status_code == 403
+    assert client.get(f"/tickets/{filed['ticketId']}").status_code == 403
+    assert post(client, f"/tickets/{filed['ticketId']}/status", {"status": "dismissed"}).status_code == 403
+
+
+def test_signed_out_is_401(client):
+    client.delete_cookie("tutor_session")
+    assert client.get("/tickets").status_code == 401
+
+
+def test_changes_need_a_csrf_token(client):
+    filed = report(client)
+    assert client.post(f"/tickets/{filed['ticketId']}/notes", json={"note": "hi"}).status_code == 400
+    assert ticket(client, filed["ticketId"])["notes"] == []
+
+
+def test_summary_counts_active_tickets_per_college(client, auth):
+    report(client, targetId="a")
+    escalated = report(client, targetId="b")
+    done = report(client, targetId="c")
+    report(client, targetId="d", collegeId="college-2")
+    report(client, targetId="e", collegeId=None)
+    post(client, f"/tickets/{escalated['ticketId']}/escalate")
+    post(client, f"/tickets/{done['ticketId']}/status", {"status": "resolved"})
+
+    auth.user = PLATFORM_ADMIN
+    response = client.get("/tickets/summary")
+    assert response.status_code == 200
+    assert response.json == {
+        "colleges": {"college-1": {"open": 2, "escalated": 1}, "college-2": {"open": 1, "escalated": 0}},
+        "noCollege": 1,
+    }
+    auth.user = COLLEGE_ADMIN
+    assert client.get("/tickets/summary").status_code == 403
+
+
+# Notes and statuses (YGPT-107)
+
+def test_admin_adds_internal_notes(client):
+    filed = report(client)
+    response = post(client, f"/tickets/{filed['ticketId']}/notes", {"note": "  Spoke to the tutor.  "})
+    assert response.status_code == 201
+    note = response.json["notes"][0]
+    assert note["text"] == "Spoke to the tutor."
+    assert (note["authorId"], note["authorUsername"]) == ("a1", "admin1")
+
+
+@pytest.mark.parametrize("body, error", [({}, "note is required"), ({"note": "   "}, "note is required"),
+                                         ({"note": 5}, "must be a string"), ({"note": "x" * 2001}, "2000")])
+def test_invalid_notes_are_rejected(client, body, error):
+    filed = report(client)
+    response = post(client, f"/tickets/{filed['ticketId']}/notes", body)
+    assert response.status_code == 400
+    assert error in response.json["error"]
+
+
+def test_ticket_moves_to_in_progress_then_resolved(client, dao):
+    filed = report(client)
+    second = report(client, reporterId="student-2")
+    path = f"/tickets/{filed['ticketId']}/status"
+
+    assert post(client, path, {"status": "in_progress"}).json["status"] == "in_progress"
+    resolved = post(client, path, {"status": "resolved", "note": "Warned the tutor."})
+    assert resolved.status_code == 200
+    assert resolved.json["status"] == "resolved"
+    assert resolved.json["resolution"]["byId"] == "a1"
+    assert resolved.json["resolution"]["suspendedUser"] is False
+    assert resolved.json["notes"][-1]["text"] == "Warned the tutor."
+    for report_id in (filed["id"], second["id"]):
+        assert dao.get_report(report_id).status.value == "closed"
+
+
+def test_closed_reports_can_be_reported_again(client):
+    filed = report(client)
+    post(client, f"/tickets/{filed['ticketId']}/status", {"status": "dismissed"})
+    assert file_report(client, MESSAGE_REPORT).status_code == 201
+
+
+def test_finished_tickets_cannot_change(client):
+    filed = report(client)
+    path = f"/tickets/{filed['ticketId']}"
+    post(client, path + "/status", {"status": "dismissed"})
+    assert post(client, path + "/status", {"status": "resolved"}).status_code == 409
+    assert post(client, path + "/notes", {"note": "late"}).status_code == 409
+    assert post(client, path + "/escalate").status_code == 409
+
+
+@pytest.mark.parametrize("body", [{}, {"status": "open"}, {"status": "closed"}, {"status": "in_progress", "x": 1}])
+def test_invalid_status_changes_are_rejected(client, body):
+    filed = report(client)
+    path = f"/tickets/{filed['ticketId']}/status"
+    if body.get("x"):
+        post(client, path, {"status": "in_progress"})  # already in progress
+    assert post(client, path, body).status_code == 400
+
+
+# Suspending the reported user
+
+def test_resolving_can_suspend_the_reported_user(client, auth):
+    filed = report(client)
+    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", "suspendUser": True})
+    assert response.status_code == 200
+    assert response.json["resolution"]["suspendedUser"] is True
+    assert auth.suspended == ["tutor-1"]
+
+
+def test_only_resolving_can_suspend(client, auth):
+    filed = report(client)
+    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "dismissed", "suspendUser": True})
+    assert response.status_code == 400
+    assert auth.suspended == []
+
+
+@pytest.mark.parametrize("reply, status", [((403, {"error": "College administrators cannot be suspended here."}), 403),
+                                           ((404, {"error": "User not found."}), 404),
+                                           ((503, {}), 502)])
+def test_failed_suspension_leaves_the_ticket_open(client, auth, reply, status):
+    auth.suspend_reply = reply
+    filed = report(client)
+    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", "suspendUser": True})
+    assert response.status_code == status
+    assert response.json["error"].startswith("Ticket not changed")
+    assert ticket(client, filed["ticketId"])["status"] == "open"
+
+
+# Escalation (YGPT-108)
+
+def test_college_admin_escalates_to_platform_admins(client, auth):
+    filed = report(client)
+    path = f"/tickets/{filed['ticketId']}"
+    response = post(client, path + "/escalate", {"note": "Repeat offender across colleges."})
+    assert response.status_code == 200
+    assert response.json["level"] == "platform"
+    assert response.json["escalatedAt"]
+    assert response.json["notes"][0]["text"] == "Repeat offender across colleges."
+
+    # The college can still see it, but it is now with platform admins.
+    assert ticket(client, filed["ticketId"])["canAct"] is False
+    assert post(client, path + "/status", {"status": "resolved"}).status_code == 403
+    assert post(client, path + "/notes", {"note": "more"}).status_code == 403
+
+    auth.user = PLATFORM_ADMIN
+    assert ticket(client, filed["ticketId"])["canAct"] is True
+    assert post(client, path + "/notes", {"note": "Looking at it."}).status_code == 201
+    assert post(client, path + "/status", {"status": "resolved"}).status_code == 200
+
+
+def test_platform_tickets_cannot_be_escalated(client, auth):
+    filed = report(client, collegeId=None)
+    auth.user = PLATFORM_ADMIN
+    assert post(client, f"/tickets/{filed['ticketId']}/escalate").status_code == 400
+
+
+def test_filing_returns_the_ticket_id(client):
+    assert report(client)["ticketId"]

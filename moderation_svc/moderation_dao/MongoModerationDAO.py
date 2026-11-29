@@ -3,6 +3,8 @@ from pymongo import ASCENDING, DESCENDING, MongoClient
 
 from moderation_svc.encryption import ContentCipher
 from moderation_svc.models.Report import Report
+from moderation_svc.models.Ticket import Ticket
+from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES
 
 
 class MongoModerationDAO:
@@ -34,6 +36,11 @@ class MongoModerationDAO:
         # For counting a person's recent reports.
         self.reports.create_index([("reporterId", ASCENDING), ("createdAt", ASCENDING)])
         self.tickets.create_index([("id", ASCENDING)], unique=True)
+        # One active ticket per reported message or review; new reports join it.
+        self.tickets.create_index(
+            [("source", ASCENDING), ("targetId", ASCENDING)],
+            unique=True, partialFilterExpression={"active": True}, name="one_active_ticket_per_target",
+        )
 
     def add_report(self, report) -> None:
         """Add a new report to the database."""
@@ -73,3 +80,70 @@ class MongoModerationDAO:
     def count_reports_since(self, reporter_id, since):
         """How many reports this person has filed since the ISO timestamp `since`."""
         return self.reports.count_documents({"reporterId": reporter_id, "createdAt": {"$gte": since}})
+
+    def close_reports(self, report_ids):
+        """Mark these reports closed, so their reporters can report again."""
+        self.reports.update_many({"id": {"$in": list(report_ids)}}, {"$set": {"status": "closed"}})
+
+    def list_reports_by_ids(self, report_ids):
+        """The reports on a ticket, oldest first, with their decrypted message copies."""
+        reports = []
+        for data in self.reports.find({"id": {"$in": list(report_ids)}}, {"_id": 0}).sort("createdAt", ASCENDING):
+            if data.get("content") is not None:
+                data["content"] = self.cipher.decrypt(data["content"])
+            reports.append(Report(data))
+        return reports
+
+    # Tickets
+
+    @staticmethod
+    def _ticket_document(ticket):
+        document = ticket.to_dict()
+        del document["reportCount"]  # worked out from reportIds
+        # Stored so the unique index only covers tickets still being worked on.
+        document["active"] = ticket.status in ACTIVE_STATUSES
+        return document
+
+    def add_ticket(self, ticket) -> None:
+        """Add a new ticket. Raises DuplicateKeyError if the target already has an active ticket."""
+        self.tickets.insert_one(self._ticket_document(ticket))
+
+    def update_ticket(self, ticket) -> None:
+        self.tickets.update_one({"id": ticket.id}, {"$set": self._ticket_document(ticket)})
+
+    def get_ticket(self, ticket_id):
+        data = self.tickets.find_one({"id": ticket_id}, {"_id": 0, "active": 0})
+        return Ticket(data) if data else None
+
+    def get_active_ticket(self, source, target_id):
+        """The open or in-progress ticket for this message or review, if there is one."""
+        data = self.tickets.find_one({"source": source, "targetId": target_id, "active": True}, {"_id": 0, "active": 0})
+        return Ticket(data) if data else None
+
+    def add_report_to_ticket(self, ticket_id, report_id, reason, updated_at) -> None:
+        """Join a report to a ticket without overwriting changes made at the same time."""
+        self.tickets.update_one({"id": ticket_id}, {
+            "$addToSet": {"reportIds": report_id, "reasons": reason},
+            "$set": {"updatedAt": updated_at},
+        })
+
+    def list_tickets(self, college_id=None, level=None, status=None):
+        """Tickets newest first. college_id and level narrow the list; None means any."""
+        query = {}
+        if college_id is not None:
+            query["collegeId"] = college_id
+        if level is not None:
+            query["level"] = level
+        if status is not None:
+            query["status"] = status
+        documents = self.tickets.find(query, {"_id": 0, "active": 0}).sort("updatedAt", DESCENDING)
+        return [Ticket(document) for document in documents]
+
+    def count_active_tickets_by_college(self):
+        """{collegeId: {"open": n, "escalated": n}} for tickets still being worked on."""
+        counts = {}
+        for document in self.tickets.find({"active": True}, {"collegeId": 1, "level": 1}):
+            college = counts.setdefault(document.get("collegeId"), {"open": 0, "escalated": 0})
+            college["open"] += 1
+            college["escalated"] += document["level"] == "platform" and document.get("collegeId") is not None
+        return counts
