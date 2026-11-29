@@ -284,6 +284,14 @@ async function submitReport(event) {
       }
     );
     const data = await response.json().catch(() => ({}));
+    if (response.status === 409) {
+      // Already reported: nothing more to send, so show it as reported.
+      reportDialog.close();
+      reportingButton.innerText = "Reported";
+      reportingButton.disabled = true;
+      showChatStatus("You have already reported this message.");
+      return;
+    }
     if (!response.ok) throw new Error(data.error || `Report failed (${response.status})`);
     reportDialog.close();
     reportingButton.innerText = "Reported";

@@ -291,8 +291,9 @@ def create_app(config=None):
         except ModerationUnavailable as error:
             app.logger.warning("Could not file report: %s", error)
             return jsonify({"error": "Reporting is unavailable. Please try again later."}), 503
-        if status == 400:
-            return jsonify({"error": body.get("error", "Invalid report")}), 400
+        if status in (400, 409, 429):
+            # Invalid report, already reported, or too many reports: tell the user why.
+            return jsonify({"error": body.get("error", "Report not sent")}), status
         if status != 201:
             app.logger.warning("Moderation service refused report with status %s", status)
             return jsonify({"error": "Reporting is unavailable. Please try again later."}), 503
