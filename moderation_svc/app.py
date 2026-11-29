@@ -10,6 +10,7 @@ from moderation_svc.models.Report import Report
 from moderation_svc.objects.ReportReason import ReportReason
 from moderation_svc.objects.ReportSource import ReportSource
 from moderation_svc.objects.ReportStatus import ReportStatus
+from moderation_svc.users_auth import AuthenticationError, UsersAuthClient
 
 REQUIRED_FIELDS = ["source", "reporterId", "reportedUserId", "targetId", "reason"]
 MAX_DETAILS_LENGTH = 1000
@@ -35,11 +36,14 @@ def _content_from_request(content, required):
     return {"text": text, "fileName": file_name or None, "sentAt": sent_at}, None
 
 
-def create_app(config=None, dao=None):
+def create_app(config=None, dao=None, auth_client=None):
     """Create the moderation API. Tickets are added in YGPT-78."""
     app = Flask(__name__)
     app.config.from_mapping(
         MODERATION_SHARED_SECRET=os.environ.get("MODERATION_SHARED_SECRET"),
+        # Check sessions through the gateway, like college_svc, so the users
+        # service sees the same address the browser signed in from.
+        USERS_API_URL=os.environ.get("USERS_API_URL", "http://gateway/api/users"),
     )
     if config:
         app.config.update(config)
@@ -51,6 +55,7 @@ def create_app(config=None, dao=None):
         dao.connect_to_database()
         dao.setup_database()
     app.extensions["moderation_dao"] = dao
+    auth = auth_client or UsersAuthClient(app.config["USERS_API_URL"])
 
     def _internal_request_is_trusted():
         """Messaging and reviews sign the request body, like the dashboard does for sessions."""
@@ -128,5 +133,49 @@ def create_app(config=None, dao=None):
         # Leave the message copy out of the response; only admins should read it (YGPT-102).
         filed = {key: value for key, value in report.to_dict().items() if key != "content"}
         return jsonify(filed), 201
+
+    def _admin_scope():
+        """Return the college an admin may see reports for, or None for every college.
+
+        A college admin's college_id is only set once the college service has
+        confirmed they own that college, so it can be used here.
+        """
+        user = auth.authenticate(request.cookies.get("tutor_session"), request.headers.get("User-Agent", ""))
+        roles = user.get("roles") or []
+        if "platform_admin" in roles:
+            return None
+        if "college_admin" in roles and user.get("college_id"):
+            return user["college_id"]
+        raise AuthenticationError("Administrator access required.", 403)
+
+    @app.route('/reports', methods=['GET'])
+    def list_reports():
+        """Reports the signed-in admin may see, newest first, without the message copy."""
+        scope = _admin_scope()
+        status = request.args.get("status")
+        if status is not None and status not in {s.value for s in ReportStatus}:
+            return jsonify({"error": f"status must be one of: {', '.join(s.value for s in ReportStatus)}"}), 400
+        college_id = request.args.get("collegeId")
+        if scope is not None:
+            if college_id not in (None, scope):
+                return jsonify({"error": "College administrators can only see their own college"}), 403
+            college_id = scope
+        reports = dao.list_reports(college_id=college_id, status=status)
+        return jsonify({"reports": [
+            {key: value for key, value in report.to_dict().items() if key != "content"} for report in reports
+        ]}), 200
+
+    @app.route('/reports/<report_id>', methods=['GET'])
+    def get_report(report_id):
+        """One report with the decrypted message copy. Reports outside the admin's college are hidden."""
+        scope = _admin_scope()
+        report = dao.get_report(report_id)
+        if report is None or (scope is not None and report.collegeId != scope):
+            return jsonify({"error": "Report not found"}), 404
+        return jsonify(report.to_dict()), 200
+
+    @app.errorhandler(AuthenticationError)
+    def authentication_error(error):
+        return jsonify({"error": str(error)}), error.status
 
     return app

@@ -1,5 +1,5 @@
 import os
-from pymongo import ASCENDING, MongoClient
+from pymongo import ASCENDING, DESCENDING, MongoClient
 
 from moderation_svc.encryption import ContentCipher
 from moderation_svc.models.Report import Report
@@ -42,3 +42,16 @@ class MongoModerationDAO:
         if data.get("content") is not None:
             data["content"] = self.cipher.decrypt(data["content"])
         return Report(data)
+
+    def list_reports(self, college_id=None, status=None):
+        """List reports newest first, without the message copy.
+
+        college_id limits the list to one college; None lists every college.
+        """
+        query = {}
+        if college_id is not None:
+            query["collegeId"] = college_id
+        if status is not None:
+            query["status"] = status
+        documents = self.reports.find(query, {"_id": 0, "content": 0}).sort("createdAt", DESCENDING)
+        return [Report(document) for document in documents]
