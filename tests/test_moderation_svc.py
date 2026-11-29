@@ -195,3 +195,175 @@ def test_cipher_uses_a_new_nonce_each_time():
     content = MESSAGE_REPORT["content"]
     assert cipher.encrypt(content) != cipher.encrypt(content)
     assert cipher.decrypt(cipher.encrypt(content)) == content
+
+
+# Admin report endpoints (YGPT-102)
+
+from io import BytesIO  # noqa: E402
+from urllib.error import HTTPError, URLError  # noqa: E402
+
+from moderation_svc.users_auth import AuthenticationError, UsersAuthClient  # noqa: E402
+
+PLATFORM_ADMIN = {"id": "p1", "roles": ["platform_admin"], "email_verified": True}
+COLLEGE_ADMIN = {"id": "a1", "roles": ["college_admin"], "college_id": "college-1", "email_verified": True}
+OTHER_COLLEGE_ADMIN = {"id": "a2", "roles": ["college_admin"], "college_id": "college-2", "email_verified": True}
+STUDENT = {"id": "s1", "roles": ["student"], "college_id": "college-1", "email_verified": True}
+
+
+class FakeAuth:
+    """Stands in for the users API: answers with `user`, or raises `error`."""
+
+    def __init__(self):
+        self.user = PLATFORM_ADMIN
+        self.error = None
+
+    def authenticate(self, session_cookie, user_agent):
+        if self.error:
+            raise self.error
+        if not session_cookie:
+            raise AuthenticationError("Authentication required.", 401)
+        return self.user
+
+
+@pytest.fixture
+def auth():
+    return FakeAuth()
+
+
+@pytest.fixture
+def admin_client(dao, auth):
+    app = create_app({"TESTING": True, "MODERATION_SHARED_SECRET": SECRET}, dao=dao, auth_client=auth)
+    client = app.test_client()
+    client.set_cookie("tutor_session", "signed-session")
+    return client
+
+
+@pytest.fixture
+def reports(admin_client):
+    """Three filed reports: two for college-1 (one newer), one with no college."""
+    ids = {}
+    for name, college in [("older", "college-1"), ("newer", "college-1"), ("no_college", None)]:
+        ids[name] = file_report(admin_client, {**MESSAGE_REPORT, "collegeId": college, "targetId": name}).json["id"]
+    return ids
+
+
+def listed(client, query=""):
+    response = client.get("/reports" + query)
+    assert response.status_code == 200, response.json
+    return [report["targetId"] for report in response.json["reports"]]
+
+
+def test_platform_admin_sees_every_report_newest_first(admin_client, reports):
+    assert listed(admin_client) == ["no_college", "newer", "older"]
+
+
+def test_platform_admin_can_filter_by_college_and_status(admin_client, dao, reports):
+    assert listed(admin_client, "?collegeId=college-1") == ["newer", "older"]
+    dao.reports.update_one({"id": reports["older"]}, {"$set": {"status": "closed"}})
+    assert listed(admin_client, "?status=open") == ["no_college", "newer"]
+    assert listed(admin_client, "?status=closed") == ["older"]
+
+
+def test_college_admin_only_sees_their_college(admin_client, auth, reports):
+    auth.user = COLLEGE_ADMIN
+    assert listed(admin_client) == ["newer", "older"]
+    assert listed(admin_client, "?collegeId=college-1") == ["newer", "older"]
+    assert admin_client.get("/reports?collegeId=college-2").status_code == 403
+
+    auth.user = OTHER_COLLEGE_ADMIN
+    assert listed(admin_client) == []
+
+
+def test_list_leaves_out_the_message_copy(admin_client, reports):
+    for report in admin_client.get("/reports").json["reports"]:
+        assert "content" not in report
+
+
+def test_report_detail_includes_the_decrypted_copy(admin_client, auth, reports):
+    auth.user = COLLEGE_ADMIN
+    response = admin_client.get(f"/reports/{reports['older']}")
+    assert response.status_code == 200
+    assert response.json["content"] == MESSAGE_REPORT["content"]
+    assert response.json["collegeId"] == "college-1"
+
+
+def test_reports_outside_a_college_admins_college_are_hidden(admin_client, auth, reports):
+    auth.user = OTHER_COLLEGE_ADMIN
+    assert admin_client.get(f"/reports/{reports['older']}").status_code == 404
+    auth.user = COLLEGE_ADMIN
+    assert admin_client.get(f"/reports/{reports['no_college']}").status_code == 404
+    assert admin_client.get("/reports/missing").status_code == 404
+
+
+def test_platform_admin_sees_reports_with_no_college(admin_client, reports):
+    assert admin_client.get(f"/reports/{reports['no_college']}").status_code == 200
+
+
+@pytest.mark.parametrize("user", [STUDENT, {**COLLEGE_ADMIN, "college_id": None},
+                                  {"id": "t1", "roles": ["tutor", "student"], "email_verified": True}])
+def test_other_accounts_are_refused(admin_client, auth, reports, user):
+    auth.user = user
+    assert admin_client.get("/reports").status_code == 403
+    assert admin_client.get(f"/reports/{reports['older']}").status_code == 403
+
+
+def test_signed_out_requests_get_401(admin_client, reports):
+    admin_client.delete_cookie("tutor_session")
+    assert admin_client.get("/reports").status_code == 401
+    assert admin_client.get(f"/reports/{reports['older']}").status_code == 401
+
+
+def test_users_service_outage_returns_503(admin_client, auth):
+    auth.error = AuthenticationError("Authentication service temporarily unavailable.", 503)
+    assert admin_client.get("/reports").status_code == 503
+
+
+def test_invalid_status_filter_is_rejected(admin_client):
+    assert admin_client.get("/reports?status=pending").status_code == 400
+
+
+def test_admin_routes_do_not_need_the_internal_signature(admin_client):
+    assert admin_client.get("/reports").status_code == 200
+
+
+# UsersAuthClient
+
+class Opener:
+    def __init__(self, result):
+        self.result = result
+        self.request = None
+
+    def open(self, request, timeout):
+        self.request = request
+        if isinstance(self.result, Exception):
+            raise self.result
+        return BytesIO(json.dumps({"user": self.result}).encode())
+
+
+def test_auth_client_forwards_the_session_and_returns_the_user():
+    client = UsersAuthClient("http://gateway/api/users/")
+    client.opener = Opener(COLLEGE_ADMIN)
+    assert client.authenticate("cookie-value", "Browser/1.0") == COLLEGE_ADMIN
+    assert client.opener.request.full_url == "http://gateway/api/users/users/me"
+    assert "tutor_session=cookie-value" in client.opener.request.get_header("Cookie")
+    assert client.opener.request.get_header("User-agent") == "Browser/1.0"
+
+
+@pytest.mark.parametrize("result, status", [
+    (HTTPError("u", 401, "no", {}, BytesIO(b"{}")), 401),
+    (HTTPError("u", 500, "err", {}, BytesIO(b"{}")), 503),
+    (URLError("down"), 503),
+    ({**COLLEGE_ADMIN, "email_verified": False}, 401),
+])
+def test_auth_client_errors(result, status):
+    client = UsersAuthClient("http://gateway/api/users")
+    client.opener = Opener(result)
+    with pytest.raises(AuthenticationError) as error:
+        client.authenticate("cookie-value", "Browser/1.0")
+    assert error.value.status == status
+
+
+def test_auth_client_needs_a_cookie():
+    with pytest.raises(AuthenticationError) as error:
+        UsersAuthClient("http://gateway/api/users").authenticate(None, "Browser/1.0")
+    assert error.value.status == 401
