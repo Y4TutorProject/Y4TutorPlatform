@@ -57,12 +57,12 @@ python3.12 -m venv .venv-matching
 | Admin roles and college scoping | `test_platform_admin.py`, `test_platform_dashboard.py` |
 | Tutor lookup and PWA | `test_dashboard_tutors.py`, `test_pwa.py` |
 | Messaging, files and message reports | `test_message_send.py`, `test_message_receipt.py`, `test_messaging_file_upload.py`, `test_messaging_file_download.py`, `test_messaging_file_encryption.py`, `test_message_report.py` |
-| Moderation reports | `test_moderation_svc.py` |
+| Moderation reports, tickets and suspension | `test_moderation_svc.py`, `test_moderation_tickets.py`, `test_suspend_user.py` |
 | Sessions and session test controls | `test_sessions_svc.py`, `test_dashboard_sessions.py` |
 
 Tutor account-role tests cover existing approvals, login and authenticated-request
 promotion, preservation of student access, college boundaries, service-token
-validation and unavailable lookups. Account and dashboard preference tests check
+validation, unavailable lookups and the five-minute limit between lookups. Account and dashboard preference tests check
 that profiles show learning preferences and the tutor dashboard keeps teaching
 and learning cards with edit links.
 
