@@ -2,9 +2,10 @@ import hashlib
 import hmac
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from flask import Flask, jsonify, request
+from pymongo.errors import DuplicateKeyError
 
 from moderation_svc.models.Report import Report
 from moderation_svc.objects.ReportReason import ReportReason
@@ -16,6 +17,7 @@ REQUIRED_FIELDS = ["source", "reporterId", "reportedUserId", "targetId", "reason
 MAX_DETAILS_LENGTH = 1000
 MAX_CONTENT_TEXT_LENGTH = 5000  # the longest message messaging accepts
 MAX_FILE_NAME_LENGTH = 255
+REPORT_LIMIT_WINDOW = timedelta(hours=1)
 
 
 def _content_from_request(content, required):
@@ -44,6 +46,8 @@ def create_app(config=None, dao=None, auth_client=None):
         # Check sessions through the gateway, like college_svc, so the users
         # service sees the same address the browser signed in from.
         USERS_API_URL=os.environ.get("USERS_API_URL", "http://gateway/api/users"),
+        # Most reports one person can file in an hour.
+        MODERATION_REPORT_LIMIT=int(os.environ.get("MODERATION_REPORT_LIMIT", "10")),
     )
     if config:
         app.config.update(config)
@@ -129,7 +133,17 @@ def create_app(config=None, dao=None, auth_client=None):
         report, error = _report_from_request(data)
         if error:
             return jsonify({"error": error}), 400
-        dao.add_report(report)
+
+        # Checked before the limit, so reporting the same thing again says why it failed.
+        if dao.has_open_report(report.reporterId, report.source.value, report.targetId):
+            return jsonify({"error": "You have already reported this"}), 409
+        since = (datetime.now(timezone.utc) - REPORT_LIMIT_WINDOW).isoformat()
+        if dao.count_reports_since(report.reporterId, since) >= app.config["MODERATION_REPORT_LIMIT"]:
+            return jsonify({"error": "You have sent too many reports. Try again later."}), 429
+        try:
+            dao.add_report(report)
+        except DuplicateKeyError:
+            return jsonify({"error": "You have already reported this"}), 409
         # Leave the message copy out of the response; only admins should read it (YGPT-102).
         filed = {key: value for key, value in report.to_dict().items() if key != "content"}
         return jsonify(filed), 201

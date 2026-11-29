@@ -25,6 +25,14 @@ class MongoModerationDAO:
 
     def setup_database(self):
         self.reports.create_index([("id", ASCENDING)], unique=True)
+        # One open report per person per message or review. Backs up the check in the app
+        # when two reports arrive at once.
+        self.reports.create_index(
+            [("reporterId", ASCENDING), ("source", ASCENDING), ("targetId", ASCENDING)],
+            unique=True, partialFilterExpression={"status": "open"}, name="one_open_report_per_target",
+        )
+        # For counting a person's recent reports.
+        self.reports.create_index([("reporterId", ASCENDING), ("createdAt", ASCENDING)])
         self.tickets.create_index([("id", ASCENDING)], unique=True)
 
     def add_report(self, report) -> None:
@@ -55,3 +63,13 @@ class MongoModerationDAO:
             query["status"] = status
         documents = self.reports.find(query, {"_id": 0, "content": 0}).sort("createdAt", DESCENDING)
         return [Report(document) for document in documents]
+
+    def has_open_report(self, reporter_id, source, target_id):
+        """Whether this person already has an open report about this message or review."""
+        return self.reports.count_documents(
+            {"reporterId": reporter_id, "source": source, "targetId": target_id, "status": "open"}, limit=1,
+        ) > 0
+
+    def count_reports_since(self, reporter_id, since):
+        """How many reports this person has filed since the ISO timestamp `since`."""
+        return self.reports.count_documents({"reporterId": reporter_id, "createdAt": {"$gte": since}})
