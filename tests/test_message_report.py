@@ -60,6 +60,8 @@ def test_member_can_report_the_other_members_message(client, login, message, fil
         "source": "message",
         "reporterId": "1",
         "reportedUserId": "2",
+        "reporterUsername": "alice",
+        "reportedUsername": "bob",
         "collegeId": "college-1",
         "targetId": "7",
         "chatId": "c1",
