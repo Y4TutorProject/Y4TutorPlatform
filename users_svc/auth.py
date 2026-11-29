@@ -23,7 +23,7 @@ def current_role():
     Returns:
         Role | None: The current active role for the authenticated user, or None if no role is selected or available.
     """
-    ROLE_PRIORITY = [Role.COLLEGE_ADMIN, Role.TUTOR, Role.STUDENT]
+    ROLE_PRIORITY = [Role.PLATFORM_ADMIN, Role.COLLEGE_ADMIN, Role.TUTOR, Role.STUDENT]
     roles = [role.value for role in current_user.roles]
     try:
         selected = Role(session.get("active_role"))

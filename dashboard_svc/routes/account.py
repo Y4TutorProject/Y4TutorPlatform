@@ -13,6 +13,10 @@ def can_manage_college(user):
     return "college_admin" in (user.get("roles") or []) and bool(user.get("college_id"))
 
 
+def is_platform_admin(user):
+    return "platform_admin" in (user.get("roles") or [])
+
+
 @bp.get("/account")
 @login_required
 def account():
