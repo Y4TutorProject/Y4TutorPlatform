@@ -155,6 +155,62 @@ def college_users(college_id):
         return jsonify(error="College not found or not owned by this administrator."), 403
     return jsonify(users=current_app.extensions['users_dao'].list_college_users(college_id))
 
+def platform_admin_only():
+    """Return a 403 response unless the signed-in account is a platform admin."""
+    if Role.PLATFORM_ADMIN not in current_user.roles:
+        return jsonify(error="Platform administrator access required."), 403
+    return None
+
+
+@auth.get("/platform/summary")
+@login_required
+def platform_summary():
+    """Return account counts for the platform dashboard.
+
+    Returns:
+        Response | tuple[Response, int]: Platform-wide and per-college account
+            counts, or 403 for accounts without the platform admin role.
+    """
+    return platform_admin_only() or jsonify(summary=current_app.extensions["users_dao"].platform_summary())
+
+
+@auth.get("/platform/admins")
+@login_required
+def list_platform_admins():
+    """Return every platform admin account.
+
+    Returns:
+        Response | tuple[Response, int]: Platform admins, or 403 for accounts
+            without the platform admin role.
+    """
+    return platform_admin_only() or jsonify(admins=current_app.extensions["users_dao"].list_platform_admins())
+
+
+@auth.post("/platform/admins")
+@login_required
+def create_platform_admin():
+    """Create a new platform admin account from the platform dashboard.
+
+    Returns:
+        Response | tuple[Response, int]: The new account with status 201, 400 for
+            invalid details, 403 for non-platform admins or 409 for a taken
+            email or username.
+    """
+    denied = platform_admin_only()
+    if denied:
+        return denied
+    try:
+        data = json_body()
+        user = current_app.extensions["users_service"].create_platform_admin(
+            data.get("email"), data.get("username"), data.get("password"))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    except DuplicateKeyError:
+        return jsonify(error="Email or username is already registered."), 409
+    return jsonify(admin={key: value for key, value in user.to_public_dict().items()
+                          if key in ("id", "username", "email", "status")}), 201
+
+
 @auth.post("/users/me/updaterole")
 @login_required
 def update_role():
