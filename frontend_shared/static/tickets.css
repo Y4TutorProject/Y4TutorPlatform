@@ -24,7 +24,7 @@
 .ticket-reports, .ticket-notes { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .ticket-report-meta { margin: 0 0 4px; }
 .ticket-report-details { margin: 0 0 6px; }
-.ticket-message { display: grid; gap: 4px; margin: 0; padding: 10px 12px; border-left: 3px solid #ad97c1; border-radius: 4px; background: #f7f7f7; overflow-wrap: anywhere; }
+.ticket-message { display: grid; gap: 4px; margin: 0; padding: 10px 12px; border: 1px solid #e5e5e5; border-radius: 8px; background: #f7f7f7; overflow-wrap: anywhere; }
 .ticket-file { font-weight: 600; }
 .ticket-notes p { margin: 0; overflow-wrap: anywhere; }
 .ticket-outcome { margin: 20px 0 0; padding: 10px 12px; border-radius: 8px; background: #f5eff9; color: #302636; }
