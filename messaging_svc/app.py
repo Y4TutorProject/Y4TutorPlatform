@@ -280,6 +280,13 @@ def create_app(config=None):
                 "chatId": chat_id,
                 "reason": data.get("reason"),
                 "details": data.get("details"),
+                # A copy for moderators, in case the message is later deleted.
+                # The DAO has already decrypted it; moderation encrypts it again with its own key.
+                "content": {
+                    "text": message.message or "",
+                    "fileName": message.file_name if message.messageType == "file" else None,
+                    "sentAt": message.timestamp,
+                },
             })
         except ModerationUnavailable as error:
             app.logger.warning("Could not file report: %s", error)
