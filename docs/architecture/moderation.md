@@ -1,15 +1,55 @@
 # Moderation Service
 
-`moderation_svc` will store message reports and the admin tickets made from
-them. It is a scaffold for now: it connects to its database and answers
-`/health`. Reports and tickets are added by later tickets:
+`moderation_svc` stores reports about messages and reviews, and will store the
+admin tickets made from them. Other services file reports through a signed
+internal API. Later tickets add the rest:
 
-- YGPT-98 - internal API for messaging and reviews to file reports
-- YGPT-100 and YGPT-102 - the report model, and endpoints to submit and fetch reports
+- YGPT-99 - a **Report** action in chat that calls this service through messaging
+- YGPT-101 - a secure copy of the reported message for moderators
+- YGPT-102 - endpoints for admins to fetch reports
+- YGPT-103 - duplicate and rate-limit checks
 - YGPT-78 - the admin ticket system, including routing tickets to college or platform admins
 
 From Docker containers use `http://moderation_svc:5000`. From the host machine
 use `http://localhost:5057`. Through the gateway the API is at `/api/moderation/`.
+
+## Report record
+
+| Field | Notes |
+|---|---|
+| `id` | UUID, created by the service |
+| `source` | `message` or `review` |
+| `reporterId` | User who made the report |
+| `reportedUserId` | User being reported. Must be different from `reporterId` |
+| `collegeId` | College of the reported user. Empty sends the report to platform admins |
+| `targetId` | ID of the reported message or review |
+| `chatId` | Chat the message is in. Required for message reports, empty for reviews |
+| `reason` | `harassment`, `spam`, `inappropriate` or `other` |
+| `details` | Optional text from the reporter, up to 1000 characters |
+| `status` | `open` when filed, `closed` when dealt with |
+| `createdAt` | UTC timestamp, set by the service |
+
+The report does not hold the message text yet. That is added in YGPT-101.
+
+## API
+
+| Method | Path | Result |
+|---|---|---|
+| `POST` | `/internal/reports` | `201` with the new report, `400` if fields are missing or invalid, or `401` if the signature is wrong |
+| `GET` | `/health` | `200` with `{"status": "healthy"}` |
+
+Every path under `/internal/` needs `X-Moderation-Signature`: the HMAC-SHA256
+hex digest of the raw request body using `MODERATION_SHARED_SECRET`. This is
+the same check the sessions service uses for the dashboard, with a separate
+secret. If the secret is not set, every internal request is refused.
+
+The calling service must check who the reporter is before filing. For a message
+report, messaging checks that the reporter is a member of the chat and that the
+message is from the other member.
+
+When admin endpoints are added, fetching reports must be scoped by role:
+college admins see their own college's reports and platform admins see every
+college's (YGPT-102). See [admin roles](users.md#admin-roles).
 
 ## Database
 
@@ -19,23 +59,20 @@ collections, each with a unique index on `id`:
 
 | Collection | Holds |
 |---|---|
-| `reports` | Reported messages (YGPT-100) |
+| `reports` | Filed reports |
 | `tickets` | Admin tickets made from reports (YGPT-104) |
-
-## API
-
-| Method | Path | Result |
-|---|---|---|
-| `GET` | `/health` | `200` with `{"status": "healthy"}` |
-
-When endpoints are added, fetching reports must be scoped by role: college
-admins see their own college's reports and platform admins see every college's
-(YGPT-102). See [admin roles](users.md#admin-roles).
 
 ## Environment
 
 MONGO_URI, MONGO_DB_NAME
 Connection to `moderation_db`.
+
+MODERATION_SHARED_SECRET
+Shared with the services that file reports (messaging, and later reviews). Generate it with:
+
+```sh
+python3 -c 'import secrets; print(secrets.token_hex(32))'
+```
 
 ## Tests
 

@@ -23,8 +23,8 @@ tags:
   description: Tutoring session records served by sessions_svc under /api/sessions/. Called by
     dashboard_svc, not by browsers.
 - name: Moderation
-  description: Message reports and admin tickets served by moderation_svc under /api/moderation/. Only
-    the health check exists so far.
+  description: Reports and admin tickets served by moderation_svc under /api/moderation/. Internal
+    routes are called by messaging and reviews, not by browsers.
 - name: Gateway
 security: []
 paths:
@@ -1285,6 +1285,34 @@ paths:
                     example: healthy
                 required:
                 - status
+  /api/moderation/internal/reports:
+    post:
+      tags:
+      - Moderation
+      summary: File a report
+      operationId: fileReport
+      description: Called by messaging and reviews after they check who the reporter is. The body must
+        be signed with X-Moderation-Signature, the HMAC-SHA256 hex digest of the raw body using
+        MODERATION_SHARED_SECRET.
+      security:
+      - ModerationSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportCreate'
+      responses:
+        '201':
+          description: The new report, with status open.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/lms/college/{college_id}/lms/import:
     parameters:
     - name: college_id
@@ -1514,6 +1542,11 @@ components:
       name: X-Dashboard-Signature
       description: Hex HMAC-SHA256 of the exact request body using DASHBOARD_SHARED_SECRET. Only
         dashboard_svc can produce it.
+    ModerationSignature:
+      type: apiKey
+      in: header
+      name: X-Moderation-Signature
+      description: HMAC-SHA256 hex digest of the raw request body using MODERATION_SHARED_SECRET.
   parameters:
     ChatId:
       name: chat_id
@@ -1535,6 +1568,68 @@ components:
         type: string
         format: uuid
   schemas:
+    ReportCreate:
+      type: object
+      properties:
+        source:
+          type: string
+          enum:
+          - message
+          - review
+        reporterId:
+          type: string
+        reportedUserId:
+          type: string
+          description: Must be different from reporterId.
+        collegeId:
+          type:
+          - string
+          - 'null'
+          description: College of the reported user. Empty sends the report to platform admins.
+        targetId:
+          type: string
+          description: ID of the reported message or review.
+        chatId:
+          type:
+          - string
+          - 'null'
+          description: Required for message reports.
+        reason:
+          type: string
+          enum:
+          - harassment
+          - spam
+          - inappropriate
+          - other
+        details:
+          type: string
+          maxLength: 1000
+      required:
+      - source
+      - reporterId
+      - reportedUserId
+      - targetId
+      - reason
+    Report:
+      allOf:
+      - $ref: '#/components/schemas/ReportCreate'
+      - type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+          status:
+            type: string
+            enum:
+            - open
+            - closed
+          createdAt:
+            type: string
+            format: date-time
+        required:
+        - id
+        - status
+        - createdAt
     SessionCreate:
       type: object
       required:

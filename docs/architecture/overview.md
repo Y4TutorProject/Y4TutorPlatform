@@ -52,7 +52,7 @@ The diagram omits individual route prefixes for readability. See the API overvie
 | Messaging | Stored chats, messages, read state and [Socket.IO](http://Socket.IO) delivery | Messaging database |
 | Matching | Standalone preference-vector ranking endpoint | Supplied vectors |
 | Sessions | Tutoring session records and signed session events for reviews and payments | Sessions database |
-| Moderation | Message reports and admin tickets (scaffold only so far) | Moderation database |
+| Moderation | Reports about messages and reviews, and admin tickets | Moderation database |
 
 ## Registration flow
 
@@ -89,3 +89,5 @@ The college service owns academic courses and modules. The LMS service stores im
 The dashboard signs backend requests to messaging with `DASHBOARD_SHARED_SECRET`. Messaging uses its own session cookie and checks that a user belongs to the chat.
 
 The sessions service also requires requests signed with `DASHBOARD_SHARED_SECRET`. It signs the events it sends to reviews and payments with a separate `EVENTS_SHARED_SECRET`.
+
+Services that file reports with the moderation service sign them with `MODERATION_SHARED_SECRET`.
