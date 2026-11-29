@@ -101,7 +101,14 @@ A positive result atomically adds `tutor` to the account's roles, preserving
 `student` and other existing roles. A missing token, missing college or failed
 lookup leaves the account unchanged; student access remains available and a
 later authenticated request retries the lookup. Existing tutor accounts skip
-this check. This reconciliation only grants tutor access; it does not revoke an
+this check.
+
+Each account is looked up at most once every five minutes
+(`RECHECK_SECONDS`), counting the lookup at login. A dashboard load makes the
+LMS, college and moderation services check `/users/me` together. Looking up the
+LMS on each of those checks filled the LMS workers with requests waiting on the
+users service, and they all timed out. A new tutor approval therefore shows
+within five minutes, or straight away after signing in again. This reconciliation only grants tutor access; it does not revoke an
 existing tutor role when memberships are removed.
 
 Users with both roles can switch dashboards through the navigation. The tutor

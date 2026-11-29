@@ -49,11 +49,12 @@ After fixing the cause, select **Sync now**. Check the import time, module list 
 1. Confirm the account has tutor membership for at least one module in its college.
 2. Check that `users_svc` and `lms_svc` have the same non-empty `COLLEGE_SYNC_TOKEN` and that `users_svc` can reach its `LMS_API_URL`.
 3. Recreate the affected services after changing environment values.
-4. Refresh an authenticated page or sign in again. The users service adds the account tutor role when the membership lookup succeeds.
+4. Sign in again, or refresh an authenticated page after five minutes. The users service adds the account tutor role when the membership lookup succeeds.
 5. Select **Switch to tutor role**, or **Tutor** on mobile. Complete teaching preference setup if prompted.
 
 Failed membership lookups leave the student's access unchanged. The lookup retries
-on later authenticated requests; existing tutor roles are retained.
+on authenticated requests at most once every five minutes; existing tutor roles
+are retained.
 
 ## Chat does not connect
 
