@@ -153,6 +153,21 @@ These routes require `platform_admin` and return HTTP 403 for other accounts:
   `password`, using the signup rules. Needs a users-session CSRF token. Returns
   201, 400 for invalid details or 409 for a taken email or username.
 
+### Suspending accounts
+
+`POST /users/<user_id>/suspend` sets an account's status to `suspended`. The
+moderation service calls it when an admin resolves a ticket and chooses to
+suspend the reported user. It needs a users-session CSRF token.
+
+| Signed-in account | Can suspend |
+|---|---|
+| `platform_admin` | Any account except platform admins |
+| `college_admin` | Students and tutors in their own college. Other colleges' accounts return 404; admins return 403 |
+| Anyone else | Nobody (403) |
+
+Nobody can suspend their own account. A suspended account is signed out on its
+next request and cannot sign in again.
+
 ## Username selection
 
 Signup with a username sets `username_completed` to true. Signup without one

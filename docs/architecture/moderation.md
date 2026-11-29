@@ -1,11 +1,9 @@
 # Moderation Service
 
-`moderation_svc` stores reports about messages and reviews, and will store the
-admin tickets made from them. Other services file reports through a signed
-internal API, and admins read them through the gateway. Later tickets add the
-rest:
-
-- YGPT-78 - the admin ticket system, including routing tickets to college or platform admins
+`moderation_svc` stores reports about messages and reviews, and the admin
+tickets made from them. Other services file reports through a signed internal
+API. Admins work on tickets from the **Tickets** section of their dashboard,
+which calls this service through the gateway.
 
 From Docker containers use `http://moderation_svc:5000`. From the host machine
 use `http://localhost:5057`. Through the gateway the API is at `/api/moderation/`.
@@ -18,13 +16,14 @@ use `http://localhost:5057`. Through the gateway the API is at `/api/moderation/
 | `source` | `message` or `review` |
 | `reporterId` | User who made the report |
 | `reportedUserId` | User being reported. Must be different from `reporterId` |
+| `reporterUsername`, `reportedUsername` | Optional names, shown to admins. Messaging fills them in |
 | `collegeId` | College of the reported user. Empty sends the report to platform admins |
 | `targetId` | ID of the reported message or review |
 | `chatId` | Chat the message is in. Required for message reports, empty for reviews |
 | `reason` | `harassment`, `spam`, `inappropriate` or `other` |
 | `details` | Optional text from the reporter, up to 1000 characters |
 | `content` | Copy of the reported message: `text`, `fileName` and `sentAt`. Required for message reports. Encrypted in the database |
-| `status` | `open` when filed, `closed` when dealt with |
+| `status` | `open` when filed, `closed` when its ticket is resolved or dismissed |
 | `createdAt` | UTC timestamp, set by the service |
 
 ## Reported message copy
@@ -59,6 +58,12 @@ loads with `content` set to `null`.
 | `POST` | `/internal/reports` | `201` with the new report, `400` if fields are missing or invalid, `401` if the signature is wrong, `409` if already reported, or `429` if over the report limit |
 | `GET` | `/reports` | `200` with the reports the admin may see, newest first, without `content` |
 | `GET` | `/reports/<id>` | `200` with the report and its decrypted `content`, or `404` |
+| `GET` | `/tickets` | `200` with the admin's tickets, most recently updated first. Optional `status` filter |
+| `GET` | `/tickets/summary` | `200` with active ticket counts per college. Platform admins only |
+| `GET` | `/tickets/<id>` | `200` with the ticket, its reports and their decrypted copies, and `canAct`, or `404` |
+| `POST` | `/tickets/<id>/notes` | `201` with the ticket after adding an internal note |
+| `POST` | `/tickets/<id>/status` | `200` after moving the ticket to `in_progress`, `resolved` or `dismissed` |
+| `POST` | `/tickets/<id>/escalate` | `200` after a college admin passes the ticket to platform admins |
 | `GET` | `/health` | `200` with `{"status": "healthy"}` |
 
 Every path under `/internal/` needs `X-Moderation-Signature`: the HMAC-SHA256
@@ -111,6 +116,65 @@ A report outside a college admin's college returns `404` from `/reports/<id>`,
 the same as a report that does not exist. Signed-out requests get `401`, and
 `503` means the users API could not be reached.
 
+## Tickets
+
+A ticket collects every report about one message or review. The first report
+opens a ticket, and later reports about the same thing join it while it is open
+or in progress, so admins deal with it once and can see how many people
+reported it and why. A unique partial index, `one_active_ticket_per_target`,
+stops two reports that arrive together from opening two tickets. Filing a
+report returns its `ticketId`.
+
+| Field | Notes |
+|---|---|
+| `id` | UUID |
+| `source`, `targetId`, `chatId` | The reported message or review |
+| `reportedUserId`, `reportedUsername` | Who was reported |
+| `collegeId` | College of the reports. Empty for reports with no college |
+| `level` | `college` while it is with the college's admins, `platform` once escalated or if it has no college |
+| `status` | `open`, `in_progress`, `resolved` or `dismissed` |
+| `reportIds`, `reportCount`, `reasons` | The reports on the ticket and each reason given |
+| `notes` | Internal notes: `text`, `authorId`, `authorUsername` and `createdAt`. Only admins see them |
+| `escalatedAt` | When a college admin escalated it |
+| `resolution` | Who resolved or dismissed it, when, and whether the reported user was suspended |
+| `createdAt`, `updatedAt` | UTC timestamps |
+
+### Who handles a ticket
+
+| Account | Sees | Can change |
+|---|---|---|
+| `college_admin` with a college | Every ticket for their college, including escalated ones | Their college's tickets that are not escalated |
+| `platform_admin` | Escalated tickets and tickets with no college | The same tickets |
+| Anyone else | `403` | Nothing |
+
+A ticket the admin cannot see returns `404`. Changing a ticket that has been
+escalated away from the college returns `403`, and changing a resolved or
+dismissed ticket returns `409`. `GET /tickets/<id>` includes `canAct`, which the
+dashboard uses to show or hide the actions.
+
+Ticket changes need the users-session CSRF token in `X-CSRFToken`. The service
+checks it with the users API at `/auth/verify`, the same way the college
+service does.
+
+### Working on a ticket
+
+- **Notes** - `POST /tickets/<id>/notes` with `{"note": "..."}`, up to 2000 characters.
+- **Status** - `POST /tickets/<id>/status` with `{"status": "in_progress"}`,
+  `"resolved"` or `"dismissed"`, and an optional `note`. Resolved and dismissed
+  are final. They close the ticket's reports, so the same message can be
+  reported again and starts a new ticket.
+- **Suspend the reported user** - add `"suspendUser": true` when resolving. The
+  service asks the users API to suspend the account using the admin's own
+  session, so the users API decides whether that admin may do it. See
+  [suspending accounts](users.md#suspending-accounts). If the suspension is
+  refused or fails, the ticket is not changed.
+- **Escalate** - a college admin sends `POST /tickets/<id>/escalate` with an
+  optional `note`. The ticket moves to platform admins and becomes read-only for
+  the college.
+
+Reports filed before tickets existed have no ticket. They can still be read at
+`/reports`.
+
 ## Database
 
 `moderation_db` runs on host port 27022 and stores its files in
@@ -120,7 +184,7 @@ collections, each with a unique index on `id`:
 | Collection | Holds |
 |---|---|
 | `reports` | Filed reports |
-| `tickets` | Admin tickets made from reports (YGPT-104) |
+| `tickets` | Admin tickets made from reports |
 
 ## Environment
 
