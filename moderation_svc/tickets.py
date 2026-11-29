@@ -1,0 +1,223 @@
+import uuid
+from datetime import datetime, timezone
+
+from flask import jsonify, request
+from pymongo.errors import DuplicateKeyError
+
+from moderation_svc.models.Ticket import Ticket
+from moderation_svc.objects.TicketLevel import TicketLevel
+from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES, TicketStatus
+from moderation_svc.users_auth import AuthenticationError
+
+MAX_NOTE_LENGTH = 2000
+# The statuses an admin can move an active ticket to.
+NEXT_STATUSES = {TicketStatus.IN_PROGRESS, TicketStatus.RESOLVED, TicketStatus.DISMISSED}
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def add_report_to_ticket(dao, report):
+    """Join a new report to its target's active ticket, or open a ticket for it (YGPT-105).
+
+    A report with a college goes to that college's admins; one without goes to
+    platform admins (YGPT-106). Returns the ticket ID.
+    """
+    now = _now()
+    ticket = dao.get_active_ticket(report.source.value, report.targetId)
+    if ticket is None:
+        ticket = Ticket({
+            "id": str(uuid.uuid4()),
+            "source": report.source.value,
+            "targetId": report.targetId,
+            "chatId": report.chatId,
+            "reportedUserId": report.reportedUserId,
+            "reportedUsername": report.reportedUsername,
+            "collegeId": report.collegeId,
+            "level": (TicketLevel.COLLEGE if report.collegeId else TicketLevel.PLATFORM).value,
+            "status": TicketStatus.OPEN.value,
+            "reportIds": [report.id],
+            "reasons": [report.reason.value],
+            "createdAt": now,
+            "updatedAt": now,
+        })
+        try:
+            dao.add_ticket(ticket)
+            return ticket.id
+        except DuplicateKeyError:
+            # Another report about the same target opened a ticket at the same moment.
+            ticket = dao.get_active_ticket(report.source.value, report.targetId)
+    dao.add_report_to_ticket(ticket.id, report.id, report.reason.value, now)
+    return ticket.id
+
+
+def register_ticket_routes(app, dao, auth):
+    """Admin routes for viewing and working on tickets (YGPT-106 to YGPT-108)."""
+
+    def _session():
+        return request.cookies.get("tutor_session"), request.headers.get("User-Agent", "")
+
+    def _admin(write=False):
+        """The signed-in admin. Writes also check the users CSRF token."""
+        cookie, user_agent = _session()
+        user = (auth.verify(cookie, user_agent, request.headers.get("X-CSRFToken")) if write
+                else auth.authenticate(cookie, user_agent))
+        roles = user.get("roles") or []
+        if "platform_admin" in roles:
+            return user, None
+        if "college_admin" in roles and user.get("college_id"):
+            return user, user["college_id"]
+        raise AuthenticationError("Administrator access required.", 403)
+
+    def _can_view(college, ticket):
+        """College admins see all their college's tickets; platform admins see platform-level ones."""
+        if college is None:
+            return ticket.level == TicketLevel.PLATFORM
+        return ticket.collegeId == college
+
+    def _can_act(college, ticket):
+        """Only whoever the ticket is with can change it. Escalated tickets are read-only for colleges."""
+        if college is None:
+            return ticket.level == TicketLevel.PLATFORM
+        return ticket.collegeId == college and ticket.level == TicketLevel.COLLEGE
+
+    def _ticket_to_change(ticket_id):
+        """Load a ticket the admin may change, or return an error response."""
+        user, college = _admin(write=True)
+        ticket = dao.get_ticket(ticket_id)
+        if ticket is None or not _can_view(college, ticket):
+            return user, None, (jsonify({"error": "Ticket not found"}), 404)
+        if not _can_act(college, ticket):
+            return user, None, (jsonify({"error": "This ticket has been escalated to platform admins"}), 403)
+        if ticket.status not in ACTIVE_STATUSES:
+            return user, None, (jsonify({"error": f"Ticket is already {ticket.status.value}"}), 409)
+        return user, ticket, None
+
+    def _note(user, text):
+        return {"authorId": user["id"], "authorUsername": user.get("username"), "text": text, "createdAt": _now()}
+
+    def _note_text(data, required):
+        text = (data.get("note") if isinstance(data, dict) else None) or ""
+        if not isinstance(text, str):
+            return None, "note must be a string"
+        text = text.strip()
+        if required and not text:
+            return None, "note is required"
+        if len(text) > MAX_NOTE_LENGTH:
+            return None, f"note must be {MAX_NOTE_LENGTH} characters or fewer"
+        return text, None
+
+    @app.route('/tickets', methods=['GET'])
+    def list_tickets():
+        """Tickets for the admin: their college's, or platform-level ones for platform admins."""
+        _, college = _admin()
+        status = request.args.get("status")
+        if status is not None and status not in {s.value for s in TicketStatus}:
+            return jsonify({"error": f"status must be one of: {', '.join(s.value for s in TicketStatus)}"}), 400
+        if college is None:
+            tickets = dao.list_tickets(level=TicketLevel.PLATFORM.value, status=status)
+        else:
+            tickets = dao.list_tickets(college_id=college, status=status)
+        return jsonify({"tickets": [ticket.to_dict() for ticket in tickets]}), 200
+
+    @app.route('/tickets/summary', methods=['GET'])
+    def ticket_summary():
+        """Active ticket counts per college, for the platform dashboard's college cards."""
+        _, college = _admin()
+        if college is not None:
+            return jsonify({"error": "Platform administrator access required"}), 403
+        counts = dao.count_active_tickets_by_college()
+        no_college = counts.pop(None, {"open": 0, "escalated": 0})
+        return jsonify({"colleges": counts, "noCollege": no_college["open"]}), 200
+
+    @app.route('/tickets/<ticket_id>', methods=['GET'])
+    def get_ticket(ticket_id):
+        """One ticket with its reports and their message copies."""
+        _, college = _admin()
+        ticket = dao.get_ticket(ticket_id)
+        if ticket is None or not _can_view(college, ticket):
+            return jsonify({"error": "Ticket not found"}), 404
+        reports = [report.to_dict() for report in dao.list_reports_by_ids(ticket.reportIds)]
+        return jsonify({**ticket.to_dict(), "reports": reports, "canAct": _can_act(college, ticket)}), 200
+
+    @app.route('/tickets/<ticket_id>/notes', methods=['POST'])
+    def add_note(ticket_id):
+        """Add an internal note. Only admins see notes."""
+        user, ticket, error = _ticket_to_change(ticket_id)
+        if error:
+            return error
+        text, message = _note_text(request.get_json(silent=True), required=True)
+        if message:
+            return jsonify({"error": message}), 400
+        ticket.notes.append(_note(user, text))
+        ticket.updatedAt = _now()
+        dao.update_ticket(ticket)
+        return jsonify(ticket.to_dict()), 201
+
+    @app.route('/tickets/<ticket_id>/status', methods=['POST'])
+    def change_status(ticket_id):
+        """Move a ticket on: in_progress, resolved or dismissed (YGPT-107).
+
+        Resolving can also suspend the reported user. Resolved and dismissed are
+        final, and close the ticket's reports so they can be reported again.
+        """
+        user, ticket, error = _ticket_to_change(ticket_id)
+        if error:
+            return error
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Expected a JSON object"}), 400
+        try:
+            status = TicketStatus(data.get("status"))
+        except ValueError:
+            status = None
+        if status not in NEXT_STATUSES or status == ticket.status:
+            return jsonify({"error": "status must be in_progress, resolved or dismissed"}), 400
+        suspend = data.get("suspendUser") is True
+        if suspend and status != TicketStatus.RESOLVED:
+            return jsonify({"error": "Only resolving a ticket can suspend the user"}), 400
+        text, message = _note_text(data, required=False)
+        if message:
+            return jsonify({"error": message}), 400
+
+        if suspend:
+            # The users service decides whether this admin may suspend the account.
+            cookie, user_agent = _session()
+            code, body = auth.suspend_user(cookie, user_agent, request.headers.get("X-CSRFToken"),
+                                           ticket.reportedUserId)
+            if code != 200:
+                reason = body.get("error") or "The user could not be suspended"
+                return jsonify({"error": f"Ticket not changed: {reason}"}), code if code in (403, 404) else 502
+
+        now = _now()
+        ticket.status = status
+        ticket.updatedAt = now
+        if text:
+            ticket.notes.append(_note(user, text))
+        if status in (TicketStatus.RESOLVED, TicketStatus.DISMISSED):
+            ticket.resolution = {"byId": user["id"], "byUsername": user.get("username"),
+                                 "suspendedUser": suspend, "at": now}
+            dao.close_reports(ticket.reportIds)
+        dao.update_ticket(ticket)
+        return jsonify(ticket.to_dict()), 200
+
+    @app.route('/tickets/<ticket_id>/escalate', methods=['POST'])
+    def escalate(ticket_id):
+        """A college admin passes a ticket to platform admins (YGPT-108)."""
+        user, ticket, error = _ticket_to_change(ticket_id)
+        if error:
+            return error
+        if ticket.level != TicketLevel.COLLEGE:
+            return jsonify({"error": "Only college tickets can be escalated"}), 400
+        text, message = _note_text(request.get_json(silent=True), required=False)
+        if message:
+            return jsonify({"error": message}), 400
+        now = _now()
+        ticket.level = TicketLevel.PLATFORM
+        ticket.escalatedAt = now
+        ticket.updatedAt = now
+        if text:
+            ticket.notes.append(_note(user, text))
+        dao.update_ticket(ticket)
+        return jsonify(ticket.to_dict()), 200

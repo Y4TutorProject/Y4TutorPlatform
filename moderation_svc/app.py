@@ -11,6 +11,7 @@ from moderation_svc.models.Report import Report
 from moderation_svc.objects.ReportReason import ReportReason
 from moderation_svc.objects.ReportSource import ReportSource
 from moderation_svc.objects.ReportStatus import ReportStatus
+from moderation_svc.tickets import add_report_to_ticket, register_ticket_routes
 from moderation_svc.users_auth import AuthenticationError, UsersAuthClient
 
 REQUIRED_FIELDS = ["source", "reporterId", "reportedUserId", "targetId", "reason"]
@@ -18,6 +19,7 @@ MAX_DETAILS_LENGTH = 1000
 MAX_CONTENT_TEXT_LENGTH = 5000  # the longest message messaging accepts
 MAX_FILE_NAME_LENGTH = 255
 REPORT_LIMIT_WINDOW = timedelta(hours=1)
+MAX_USERNAME_LENGTH = 50
 
 
 def _content_from_request(content, required):
@@ -99,9 +101,12 @@ def create_app(config=None, dao=None, auth_client=None):
             return None, "reporterId and reportedUserId must be different"
         if source == ReportSource.MESSAGE and not isinstance(data.get("chatId"), str):
             return None, "chatId is required for message reports"
-        for field in ("collegeId", "chatId", "details"):
+        for field in ("collegeId", "chatId", "details", "reporterUsername", "reportedUsername"):
             if data.get(field) is not None and not isinstance(data[field], str):
                 return None, f"{field} must be a string"
+        for field in ("reporterUsername", "reportedUsername"):
+            if len(data.get(field) or "") > MAX_USERNAME_LENGTH:
+                return None, f"{field} is too long"
         details = (data.get("details") or "").strip()
         if len(details) > MAX_DETAILS_LENGTH:
             return None, f"details must be {MAX_DETAILS_LENGTH} characters or fewer"
@@ -114,6 +119,9 @@ def create_app(config=None, dao=None, auth_client=None):
             "source": source.value,
             "reporterId": data["reporterId"],
             "reportedUserId": data["reportedUserId"],
+            # Names are only for showing admins who is involved; IDs are what count.
+            "reporterUsername": data.get("reporterUsername") or None,
+            "reportedUsername": data.get("reportedUsername") or None,
             "collegeId": data.get("collegeId") or None,
             "targetId": data["targetId"],
             "chatId": data.get("chatId") if source == ReportSource.MESSAGE else None,
@@ -144,9 +152,10 @@ def create_app(config=None, dao=None, auth_client=None):
             dao.add_report(report)
         except DuplicateKeyError:
             return jsonify({"error": "You have already reported this"}), 409
+        ticket_id = add_report_to_ticket(dao, report)
         # Leave the message copy out of the response; only admins should read it (YGPT-102).
         filed = {key: value for key, value in report.to_dict().items() if key != "content"}
-        return jsonify(filed), 201
+        return jsonify({**filed, "ticketId": ticket_id}), 201
 
     def _admin_scope():
         """Return the college an admin may see reports for, or None for every college.
@@ -187,6 +196,8 @@ def create_app(config=None, dao=None, auth_client=None):
         if report is None or (scope is not None and report.collegeId != scope):
             return jsonify({"error": "Report not found"}), 404
         return jsonify(report.to_dict()), 200
+
+    register_ticket_routes(app, dao, auth)
 
     @app.errorhandler(AuthenticationError)
     def authentication_error(error):
