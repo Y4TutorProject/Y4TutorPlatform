@@ -16,10 +16,15 @@ Set up a Python 3.12 environment:
 
 ```sh
 python3.12 -m venv .venv-auth
-.venv-auth/bin/python -m pip install -r users_svc/requirements-dev.txt -r dashboard_svc/requirements.txt
+.venv-auth/bin/python -m pip install -r users_svc/requirements-dev.txt -r dashboard_svc/requirements.txt -r messaging_svc/requirements.txt
 export SESSION_SECRET=local-test-session-secret
 PYTHONPATH=dashboard_svc .venv-auth/bin/python -m pytest tests -q
 ```
+
+The messaging requirements are needed for the messaging and message report
+tests, which import `flask_socketio`. Without them those tests fail with
+`ModuleNotFoundError: No module named 'flask_socketio'`. If `.venv-auth` already
+exists, run only the `pip install` line again.
 
 `PYTHONPATH=dashboard_svc` allows the dashboard's local imports to resolve. Set
 `SESSION_SECRET` in the test environment for dashboard tests, for example
@@ -51,6 +56,9 @@ python3.12 -m venv .venv-matching
 | Module tutor account roles | `test_module_account_roles.py` |
 | Admin roles and college scoping | `test_platform_admin.py`, `test_platform_dashboard.py` |
 | Tutor lookup and PWA | `test_dashboard_tutors.py`, `test_pwa.py` |
+| Messaging, files and message reports | `test_message_send.py`, `test_message_receipt.py`, `test_messaging_file_upload.py`, `test_messaging_file_download.py`, `test_messaging_file_encryption.py`, `test_message_report.py` |
+| Moderation reports | `test_moderation_svc.py` |
+| Sessions and session test controls | `test_sessions_svc.py`, `test_dashboard_sessions.py` |
 
 Tutor account-role tests cover existing approvals, login and authenticated-request
 promotion, preservation of student access, college boundaries, service-token

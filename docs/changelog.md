@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the messaging requirements to the Python test setup, and listed the messaging, moderation and sessions test files.
 - Rewrote setup and service documentation.
 - Added architecture diagrams, testing instructions and recovery runbooks.
 - Added Markdown, formatting, local-link and strict MkDocs checks.
