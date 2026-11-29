@@ -2,11 +2,13 @@
 
 ## Unreleased
 
+- Added the messaging requirements to the Python test setup, and listed the messaging, moderation, ticket, suspension and sessions test files.
 - Documented moderation tickets, the Tickets section on both admin dashboards, account suspension and decision log entry 020.
 - Rewrote setup and service documentation.
 - Added architecture diagrams, testing instructions and recovery runbooks.
 - Added Markdown, formatting, local-link and strict MkDocs checks.
 - Added the documentation Actions workflow and Pages deployment configuration.
+- Documented the five-minute limit on tutor role lookups and why it stops dashboard requests timing out.
 
 ## 2026-11-29
 

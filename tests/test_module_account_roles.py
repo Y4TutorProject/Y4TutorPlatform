@@ -67,3 +67,43 @@ def test_approval_is_resolved_during_login(app, client, signup, monkeypatch):
     signup()
     monkeypatch.setattr(app.extensions['module_roles_client'], 'has_tutor_module', lambda user: True)
     assert set(login(client).json['user']['roles']) == {'student', 'tutor'}
+
+
+def test_lookup_runs_at_most_once_per_account_until_the_recheck_time(app, client, signup, monkeypatch):
+    signup()
+    roles = app.extensions['module_roles_client']
+    roles.token = 'service-secret'
+    now = [1000.0]
+    roles.clock = lambda: now[0]
+    calls = []
+
+    def lookup(request, timeout):
+        calls.append(request)
+        return BytesIO(b'{"tutor": false}')
+
+    monkeypatch.setattr(roles.opener, 'open', lookup)
+    assert login(client).status_code == 200
+    for _ in range(5):
+        assert client.get('/users/me').status_code == 200
+    assert len(calls) == 1
+
+    now[0] += roles.recheck_seconds
+    client.get('/users/me')
+    assert len(calls) == 2
+
+
+def test_new_approval_is_found_on_the_next_check_after_the_recheck_time(app, client, signup, monkeypatch):
+    signup()
+    roles = app.extensions['module_roles_client']
+    roles.token = 'service-secret'
+    now = [1000.0]
+    roles.clock = lambda: now[0]
+    tutor = [False]
+    monkeypatch.setattr(roles.opener, 'open',
+                        lambda request, timeout: BytesIO(json.dumps({'tutor': tutor[0]}).encode()))
+    assert login(client).json['user']['roles'] == ['student']
+
+    tutor[0] = True
+    assert client.get('/users/me').json['user']['roles'] == ['student']
+    now[0] += roles.recheck_seconds
+    assert set(client.get('/users/me').json['user']['roles']) == {'student', 'tutor'}
