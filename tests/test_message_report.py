@@ -65,7 +65,19 @@ def test_member_can_report_the_other_members_message(client, login, message, fil
         "chatId": "c1",
         "reason": "harassment",
         "details": "Rude after the session",
+        "content": {"text": "something rude", "fileName": None, "sentAt": "2026-01-01T00:00:00+00:00"},
     }]
+
+
+def test_file_message_copy_includes_the_file_name(client, login, dao, chat, filed):
+    dao.add_message(Message({
+        "id": "9", "chatId": "c1", "senderId": "2", "message": "", "messageType": "file",
+        "timestamp": "2026-01-01T00:00:00+00:00", "file_id": "f1", "file_name": "notes.pdf",
+        "mime_type": "application/pdf", "file_size": 3,
+    }))
+    login("1")
+    assert report(client, message_id="9").status_code == 201
+    assert filed[0]["content"] == {"text": "", "fileName": "notes.pdf", "sentAt": "2026-01-01T00:00:00+00:00"}
 
 
 def test_cannot_report_own_message(client, login, message, filed):
