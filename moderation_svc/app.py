@@ -13,6 +13,26 @@ from moderation_svc.objects.ReportStatus import ReportStatus
 
 REQUIRED_FIELDS = ["source", "reporterId", "reportedUserId", "targetId", "reason"]
 MAX_DETAILS_LENGTH = 1000
+MAX_CONTENT_TEXT_LENGTH = 5000  # the longest message messaging accepts
+MAX_FILE_NAME_LENGTH = 255
+
+
+def _content_from_request(content, required):
+    """Validate the copy of the reported message, or return an error message."""
+    if content is None:
+        return None, ("content is required for message reports" if required else None)
+    if not isinstance(content, dict):
+        return None, "content must be an object"
+    text, file_name, sent_at = content.get("text"), content.get("fileName"), content.get("sentAt")
+    if not isinstance(text, str) or not isinstance(sent_at, str) or not sent_at:
+        return None, "content needs text and sentAt"
+    if file_name is not None and not isinstance(file_name, str):
+        return None, "content.fileName must be a string"
+    if len(text) > MAX_CONTENT_TEXT_LENGTH or len(file_name or "") > MAX_FILE_NAME_LENGTH:
+        return None, "content is too long"
+    if not text and not file_name:
+        return None, "content needs text or a fileName"
+    return {"text": text, "fileName": file_name or None, "sentAt": sent_at}, None
 
 
 def create_app(config=None, dao=None):
@@ -76,6 +96,9 @@ def create_app(config=None, dao=None):
         details = (data.get("details") or "").strip()
         if len(details) > MAX_DETAILS_LENGTH:
             return None, f"details must be {MAX_DETAILS_LENGTH} characters or fewer"
+        content, error = _content_from_request(data.get("content"), required=source == ReportSource.MESSAGE)
+        if error:
+            return None, error
 
         return Report({
             "id": str(uuid.uuid4()),
@@ -87,6 +110,7 @@ def create_app(config=None, dao=None):
             "chatId": data.get("chatId") if source == ReportSource.MESSAGE else None,
             "reason": reason.value,
             "details": details,
+            "content": content,
             "status": ReportStatus.OPEN.value,
             "createdAt": datetime.now(timezone.utc).isoformat(),
         }), None
@@ -101,6 +125,8 @@ def create_app(config=None, dao=None):
         if error:
             return jsonify({"error": error}), 400
         dao.add_report(report)
-        return jsonify(report.to_dict()), 201
+        # Leave the message copy out of the response; only admins should read it (YGPT-102).
+        filed = {key: value for key, value in report.to_dict().items() if key != "content"}
+        return jsonify(filed), 201
 
     return app

@@ -1,13 +1,14 @@
 import os
 from pymongo import ASCENDING, MongoClient
 
+from moderation_svc.encryption import ContentCipher
 from moderation_svc.models.Report import Report
 
 
 class MongoModerationDAO:
     """MongoDB access for message reports and admin tickets."""
 
-    def __init__(self, uri=None, db_name=None):
+    def __init__(self, uri=None, db_name=None, key=None):
         self.client = MongoClient(
             uri or os.environ["MONGO_URI"],
             serverSelectionTimeoutMS=5000,
@@ -15,6 +16,8 @@ class MongoModerationDAO:
         self.db = self.client[db_name or os.getenv("MONGO_DB_NAME", "moderation_db")]
         self.reports = self.db["reports"]
         self.tickets = self.db["tickets"]
+        # The copy of the reported message is encrypted at rest with its own key.
+        self.cipher = ContentCipher(key or os.environ.get("MODERATION_KEY"))
 
     def connect_to_database(self):
         self.client.admin.command("ping")
@@ -26,9 +29,16 @@ class MongoModerationDAO:
 
     def add_report(self, report) -> None:
         """Add a new report to the database."""
-        self.reports.insert_one(report.to_dict())
+        document = report.to_dict()
+        if document["content"] is not None:
+            document["content"] = self.cipher.encrypt(document["content"])
+        self.reports.insert_one(document)
 
     def get_report(self, report_id):
         """Retrieve a report by its ID, or None if it doesn't exist."""
-        data = self.reports.find_one({"id": report_id})
-        return Report(data) if data else None
+        data = self.reports.find_one({"id": report_id}, {"_id": 0})
+        if data is None:
+            return None
+        if data.get("content") is not None:
+            data["content"] = self.cipher.decrypt(data["content"])
+        return Report(data)
