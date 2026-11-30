@@ -69,31 +69,28 @@
       {% endfor %}
       </div>
     </fieldset>
-    <!-- select availability: mornings, afternoons, evenings -->
+    <!-- select availability: mornings, afternoons, evenings from 3 buttons -->
     <fieldset>
       <legend class="visually-hidden">Your availability</legend>
-      <label class="form-label">Select your availability</label>  
+      <p class="form-label">Select your availability</p>
       <div class="availability-grid">
-        {% for period in ['mornings', 'afternoons', 'evenings'] %}
-        <div class="availability-option">
-          <input type="checkbox" id="availability-{{ period }}" name="availability" value="{{ period }}">
-          <label for="availability-{{ period }}">{{ period.capitalize() }}</label>
-        </div>
+        {% for period, value in [('mornings', 'morning'), ('afternoons', 'afternoon'), ('evenings', 'evening')] %}
+        <input class="visually-hidden preference-choice-input" type="radio" name="availability" id="availability-{{ value }}" value="{{ value }}" required {% if availability == value %}checked{% endif %}>
+        <label class="availability-button" for="availability-{{ value }}">{{ period.capitalize() }}</label>
         {% endfor %}
       </div>
     </fieldset>
     <!-- select location: in-person, online -->
-    <!-- <fieldset>
-      <legend class="visually-hidden">Your location</legend>
+    <fieldset>
+      <legend class="visually-hidden">Your preferred location</legend>
+      <p class="form-label">Select your preferred location</p>
       <div class="location-grid">
-        {% for location in ['in-person', 'online'] %}
-        <div class="location-option">
-          <input type="checkbox" id="location-{{ location }}" name="location" value="{{ location }}">
-          <label for="location-{{ location }}">{{ location.replace('-', ' ').capitalize() }}</label>
-        </div>
+        {% for label, value in [('in-person', 'in_person'), ('online', 'online')] %}
+        <input class="visually-hidden preference-choice-input" type="radio" name="location" id="location-{{ value }}" value="{{ value }}" required {% if location == value %}checked{% endif %}>
+        <label class="location-button" for="location-{{ value }}">{{ label.replace('-', ' ').capitalize() }}</label>
         {% endfor %}
       </div>
-    </fieldset> -->
+    </fieldset>
     <div class="profile-card-footer">
     <button class="profile-button" type="submit">{{ 'Save and continue' if onboarding else 'Save preferences' }}</button>
     {% if not onboarding %}<a class="profile-button profile-button-secondary" href="/account">Back to your account</a>{% endif %}
