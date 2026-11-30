@@ -196,8 +196,8 @@ Each user has two preference sets, `learning` and `teaching`. Each set holds:
 
 - `styles` — a rating from 0 (no preference) to 10 (strong preference) for
   `visual`, `auditory`, `reading_writing` and `kinesthetic`. Equal ratings are allowed.
-- `availability` — `morning`, `afternoon` or `evening` (default `morning`).
-- `location` — `in_person` or `online` (default `online`).
+- `availability` — `morning`, `afternoon`, `evening` or `flexible` (default `flexible`).
+- `location` — `in_person`, `online` or `flexible` (default `flexible`).
 
 Account responses return them nested:
 

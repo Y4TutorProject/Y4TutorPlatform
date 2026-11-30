@@ -54,8 +54,8 @@ They are not rendered on their own.
 - `admin_dashboard.html` - college admin home: academic management, CSV upload, LMS connection settings, imported LMS data, tickets and the pending tutor applications review list.
 - `lecturer_dashboard.html` - assigned teaching modules and tutor application reviews.
 - `lecturer_applications.html` - tutor application review page.
-- `account.html` - account details (username, email) and learning preferences, regardless of the active role. Teaching preferences are managed from the tutor dashboard.
-- `preferences.html` - one form for learning or teaching preferences: 0-10 sliders for the four styles, plus availability (morning, afternoon, evening) and location (in person, online) choices styled as buttons. The `type` query value selects which kind it edits, and the form shows that set's saved values.
+- `account.html` - account details (username, email) and the preference set for the active role (teaching for an active tutor, otherwise learning), with availability and location and an edit link carrying the matching `type`.
+- `preferences.html` - one form for learning or teaching preferences: 0-10 sliders for the four styles, plus availability (morning, afternoon, evening, flexible) and location (in person, online, flexible) choices styled as buttons. The `type` query value selects which kind it edits, and the form shows that set's saved values.
 - `choose_username.html` - first-time username selection form.
 - `messaging.html` - messaging page extending `dashboard_base.html`: chat list sidebar, conversation area, and message input. It opens a particular chat on load when the `openChat` parameter is set.
 
@@ -105,8 +105,9 @@ approvals also enable switching. See [account role reconciliation](users.md#tuto
 
 Tutors who have not completed teaching preferences go to
 `/preferences?type=teaching` before entering their dashboard. They can edit those
-ratings from the teaching card afterwards. **My account** always shows learning
-preferences; switching roles does not change that profile section.
+ratings from the teaching card afterwards. **My account** shows teaching
+preferences while the active role is tutor and learning preferences otherwise; its
+edit link opens `/preferences?type=<kind>` for the set shown.
 
 ### Preference saving
 
@@ -120,8 +121,8 @@ The route compares the submitted values with the user's saved set and calls only
 the routes for what changed: `/users/me/preferences/styles/<kind>`,
 `/availability/<kind>` or `/location/<kind>`. Changing only availability makes a
 single availability call. During onboarding all three are saved. Ratings must be
-0-10, availability `morning`, `afternoon` or `evening`, and location `in_person`
-or `online`; invalid input re-renders the form with HTTP 400. Upstream errors
+0-10, availability `morning`, `afternoon`, `evening` or `flexible`, and location
+`in_person`, `online` or `flexible`; invalid input re-renders the form with HTTP 400. Upstream errors
 show the users service's message, a 401 redirects to `/login`, and an
 unreachable service returns 503. On success the user goes to the next onboarding
 step or back to `/preferences` with a confirmation. See the
