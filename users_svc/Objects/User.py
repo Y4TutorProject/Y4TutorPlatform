@@ -1,16 +1,39 @@
 import uuid
-
 from flask_login import UserMixin
 
-from users_svc.Objects.LearningTeachingStyles import LearningTeachingStyles
+from users_svc.Objects.Preferences import LearningTeachingStyles, Time, Location
 
 from .Role import Role
 from .UserStatus import UserStatus
 
 
+class Preferences:
+    def __init__(self, preference_data: dict | None = None):
+        if preference_data is None:
+            preference_data = {}
+        elif not isinstance(preference_data, dict):
+            raise ValueError("Preference data must be a dictionary.")
+
+        styles = preference_data.get("styles", {})
+        if not isinstance(styles, dict):
+            raise ValueError("Preference styles must be a dictionary of scores.")
+
+        self.styles = {style: 0 for style in LearningTeachingStyles}
+        for key, score in styles.items():
+            try:
+                style = LearningTeachingStyles(key)
+            except (ValueError, TypeError):
+                raise ValueError(f"Unknown preference style: {key!r}.") from None
+            if type(score) is not int or not 0 <= score <= 10:
+                raise ValueError("Preference scores must be integers from 0 to 10.")
+            self.styles[style] = score
+
+        self.availability = Time(preference_data.get("availability", Time.MORNING))
+        self.location = Location(preference_data.get("location", Location.ONLINE))
+        
 class User(UserMixin):
     def __init__(self, username, passhash, email, college_id=None, user_id=None,
-                 status=UserStatus.ACTIVE, roles=None, preferences=None, email_verified=True,
+                 status=UserStatus.ACTIVE, roles=None, learning_preferences=None, email_verified=True,
                  preferences_completed=False, username_completed=True,
                  teaching_preferences=None, teaching_preferences_completed=False):
         """Build a user with UUID identifiers and enum values, defaulting to an active
@@ -27,14 +50,17 @@ class User(UserMixin):
             status (UserStatus | str): Initial account status. Defaults to active.
             roles (list[Role | str] | None): User roles. Defaults to the student
                 role.
-            preferences (dict | None): LearningTeachingStyles enum or lowercase string keys
-                mapped to integer scores from 0 to 10. Missing scores default to zero.
+            learning_preferences (dict | None): Mapping with "styles" (a mapping of
+                LearningTeachingStyles enum or lowercase string keys to scores from
+                0 to 10), "availability" (a Time enum or string value), and "location"
+                (a Location enum or string value). Missing styles default to zero,
+                availability to morning, and location to online.
             email_verified (bool): Whether email ownership is verified. Defaults
                 to True for compatibility with existing accounts.
             preferences_completed (bool): Whether preference onboarding is complete.
             username_completed (bool): Whether the user has chosen their username.
-            teaching_preferences (dict | None): Same format as preferences, describing
-                how the user prefers to teach. Missing scores default to zero.
+            teaching_preferences (dict | None): Same shape as learning_preferences,
+                describing the user's teaching preferences.
             teaching_preferences_completed (bool): Whether the user has set their
                 teaching preferences, so unset differs from all-zero scores.
 
@@ -48,12 +74,10 @@ class User(UserMixin):
         self.college = uuid.UUID(str(college_id)) if college_id else None
         self.status = UserStatus(status)
         self.roles = [Role(role) for role in roles] if roles is not None else [Role.STUDENT]
-        self.preferences = {pref: 0 for pref in LearningTeachingStyles}
-        self.teaching_preferences = {pref: 0 for pref in LearningTeachingStyles}
-        if preferences is not None:
-            self.set_learning_preferences(preferences)
-        if teaching_preferences is not None:
-            self.set_teaching_preferences(teaching_preferences)
+        self.preferences = {
+            "learning": Preferences(learning_preferences),
+            "teaching": Preferences(teaching_preferences),
+        }
         self.email_verified = email_verified
         self.preferences_completed = preferences_completed
         self.teaching_preferences_completed = teaching_preferences_completed
@@ -77,7 +101,7 @@ class User(UserMixin):
             if type(score) is not int or not 0 <= score <= 10:
                 raise ValueError("Preference scores must be integers from 0 to 10.")
             updates[preference] = score
-        self.preferences.update(updates)
+        self.preferences["learning"].styles.update(updates)
 
     def set_teaching_preferences(self, preferences):
         """Update supplied teaching preference scores, preserving unspecified preferences.
@@ -97,7 +121,7 @@ class User(UserMixin):
             if type(score) is not int or not 0 <= score <= 10:
                 raise ValueError("Preference scores must be integers from 0 to 10.")
             updates[preference] = score
-        self.teaching_preferences.update(updates)
+        self.preferences["teaching"].styles.update(updates)
 
     @property
     def is_active(self):
@@ -118,9 +142,10 @@ class User(UserMixin):
             "id": str(self.id), "username": self.username,
             "college_id": str(self.college) if self.college else None,
             "roles": [role.value for role in self.roles],
-            "preferences": {pref.value: score for pref, score in self.preferences.items()},
-            "teaching_preferences": {
-                pref.value: score for pref, score in self.teaching_preferences.items()
+            "preferences": 
+            {
+                "learning": {pref.value: score for pref, score in self.preferences["learning"].styles.items()},    
+                "teaching": {pref.value: score for pref, score in self.preferences["teaching"].styles.items()}
             },
             "teaching_preferences_completed": self.teaching_preferences_completed,
         }
@@ -136,11 +161,11 @@ class User(UserMixin):
             "college_id": str(self.college) if self.college else None,
             "status": self.status.value, "roles": [role.value for role in self.roles],
             "email_verified": self.email_verified,
-            "preferences": {pref.value: score for pref, score in self.preferences.items()},
-            "preferences_completed": self.preferences_completed,
-            "teaching_preferences": {
-                pref.value: score for pref, score in self.teaching_preferences.items()
-            },
+            "preferences": 
+            {
+                "learning": {pref.value: score for pref, score in self.preferences["learning"].styles.items()},    
+                "teaching": {pref.value: score for pref, score in self.preferences["teaching"].styles.items()}
+            },  
             "teaching_preferences_completed": self.teaching_preferences_completed,
             "username_completed": self.username_completed,
         }

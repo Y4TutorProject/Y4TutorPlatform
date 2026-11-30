@@ -4,7 +4,7 @@ from flask import Blueprint, current_app, jsonify, request, session
 from flask_login import current_user, login_required, login_user, logout_user
 from flask_wtf.csrf import generate_csrf
 from .Objects.Role import Role
-from .Objects.LearningTeachingStyles import LearningTeachingStyles
+from .Objects.Preferences import LearningTeachingStyles
 from .Objects.UserStatus import UserStatus
 import uuid
 from pymongo.errors import DuplicateKeyError

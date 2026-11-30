@@ -7,7 +7,7 @@ from users_svc.Objects.Role import Role
 from .credentials import hash_password, normalize_email, normalize_username
 from .interfaces.users_interface import UsersInterface
 from .Objects.UserStatus import UserStatus
-from .Objects.LearningTeachingStyles import LearningTeachingStyles
+from .Objects.Preferences import LearningTeachingStyles
 from .Objects.User import User
 
 class UsersService(UsersInterface):

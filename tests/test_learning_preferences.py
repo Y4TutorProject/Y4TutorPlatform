@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import mongomock
 import pytest
 
-from users_svc.Objects.LearningTeachingStyles import LearningTeachingStyles
+from users_svc.Objects.Preferences import LearningTeachingStyles
 from users_svc.Objects.User import User
 from users_svc.users_dao.MongoUsersDAO import MongoUsersDAO
 from users_svc.users_svc import UsersService

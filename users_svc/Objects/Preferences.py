@@ -5,3 +5,12 @@ class LearningTeachingStyles(Enum):
     VISUAL = "visual"
     READING_WRITING = "reading_writing"
     KINESTHETIC = "kinesthetic"
+
+class Time(Enum):
+    MORNING = "morning"
+    AFTERNOON = "afternoon"
+    EVENING = "evening"
+
+class Location(Enum):
+    ONLINE = "online"
+    IN_PERSON = "in_person"
