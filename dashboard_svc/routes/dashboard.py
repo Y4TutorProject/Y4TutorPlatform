@@ -28,7 +28,6 @@ def admin_dashboard():
 @login_required
 def dashboard():
     user = g.user
-    logger.warning("Resolving active role for user: %s", user)
     active_role = resolve_active_role(user)
     if user.get("username_completed") is False:
         return redirect("/choose-username")

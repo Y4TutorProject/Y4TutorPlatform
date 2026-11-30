@@ -43,7 +43,6 @@ def create_app(config=None):
     @app.context_processor
     def inject_roles():
         user = getattr(g, "user", None)
-        logger.info("Injecting roles for user: %s", user)
         if not user:
             return {"roles": [], "switchable_roles": [], "active_role": None, "can_switch": False,
                     "is_platform_admin": False}

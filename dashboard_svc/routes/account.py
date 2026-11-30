@@ -1,5 +1,4 @@
 import json
-import logging
 from urllib.error import HTTPError, URLError
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request
@@ -8,7 +7,6 @@ from users_client import login_required, users_api_json_request
 from .tutor import needs_teaching_preferences
 
 bp = Blueprint("account", __name__)
-logger = logging.getLogger(__name__)
 
 PREFERENCE_STYLES = ("visual", "auditory", "reading_writing", "kinesthetic")
 PREFERENCE_AVAILABILITIES = {"morning", "afternoon", "evening"}
@@ -49,7 +47,6 @@ def save_preferences():
     kind = request.args.get("type", "learning")
     if kind not in {"learning", "teaching"}:
         abort(404)
-    logger.info("Saving %s preferences for user %s", kind, g.user.get("id"))
     preference_data = _preference_bundle(g.user, kind)
     try:
         scores = {
@@ -130,7 +127,6 @@ def save_preferences():
             error=message,
         ), error.code
     except (URLError, OSError, ValueError) as error:
-        logger.warning("Preference update failed (%s)", type(error).__name__)
         return _render_preferences(
             kind, scores=scores, availability=availability, location=location,
             error="Users service is temporarily unavailable. Please try again.",
