@@ -60,11 +60,12 @@ Users (`/api/users`):
 - `POST /auth/logout`
 - `POST /auth/verify` — session and CSRF check used by the college service.
 - `GET /users/me`
-- `POST /users/me/preferences` — saves all four learning preference ratings.
-- `POST /users/me/teaching_preferences` - saves all four teaching preference ratings.
+- `PUT /users/me/preferences/styles/<role>` — saves all four style ratings.
+- `PUT /users/me/preferences/availability/<role>` — saves availability.
+- `PUT /users/me/preferences/location/<role>` — saves location.
 - `POST /users/me/college` — links an administrator to their own college.
 
-POSTs need `X-CSRFToken` from the receiving service and its session cookie.
+POSTs and PUTs need `X-CSRFToken` from the receiving service and its session cookie.
 Use the new token returned after login or logout. Registration and users have
 separate session cookies. Passwords are stored as scrypt hashes.
 
@@ -189,21 +190,48 @@ uses the database's unique index to reject duplicates with HTTP 409, and atomica
 marks username selection complete. It only changes the current user's initial
 username; a repeated identical submission is safe.
 
-## Learning preferences
+## Preferences
 
-New accounts complete preference onboarding at `/preferences` after email
-verification and their first sign-in. Each of the four approaches has a rating
-from 0 (no preference) to 10 (strong preference); equal ratings are allowed.
-Saving all four ratings sets `preferences_completed` to true. Incomplete setup
-is shown again on the next sign-in or dashboard visit. Existing accounts without
-the completion field retain access without mandatory onboarding.
+Each user has two preference sets, `learning` and `teaching`. Each set holds:
 
-Users can edit their saved ratings through **Your account → Edit your learning
-preferences**. `POST /api/users/users/me/preferences` accepts
-`{"preferences": {"visual": 5, "auditory": 3, "reading_writing": 4, "kinesthetic": 8}}`.
-It requires a signed-in session, a CSRF token, and all four scores, and updates
-only the current account. College administrators continue to college registration
-after preference setup if they have not yet registered their college.
+- `styles` — a rating from 0 (no preference) to 10 (strong preference) for
+  `visual`, `auditory`, `reading_writing` and `kinesthetic`. Equal ratings are allowed.
+- `availability` — `morning`, `afternoon` or `evening` (default `morning`).
+- `location` — `in_person` or `online` (default `online`).
+
+Account responses return them nested:
+
+```json
+{"preferences": {
+  "learning": {"styles": {"visual": 5, "auditory": 3, "reading_writing": 4, "kinesthetic": 8},
+               "availability": "evening", "location": "online"},
+  "teaching": {"styles": {}, "availability": "morning", "location": "online"}
+}}
+```
+
+`learning_preferences_completed` and `teaching_preferences_completed` show
+whether each set's styles have been saved. Public profiles include both sets.
+
+New accounts complete learning preference onboarding at `/preferences` after
+email verification and their first sign-in. Saving all four style ratings sets
+`learning_preferences_completed` to true. Incomplete setup is shown again on the
+next sign-in or dashboard visit. Existing accounts without the completion field
+retain access without mandatory onboarding. College administrators continue to
+college registration after preference setup if they have not yet registered
+their college.
+
+Each element has its own route, so editing one does not rewrite the others.
+`<role>` is `learning` or `teaching`. All require a signed-in session and a
+CSRF token, and update only the current account:
+
+| Route | Body |
+|---|---|
+| `PUT /users/me/preferences/styles/<role>` | `{"preferences": {"visual": 5, "auditory": 3, "reading_writing": 4, "kinesthetic": 8}}` — all four scores |
+| `PUT /users/me/preferences/availability/<role>` | `{"availability": "evening"}` |
+| `PUT /users/me/preferences/location/<role>` | `{"location": "in_person"}` |
+
+Invalid roles, values or scores return 400. The dashboard's `/preferences` form
+calls these routes from the server; see [Dashboard](dashboard.md#preference-saving).
 
 The users service can save learning preference scores for an existing user:
 
@@ -219,6 +247,9 @@ or their `LearningTeachingStyles` enum members. Scores must be integers from 0 t
 Unspecified scores keep their current values and default to zero for new or
 legacy accounts. Invalid input raises `ValueError`; an unknown user returns
 `None`. Scores are saved to MongoDB and included in public user details.
+`set_teaching_preferences(user_id, scores)` works the same way for teaching.
+`set_availability(user_id, role, value)` and `set_location(user_id, role, value)`
+update those elements; invalid values raise `ValueError`.
 
 ## Tests
 

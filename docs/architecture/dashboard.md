@@ -55,7 +55,7 @@ They are not rendered on their own.
 - `lecturer_dashboard.html` - assigned teaching modules and tutor application reviews.
 - `lecturer_applications.html` - tutor application review page.
 - `account.html` - account details (username, email) and learning preferences, regardless of the active role. Teaching preferences are managed from the tutor dashboard.
-- `preferences.html` - one form for learning or teaching preference ratings (0-10 for each of the four styles). The `type` query value selects which kind it edits.
+- `preferences.html` - one form for learning or teaching preferences: 0-10 sliders for the four styles, plus availability (morning, afternoon, evening) and location (in person, online) choices styled as buttons. The `type` query value selects which kind it edits, and the form shows that set's saved values.
 - `choose_username.html` - first-time username selection form.
 - `messaging.html` - messaging page extending `dashboard_base.html`: chat list sidebar, conversation area, and message input. It opens a particular chat on load when the `openChat` parameter is set.
 
@@ -78,7 +78,7 @@ the route blueprints on the app. Dashboard routes use `@login_required` from
 `users_client.py`, which redirects signed-out visitors to `/login`.
 
 - `auth.py` - onboarding step `/choose-username`.
-- `account.py` - `/account` and `/preferences` (`?type=learning` or `?type=teaching`). Also holds `can_manage_college`, the check for admins who have a college.
+- `account.py` - `/account`, and `GET`/`POST /preferences` (`?type=learning` or `?type=teaching`). See [Preference saving](#preference-saving). Also holds `can_manage_college`, the check for admins who have a college.
 - `dashboard.py` - `/dashboard` entry point, `/admin-dashboard`, `/lecturer-dashboard`, `/tutor-applications` and `POST /dashboard/switch/<role>`. The main entry point handles username and tutor preference onboarding, then selects the tutor, student or admin view. Platform admins with no other dashboard go to `/platform-dashboard`. College admins can access `/admin-dashboard`; users with both student and tutor roles can switch between them.
 - `student.py` - student view and `/get_tutors`, which fetches eligible tutors for a module, attaches matching scores and sorts the results.
 - `tutor.py` - tutor view, plus `is_tutor` and `needs_teaching_preferences`. It defines no routes; `dashboard.py` and `account.py` call it.
@@ -107,6 +107,25 @@ Tutors who have not completed teaching preferences go to
 `/preferences?type=teaching` before entering their dashboard. They can edit those
 ratings from the teaching card afterwards. **My account** always shows learning
 preferences; switching roles does not change that profile section.
+
+### Preference saving
+
+The preferences form is a normal HTML form that posts to `/preferences?type=<kind>`
+with the dashboard CSRF token; JavaScript only updates the slider values shown.
+The dashboard then makes the calls to the users service, so the browser never
+posts preferences to it. `users_api_json_request()` in `users_client.py` forwards
+the user's session cookie and fetches a users-service CSRF token for each PUT.
+
+The route compares the submitted values with the user's saved set and calls only
+the routes for what changed: `/users/me/preferences/styles/<kind>`,
+`/availability/<kind>` or `/location/<kind>`. Changing only availability makes a
+single availability call. During onboarding all three are saved. Ratings must be
+0-10, availability `morning`, `afternoon` or `evening`, and location `in_person`
+or `online`; invalid input re-renders the form with HTTP 400. Upstream errors
+show the users service's message, a 401 redirects to `/login`, and an
+unreachable service returns 503. On success the user goes to the next onboarding
+step or back to `/preferences` with a confirmation. See the
+[users API](users.md#preferences).
 
 The dashboard uses `dashboard_theme.css` for the shared palette and controls,
 with `tutor_dashboard.css` for the preference cards. Mobile navigation and safe
