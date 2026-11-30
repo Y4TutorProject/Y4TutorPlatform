@@ -70,6 +70,16 @@ def test_preference_page_marks_availability_and_location_for_requested_kind(fron
     assert not re.search(r'name="location"[^>]*value="in_person"[^>]*checked', teaching)
 
 
+def test_preference_page_offers_and_preselects_flexible(frontend):
+    client, serve = frontend
+    serve({"roles": ["student"], "preferences": {"learning": {
+        "styles": {}, "availability": "flexible", "location": "flexible",
+    }}})
+    html = client.get("/preferences").get_data(as_text=True)
+    assert re.search(r'name="availability"[^>]*value="flexible"[^>]*checked', html)
+    assert re.search(r'name="location"[^>]*value="flexible"[^>]*checked', html)
+
+
 @pytest.mark.parametrize("kind", ["learning", "teaching"])
 def test_preference_ratings_are_sliders_with_current_values(frontend, kind):
     client, serve = frontend
