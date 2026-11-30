@@ -9,8 +9,8 @@ from .tutor import needs_teaching_preferences
 bp = Blueprint("account", __name__)
 
 PREFERENCE_STYLES = ("visual", "auditory", "reading_writing", "kinesthetic")
-PREFERENCE_AVAILABILITIES = {"morning", "afternoon", "evening"}
-PREFERENCE_LOCATIONS = {"in_person", "online"}
+PREFERENCE_AVAILABILITIES = {"morning", "afternoon", "evening", "flexible"}
+PREFERENCE_LOCATIONS = {"in_person", "online", "flexible"}
 
 
 def can_manage_college(user):
@@ -63,10 +63,10 @@ def save_preferences():
         ), 400
 
     availability = request.form.get(
-        "availability", preference_data.get("availability", "morning"),
+        "availability", preference_data.get("availability", "flexible"),
     )
     location = request.form.get(
-        "location", preference_data.get("location", "online"),
+        "location", preference_data.get("location", "flexible"),
     )
     if availability not in PREFERENCE_AVAILABILITIES:
         return _render_preferences(
@@ -93,12 +93,12 @@ def save_preferences():
             f"/users/me/preferences/styles/{kind}",
             {"preferences": scores},
         ))
-    if onboarding or availability != preference_data.get("availability", "morning"):
+    if onboarding or availability != preference_data.get("availability", "flexible"):
         updates.append((
             f"/users/me/preferences/availability/{kind}",
             {"availability": availability},
         ))
-    if onboarding or location != preference_data.get("location", "online"):
+    if onboarding or location != preference_data.get("location", "flexible"):
         updates.append((
             f"/users/me/preferences/location/{kind}",
             {"location": location},
@@ -165,9 +165,9 @@ def _render_preferences(kind, scores=None, availability=None, location=None, err
     if scores is None:
         scores = saved_scores
     if availability is None:
-        availability = preference_data.get("availability", "morning")
+        availability = preference_data.get("availability", "flexible")
     if location is None:
-        location = preference_data.get("location", "online")
+        location = preference_data.get("location", "flexible")
 
     onboarding = _preference_onboarding(kind, user)
     return render_template(

@@ -19,8 +19,8 @@
 .preferences-page form fieldset + fieldset { margin-top: 28px; }
 .preferences-page form fieldset > .form-label { display: inline-block; margin-bottom: 12px; color: #161616; font-size: 15px; font-weight: 600; }
 .availability-grid, .location-grid { display: grid; gap: 12px; }
-.availability-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.location-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.availability-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.location-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .availability-button, .location-button {
   display: flex;
   align-items: center;
@@ -49,8 +49,8 @@
 .preferences-page .profile-card-footer { justify-content: flex-start; }
 @media (max-width: 767px) {
   .preferences-grid { grid-template-columns: 1fr; gap: 16px; }
-  .availability-grid { grid-template-columns: 1fr; }
-  .location-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .availability-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .location-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .preference-rating { padding: 20px; }
   .preferences-page .profile-heading h1 { font-size: 26px; }
 }

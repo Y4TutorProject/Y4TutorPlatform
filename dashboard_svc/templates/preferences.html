@@ -74,7 +74,7 @@
       <legend class="visually-hidden">Your availability</legend>
       <p class="form-label">Select your availability</p>
       <div class="availability-grid">
-        {% for period, value in [('mornings', 'morning'), ('afternoons', 'afternoon'), ('evenings', 'evening')] %}
+        {% for period, value in [('mornings', 'morning'), ('afternoons', 'afternoon'), ('evenings', 'evening'), ('flexible', 'flexible')] %}
         <input class="visually-hidden preference-choice-input" type="radio" name="availability" id="availability-{{ value }}" value="{{ value }}" required {% if availability == value %}checked{% endif %}>
         <label class="availability-button" for="availability-{{ value }}">{{ period.capitalize() }}</label>
         {% endfor %}
@@ -85,7 +85,7 @@
       <legend class="visually-hidden">Your preferred location</legend>
       <p class="form-label">Select your preferred location</p>
       <div class="location-grid">
-        {% for label, value in [('in-person', 'in_person'), ('online', 'online')] %}
+        {% for label, value in [('in-person', 'in_person'), ('online', 'online'), ('flexible', 'flexible')] %}
         <input class="visually-hidden preference-choice-input" type="radio" name="location" id="location-{{ value }}" value="{{ value }}" required {% if location == value %}checked{% endif %}>
         <label class="location-button" for="location-{{ value }}">{{ label.replace('-', ' ').capitalize() }}</label>
         {% endfor %}

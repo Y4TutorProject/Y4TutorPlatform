@@ -28,8 +28,8 @@ class Preferences:
                 raise ValueError("Preference scores must be integers from 0 to 10.")
             self.styles[style] = score
 
-        self.availability = Time(preference_data.get("availability", Time.MORNING))
-        self.location = Location(preference_data.get("location", Location.ONLINE))
+        self.availability = Time(preference_data.get("availability", Time.FLEXIBLE))
+        self.location = Location(preference_data.get("location", Location.FLEXIBLE))
 
     def to_dict(self):
         return {
@@ -61,7 +61,7 @@ class User(UserMixin):
                 LearningTeachingStyles enum or lowercase string keys to scores from
                 0 to 10), "availability" (a Time enum or string value), and "location"
                 (a Location enum or string value). Missing styles default to zero,
-                availability to morning, and location to online.
+                availability to flexible, and location to flexible.
             email_verified (bool): Whether email ownership is verified. Defaults
                 to True for compatibility with existing accounts.
             learning_preferences_completed (bool): Whether learning preference onboarding is complete.

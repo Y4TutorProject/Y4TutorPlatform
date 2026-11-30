@@ -12,7 +12,7 @@
 {% set preference_scores = preference.styles%}
 {% set availability = preference.availability %}
 {% set location = preference.location %}
-{% set preference_completed = user.preferences_completed %}
+{% set preference_completed = user.teaching_preferences_completed if preference_kind == 'teaching' else user.learning_preferences_completed %}
 <div class="profile-shell">
   <header class="profile-heading">
     <h1 id="form-title">Your profile</h1>
@@ -77,7 +77,7 @@
           </div>
         </dl>
         <div class="profile-card-footer">
-          <a class="profile-button" href="/preferences">{{ 'Set up' if preference_completed is sameas false else 'Edit' }} your {{ preference_kind }} preferences</a>
+          <a class="profile-button" href="/preferences?type={{ preference_kind }}">{{ 'Set up' if preference_completed is sameas false else 'Edit' }} your {{ preference_kind }} preferences</a>
         </div>
       </section>
 
