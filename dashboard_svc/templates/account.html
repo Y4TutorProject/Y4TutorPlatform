@@ -7,8 +7,11 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='profile.css') }}">
 {% endblock %}
 {% block dashboard_content %}
-{% set preference_kind = 'learning' %}
-{% set preference_scores = user.preferences %}
+{% set preference_kind = 'teaching' if active_role == 'tutor' and 'tutor' in user.roles else 'learning' %}
+{%set preference= user.preferences.learning if preference_kind == 'learning' else user.preferences.teaching %}
+{% set preference_scores = preference.styles%}
+{% set availability = preference.availability %}
+{% set location = preference.location %}
 {% set preference_completed = user.preferences_completed %}
 <div class="profile-shell">
   <header class="profile-heading">
@@ -63,6 +66,16 @@
           <p>Rate each approach from 0 to 10.</p>
         </div>
         {% endif %}
+        <dl class="profile-preference-meta">
+          <div class="profile-meta-item">
+            <dt>Availability</dt>
+            <dd>{{ availability | replace('_', ' ') | title }}</dd>
+          </div>
+          <div class="profile-meta-item">
+            <dt>Location</dt>
+            <dd>{{ location | replace('_', ' ') | title }}</dd>
+          </div>
+        </dl>
         <div class="profile-card-footer">
           <a class="profile-button" href="/preferences">{{ 'Set up' if preference_completed is sameas false else 'Edit' }} your {{ preference_kind }} preferences</a>
         </div>

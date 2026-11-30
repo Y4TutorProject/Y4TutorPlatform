@@ -1,6 +1,6 @@
 import pytest
 
-from dashboard_svc import process_preferences
+from dashboard_svc import matching
 
 
 def test_preference_to_vector_builds_sorted_vectors_and_validates_scores(monkeypatch):
@@ -10,9 +10,9 @@ def test_preference_to_vector_builds_sorted_vectors_and_validates_scores(monkeyp
         captured.update(request_body)
         return [["tutor-1", 85]]
 
-    monkeypatch.setattr(process_preferences, "get_recommendations", recommendations)
+    monkeypatch.setattr(matching, "get_recommendations", recommendations)
 
-    result = process_preferences.preference_to_vector(
+    result = matching.preference_to_vector(
         {"visual": 5},
         [{"tutor-1": {"auditory": 3}}],
     )
@@ -42,10 +42,10 @@ def test_preference_to_vector_rejects_malformed_preferences(
     def unexpected_request(_):
         pytest.fail("Invalid preferences must be rejected before making a request.")
 
-    monkeypatch.setattr(process_preferences, "get_recommendations", unexpected_request)
+    monkeypatch.setattr(matching, "get_recommendations", unexpected_request)
 
     with pytest.raises(ValueError):
-        process_preferences.preference_to_vector(student_preferences, tutors)
+        matching.preference_to_vector(student_preferences, tutors)
 
 
 @pytest.mark.parametrize(
@@ -63,10 +63,10 @@ def test_preference_to_vector_rejects_malformed_matcher_response(
     matcher_response,
 ):
     monkeypatch.setattr(
-        process_preferences,
+        matching,
         "get_recommendations",
         lambda _: matcher_response,
     )
 
     with pytest.raises(ValueError):
-        process_preferences.preference_to_vector({}, [{"tutor-1": {}}])
+        matching.preference_to_vector({}, [{"tutor-1": {}}])

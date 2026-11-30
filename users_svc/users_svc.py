@@ -61,9 +61,9 @@ class UsersService(UsersInterface):
         user = self.dao.get_user(user_uuid)
         if user is None:
             return None
-        user.set_learning_preferences(preferences)
+        user.set_learning_preference_styles(preferences)
         if {LearningTeachingStyles(key) for key in preferences} == set(LearningTeachingStyles):
-            user.preferences_completed = True
+            user.learning_preferences_completed = True
         return user if self.dao.update_user(user) else None
 
     def set_teaching_preferences(self, user_uuid, preferences):
@@ -85,11 +85,51 @@ class UsersService(UsersInterface):
         user = self.dao.get_user(user_uuid)
         if user is None:
             return None
-        user.set_teaching_preferences(preferences)
+        user.set_teaching_preference_styles(preferences)
         if {LearningTeachingStyles(key) for key in preferences} == set(LearningTeachingStyles):
             user.teaching_preferences_completed = True
         return user if self.dao.update_user(user) else None
-    
+
+    def set_availability(self, user_uuid, type, availability):
+        """Set the availability for the specified user and preference type.     
+
+        Args:
+            user_uuid (str | uuid.UUID): Identifier of the user to update.
+            type (str): Either "learning" or "teaching".
+            availability (Time | str): The availability to set.
+
+        Returns:
+            User | None: Updated user, or None if no stored user matches.
+
+        Raises:
+            ValueError: If the preference type or availability is invalid.
+        """
+        user = self.dao.get_user(user_uuid)
+        if user is None:
+            return None
+        user.set_availability(type, availability)
+        return user if self.dao.update_user(user) else None 
+
+    def set_location(self, user_uuid, type, location):
+        """Set the location for the specified user and preference type.
+
+        Args:
+            user_uuid (str | uuid.UUID): Identifier of the user to update.
+            type (str): Either "learning" or "teaching".
+            location (Location | str): The location to set.
+
+        Returns:
+            User | None: Updated user, or None if no stored user matches.
+
+        Raises:
+            ValueError: If the preference type or location is invalid.
+        """
+        user = self.dao.get_user(user_uuid)
+        if user is None:
+            return None
+        user.set_location(type, location)
+        return user if self.dao.update_user(user) else None
+
     def change_status(self, user_uuid, new_status):
         """Save and return the user with the new status, or None if the ID is unknown.
 
@@ -117,8 +157,8 @@ class UsersService(UsersInterface):
             return None
         if role not in [r.value for r in Role]:
             raise ValueError("Invalid role.")
-        if role not in user.roles:
-            user.roles.append(role)
+        if role not in [r.value for r in user.roles]:
+            user.roles.append(Role(role))
         return user if self.dao.update_user(user) else None
 
     def create_platform_admin(self, email, username, password):
@@ -144,6 +184,6 @@ class UsersService(UsersInterface):
         if not isinstance(password, str) or not 9 <= len(password) <= 128:
             raise ValueError("Password must be 9-128 characters.")
         user = User(username, hash_password(password), email, roles=[Role.PLATFORM_ADMIN.value],
-                    email_verified=True, preferences_completed=True, username_completed=True)
+                    email_verified=True, learning_preferences_completed=True, teaching_preferences_completed=True, username_completed=True)
         self.dao.add_user(user)
         return user

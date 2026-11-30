@@ -5,7 +5,7 @@ from urllib.parse import quote
 from flask import Blueprint, abort, current_app, g, redirect, render_template, request
 
 from clean_text import clean_deep
-from process_preferences import get_similarity_scores
+from matching import get_similarity_scores
 from users_client import login_required, open_upstream, upstream_request
 
 
@@ -97,9 +97,9 @@ def get_tutors():
         current_app.logger.warning("Tutor lookup failed (%s)", type(error).__name__)
         abort(502, "Failed to fetch tutors")
 
-    student_preferences = g.user.get("preferences", {})
+    student_preferences = g.user.get("preferences", {}).get("learning", {})
     tutor_preferences = [
-        {tutor["id"]: tutor.get("teaching_preferences", {})}
+        {tutor["id"]: tutor.get("preferences", {}).get("teaching", {})}
         for tutor in tutors
         if tutor.get("teaching_preferences_completed") is not False
     ]

@@ -36,8 +36,18 @@
   {% if onboarding %}<p class="preferences-intro">{{ copy.intro }}</p>{% endif %}
   <p id="preferences-help">Rate each approach from 0 (no preference) to 10 (strong preference). You can give approaches the same score and change these later in your account.</p>
   </header>
+  {% if error %}
+  <p id="form-status" class="alert alert-danger" role="alert">{{ error }}</p>
+  {% else %}
   <p id="form-status" class="alert alert-info" role="status" aria-live="polite" tabindex="-1" hidden></p>
-  <form id="preferences-form" aria-describedby="preferences-help" data-kind="{{ kind }}" data-onboarding="{{ 'true' if onboarding else 'false' }}">
+  {% endif %}
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+    <p class="alert alert-{{ 'success' if category == 'success' else 'danger' }}" role="status">{{ message }}</p>
+    {% endfor %}
+  {% endwith %}
+  <form id="preferences-form" action="/preferences?type={{ kind }}" method="post" aria-describedby="preferences-help" data-kind="{{ kind }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <fieldset>
       <legend class="visually-hidden">Your ratings</legend>
       <div class="preferences-grid">
@@ -59,12 +69,37 @@
       {% endfor %}
       </div>
     </fieldset>
+    <!-- select availability: mornings, afternoons, evenings -->
+    <fieldset>
+      <legend class="visually-hidden">Your availability</legend>
+      <label class="form-label">Select your availability</label>  
+      <div class="availability-grid">
+        {% for period in ['mornings', 'afternoons', 'evenings'] %}
+        <div class="availability-option">
+          <input type="checkbox" id="availability-{{ period }}" name="availability" value="{{ period }}">
+          <label for="availability-{{ period }}">{{ period.capitalize() }}</label>
+        </div>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <!-- select location: in-person, online -->
+    <!-- <fieldset>
+      <legend class="visually-hidden">Your location</legend>
+      <div class="location-grid">
+        {% for location in ['in-person', 'online'] %}
+        <div class="location-option">
+          <input type="checkbox" id="location-{{ location }}" name="location" value="{{ location }}">
+          <label for="location-{{ location }}">{{ location.replace('-', ' ').capitalize() }}</label>
+        </div>
+        {% endfor %}
+      </div>
+    </fieldset> -->
     <div class="profile-card-footer">
     <button class="profile-button" type="submit">{{ 'Save and continue' if onboarding else 'Save preferences' }}</button>
     {% if not onboarding %}<a class="profile-button profile-button-secondary" href="/account">Back to your account</a>{% endif %}
     </div>
   </form>
-  <noscript><p class="alert alert-info mt-3">Enable JavaScript to save your preferences.</p></noscript>
+  <noscript><p class="alert alert-info mt-3">Enable JavaScript to see the selected rating update while moving a slider. Saving works without JavaScript.</p></noscript>
 </div>
 </main>
 {% endblock %}

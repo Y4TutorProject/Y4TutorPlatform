@@ -40,6 +40,8 @@ def test_teaching_page_uses_teaching_scores(frontend):
     html = response.get_data(as_text=True)
     assert response.status_code == 200
     assert 'data-kind="teaching"' in html and 'data-onboarding="false"' in html
+    assert 'action="/preferences?type=teaching" method="post"' in html
+    assert 'name="csrf_token"' in html
     assert 'value="3"' in html and 'value="9"' not in html
     assert "Teaching with pictures" in html
 
@@ -86,6 +88,51 @@ def test_unknown_preference_type_is_not_found(frontend):
     client, serve = frontend
     serve({"roles": ["student"]})
     assert client.get("/preferences?type=other").status_code == 404
+
+
+def test_native_preference_form_proxies_json_with_users_csrf(frontend, monkeypatch):
+    client, serve = frontend
+    serve({"id": "student-id", "roles": ["student"], "preferences_completed": False})
+    client.application.config["SECRET_KEY"] = "dashboard-test-secret"
+    html = client.get("/preferences").get_data(as_text=True)
+    csrf_token = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+    upstream_calls = []
+
+    class JSONResponse(BytesIO):
+        status = 200
+
+    def open_upstream(upstream, timeout):
+        upstream_calls.append(upstream)
+        if upstream.full_url.endswith("/users/me"):
+            return JSONResponse(json.dumps({"user": {
+                "id": "student-id", "roles": ["student"], "email_verified": True,
+            }}).encode())
+        if upstream.full_url.endswith("/auth/csrf"):
+            return JSONResponse(b'{"csrf_token": "users-csrf-token"}')
+        assert upstream.full_url.endswith("/users/me/preferences/styles/learning")
+        assert upstream.method == "PUT"
+        assert upstream.headers["X-csrftoken"] == "users-csrf-token"
+        assert upstream.headers["Content-type"] == "application/json"
+        assert json.loads(upstream.data) == {"preferences": {
+            "visual": 5, "auditory": 2, "reading_writing": 7, "kinesthetic": 1,
+        }}
+        return JSONResponse(json.dumps({"user": {"id": "student-id"}}).encode())
+
+    monkeypatch.setattr(client.application.extensions["users_opener"], "open", open_upstream)
+    response = client.post(
+        "/preferences?type=learning",
+        data={
+            "csrf_token": csrf_token,
+            "visual": "5",
+            "auditory": "2",
+            "reading_writing": "7",
+            "kinesthetic": "1",
+        },
+    )
+
+    assert response.status_code == 302
+    assert response.location == "/dashboard"
+    assert len(upstream_calls) == 3
 
 
 def test_tutor_without_teaching_preferences_is_sent_to_set_them(frontend):

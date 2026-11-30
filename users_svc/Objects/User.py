@@ -30,12 +30,19 @@ class Preferences:
 
         self.availability = Time(preference_data.get("availability", Time.MORNING))
         self.location = Location(preference_data.get("location", Location.ONLINE))
-        
+
+    def to_dict(self):
+        return {
+            "styles": {style.value: score for style, score in self.styles.items()},
+            "availability": self.availability.value,
+            "location": self.location.value,
+        }
 class User(UserMixin):
     def __init__(self, username, passhash, email, college_id=None, user_id=None,
-                 status=UserStatus.ACTIVE, roles=None, learning_preferences=None, email_verified=True,
-                 preferences_completed=False, username_completed=True,
-                 teaching_preferences=None, teaching_preferences_completed=False):
+                 status=UserStatus.ACTIVE, roles=None, learning_preferences=None,
+                 learning_preferences_completed=False,
+                 teaching_preferences=None, teaching_preferences_completed=False,
+                username_completed=True, email_verified=True):
         """Build a user with UUID identifiers and enum values, defaulting to an active
         student.
 
@@ -57,7 +64,7 @@ class User(UserMixin):
                 availability to morning, and location to online.
             email_verified (bool): Whether email ownership is verified. Defaults
                 to True for compatibility with existing accounts.
-            preferences_completed (bool): Whether preference onboarding is complete.
+            learning_preferences_completed (bool): Whether learning preference onboarding is complete.
             username_completed (bool): Whether the user has chosen their username.
             teaching_preferences (dict | None): Same shape as learning_preferences,
                 describing the user's teaching preferences.
@@ -79,11 +86,51 @@ class User(UserMixin):
             "teaching": Preferences(teaching_preferences),
         }
         self.email_verified = email_verified
-        self.preferences_completed = preferences_completed
+        self.learning_preferences_completed = learning_preferences_completed
         self.teaching_preferences_completed = teaching_preferences_completed
         self.username_completed = username_completed
 
-    def set_learning_preferences(self, preferences):
+    def set_availability(self, type, availability):
+        """
+        Args:
+            type (str): Either "learning" or "teaching".
+            availability (Time | str): The availability to set.
+
+        Returns:
+            Time: The updated availability.
+
+        Raises:
+            ValueError: If the preference type or availability is invalid.
+        """
+        if type not in ["learning", "teaching"]:
+            raise ValueError("Invalid preference type.")
+        if not isinstance(availability, (Time, str)):
+            raise ValueError("Availability must be a Time enum or string value.")
+        self.preferences[type].availability = Time(availability) if isinstance(availability, str) else availability
+        return self.preferences[type].availability
+
+    def set_location(self, type, location):
+        """
+        Set the location for the specified preference type.
+
+        Args:
+            type (str): Either "learning" or "teaching".
+            location (Location | str): The location to set.
+
+        Returns:
+            Location: The updated location.
+
+        Raises:
+            ValueError: If the preference type or location is invalid.
+        """
+        if type not in ["learning", "teaching"]:
+            raise ValueError("Invalid preference type.")
+        if not isinstance(location, (Location, str)):
+            raise ValueError("Location must be a Location enum or string value.")
+        self.preferences[type].location = Location(location) if isinstance(location, str) else location
+        return self.preferences[type].location      
+
+    def set_learning_preference_styles(self, preferences):
         """Update supplied learning preference scores, preserving unspecified preferences.
 
         Accept LearningTeachingStyles members or their lowercase string values as keys.
@@ -103,7 +150,7 @@ class User(UserMixin):
             updates[preference] = score
         self.preferences["learning"].styles.update(updates)
 
-    def set_teaching_preferences(self, preferences):
+    def set_teaching_preference_styles(self, preferences):
         """Update supplied teaching preference scores, preserving unspecified preferences.
 
         Accept LearningTeachingStyles members or their lowercase string values as keys.
@@ -122,6 +169,7 @@ class User(UserMixin):
                 raise ValueError("Preference scores must be integers from 0 to 10.")
             updates[preference] = score
         self.preferences["teaching"].styles.update(updates)
+
 
     @property
     def is_active(self):
@@ -142,11 +190,11 @@ class User(UserMixin):
             "id": str(self.id), "username": self.username,
             "college_id": str(self.college) if self.college else None,
             "roles": [role.value for role in self.roles],
-            "preferences": 
-            {
-                "learning": {pref.value: score for pref, score in self.preferences["learning"].styles.items()},    
-                "teaching": {pref.value: score for pref, score in self.preferences["teaching"].styles.items()}
+            "preferences": {
+                "learning": self.preferences["learning"].to_dict(),
+                "teaching": self.preferences["teaching"].to_dict(),
             },
+            "learning_preferences_completed": self.learning_preferences_completed,
             "teaching_preferences_completed": self.teaching_preferences_completed,
         }
 
@@ -161,11 +209,11 @@ class User(UserMixin):
             "college_id": str(self.college) if self.college else None,
             "status": self.status.value, "roles": [role.value for role in self.roles],
             "email_verified": self.email_verified,
-            "preferences": 
-            {
-                "learning": {pref.value: score for pref, score in self.preferences["learning"].styles.items()},    
-                "teaching": {pref.value: score for pref, score in self.preferences["teaching"].styles.items()}
+            "preferences": {
+                "learning": self.preferences["learning"].to_dict(),
+                "teaching": self.preferences["teaching"].to_dict(),
             },  
+            "learning_preferences_completed": self.learning_preferences_completed,
             "teaching_preferences_completed": self.teaching_preferences_completed,
             "username_completed": self.username_completed,
         }

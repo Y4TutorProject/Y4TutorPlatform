@@ -40,6 +40,27 @@ def open_upstream(upstream):
     return current_app.extensions["users_opener"].open(upstream, timeout=5)
 
 
+def users_api_json_request(path, payload, method="PUT"):
+    """Send an authenticated JSON mutation to the users service with its CSRF token."""
+    headers = session_headers()
+    with open_upstream(upstream_request("USERS_API_URL", "/auth/csrf")) as response:
+        csrf_token = json.load(response).get("csrf_token")
+    if not isinstance(csrf_token, str) or not csrf_token:
+        raise ValueError("Users service did not provide a CSRF token.")
+
+    headers.update({
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrf_token,
+    })
+    upstream = Request(
+        current_app.config["USERS_API_URL"].rstrip("/") + path,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+        method=method,
+    )
+    return open_upstream(upstream)
+
+
 def authenticated_user():
     """Return the signed-in user from the users service, or None when signed out."""
     if not request.cookies.get("tutor_session"):
