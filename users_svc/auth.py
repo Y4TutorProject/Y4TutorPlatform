@@ -325,23 +325,6 @@ def set_availability(role):
     return set_preferences(role, "availability", json_body())
 
 
-@auth.post("/users/me/preferences/setup/<role>")
-@login_required
-def set_up_preferences(role):
-    """ For initial onboarding of user preferences.
-
-    Args:
-        role (str): Either "learning" or "teaching".
-
-    Returns:
-        Response: JSON response containing the updated user.
-    """
-    styles, location, availability = json_body()
-    set_preferences(role, "styles", {"preferences": styles})
-    set_preferences(role, "location", {"location": location})
-    set_preferences(role, "availability", {"availability": availability})
-    return jsonify(user=current_app.extensions["users_dao"].get_user(current_user.id).to_public_dict())
-
 def set_preferences(role, element, payload):
     """
     Save the signed-in user's four ratings and complete preference onboarding.
