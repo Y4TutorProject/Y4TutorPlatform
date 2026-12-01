@@ -59,7 +59,8 @@ def render_student_dashboard(user, can_manage_college):
         moodle_error=moodle_error,
     )
 
-
+import logging
+logger = logging.getLogger(__name__)
 @bp.get("/get_tutors")
 @login_required
 def get_tutors():
@@ -68,7 +69,7 @@ def get_tutors():
     if not module_id:
         abort(400, "Missing module_id parameter")
     tutors_path = f"/students/me/modules/{quote(module_id, safe='')}/tutors"
-    
+    logger.warning("Fetching tutors for module_id %s", module_id)
     try:
         tutors = []
         with open_upstream(upstream_request("LMS_API_URL", tutors_path)) as response:
@@ -81,8 +82,14 @@ def get_tutors():
             if tutor_id == g.user.get('id'):
                 continue
             profile_path = f"/users/{quote(tutor_id, safe='')}"
-            with open_upstream(upstream_request("USERS_API_URL", profile_path)) as response:
-                profile = clean_deep(json.load(response))
+            try:
+                with open_upstream(upstream_request("USERS_API_URL", profile_path)) as response:
+                    profile = clean_deep(json.load(response))
+            except HTTPError as error:
+                if error.code != 404:
+                    raise
+                error.close()
+                continue
             if not isinstance(profile, dict) or not isinstance(profile.get("user"), dict):
                 raise ValueError("Invalid tutor profile")
             tutor = profile["user"]
