@@ -138,8 +138,10 @@ For `/get_tutors`, the dashboard obtains eligible tutor IDs from the LMS
 service and their profiles from the users service. It aligns the student's
 learning preferences and tutors' teaching preferences by sorted key, using
 zero for missing values, then sends the vectors to the matching service.
-Returned scores are attached to profiles and sorted highest first. For handled
-matching failures, the dashboard logs the failure and returns tutors without scores.
+Tutor IDs whose profiles return 404 are skipped, so one unavailable profile
+does not hide other tutors. Returned scores are attached to profiles and sorted
+highest first. For handled matching failures, the dashboard logs the failure
+and returns tutors without scores.
 See [Matching system](matching-system.md) for the ranking algorithm and API.
 
 Shared JavaScript is stored in `frontend_shared/static/`.

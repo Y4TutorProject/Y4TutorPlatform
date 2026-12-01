@@ -1021,7 +1021,8 @@ paths:
       summary: List tutor profiles for one of the student's modules
       operationId: getModuleTutors
       description: Student-only data. Looks up tutor IDs for the module through the LMS service, then
-        fetches each tutor's general profile from the users service.
+        fetches each tutor's general profile from the users service. Tutor IDs whose profiles return
+        404 are skipped; other service errors or malformed data fail the request.
       security:
       - UsersSession: []
       parameters:
@@ -1032,7 +1033,7 @@ paths:
           type: string
       responses:
         '200':
-          description: Tutor profiles; empty when the module has no tutors.
+          description: Available tutor profiles; empty when none can be returned.
           content:
             application/json:
               schema:
@@ -1042,7 +1043,7 @@ paths:
         '400':
           description: Missing module_id.
         '502':
-          description: The LMS or users service returned an error or malformed data.
+          description: The LMS or users service returned an error or malformed data, except for skipped tutor profile 404s.
         '503':
           $ref: '#/components/responses/Unavailable'
   /api/dashboard/logout:
