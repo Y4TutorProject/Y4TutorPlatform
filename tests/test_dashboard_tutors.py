@@ -159,7 +159,7 @@ def test_get_tutors_rejects_malformed_lms_response(frontend, monkeypatch, payloa
 
 
 @pytest.mark.parametrize("failure", [
-    HTTPError("http://users.test", 404, "Not found", {}, None),
+    HTTPError("http://users.test", 503, "Unavailable", {}, None),
     URLError("unavailable"),
 ])
 def test_get_tutors_reports_profile_lookup_failures(frontend, monkeypatch, failure):
@@ -174,6 +174,32 @@ def test_get_tutors_reports_profile_lookup_failures(frontend, monkeypatch, failu
 
     monkeypatch.setattr(app.extensions["users_opener"], "open", upstream)
     assert client.get("/get_tutors?module_id=module-1").status_code == 502
+
+
+def test_get_tutors_skips_missing_profiles_and_returns_available_tutors(frontend, monkeypatch):
+    app, client = frontend
+
+    def upstream(request, timeout):
+        if request.full_url.endswith("/users/me"):
+            return json_response({"user": {"id": "student-1", "email_verified": True}})
+        if request.full_url.startswith("http://lms.test/"):
+            return json_response({"tutor_ids": ["missing-tutor", "available-tutor"]})
+        if request.full_url == "http://users.test/users/missing-tutor":
+            raise HTTPError(request.full_url, 404, "Not found", {}, None)
+        if request.full_url == "http://users.test/users/available-tutor":
+            return json_response({"user": {"id": "available-tutor", "username": "Available"}})
+        assert request.full_url == "http://matching.test/get-recommendations"
+        return json_response([["available-tutor", 42]])
+
+    monkeypatch.setattr(app.extensions["users_opener"], "open", upstream)
+    response = client.get("/get_tutors?module_id=module-1")
+
+    assert response.status_code == 200
+    assert response.json["tutors"] == [{
+        "id": "available-tutor",
+        "username": "Available",
+        "similarity": 42.0,
+    }]
 
 
 def test_get_tutors_rejects_malformed_profile(frontend, monkeypatch):
