@@ -40,8 +40,44 @@ def test_teaching_page_uses_teaching_scores(frontend):
     html = response.get_data(as_text=True)
     assert response.status_code == 200
     assert 'data-kind="teaching"' in html and 'data-onboarding="false"' in html
+    assert 'action="/preferences?type=teaching" method="post"' in html
+    assert 'name="csrf_token"' in html
     assert 'value="3"' in html and 'value="9"' not in html
     assert "Teaching with pictures" in html
+
+
+def test_preference_page_marks_availability_and_location_for_requested_kind(frontend):
+    client, serve = frontend
+    serve({"roles": ["student"], "preferences": {
+        "learning": {
+            "styles": {}, "availability": "evening", "location": "in_person",
+        },
+        "teaching": {
+            "styles": {}, "availability": "morning", "location": "online",
+        },
+    }})
+
+    learning = client.get("/preferences?type=learning").get_data(as_text=True)
+    assert re.search(r'name="availability"[^>]*value="evening"[^>]*checked', learning)
+    assert not re.search(r'name="availability"[^>]*value="morning"[^>]*checked', learning)
+    assert re.search(r'name="location"[^>]*value="in_person"[^>]*checked', learning)
+    assert not re.search(r'name="location"[^>]*value="online"[^>]*checked', learning)
+
+    teaching = client.get("/preferences?type=teaching").get_data(as_text=True)
+    assert re.search(r'name="availability"[^>]*value="morning"[^>]*checked', teaching)
+    assert not re.search(r'name="availability"[^>]*value="evening"[^>]*checked', teaching)
+    assert re.search(r'name="location"[^>]*value="online"[^>]*checked', teaching)
+    assert not re.search(r'name="location"[^>]*value="in_person"[^>]*checked', teaching)
+
+
+def test_preference_page_offers_and_preselects_flexible(frontend):
+    client, serve = frontend
+    serve({"roles": ["student"], "preferences": {"learning": {
+        "styles": {}, "availability": "flexible", "location": "flexible",
+    }}})
+    html = client.get("/preferences").get_data(as_text=True)
+    assert re.search(r'name="availability"[^>]*value="flexible"[^>]*checked', html)
+    assert re.search(r'name="location"[^>]*value="flexible"[^>]*checked', html)
 
 
 @pytest.mark.parametrize("kind", ["learning", "teaching"])
@@ -86,6 +122,128 @@ def test_unknown_preference_type_is_not_found(frontend):
     client, serve = frontend
     serve({"roles": ["student"]})
     assert client.get("/preferences?type=other").status_code == 404
+
+
+def test_native_preference_form_proxies_json_with_users_csrf(frontend, monkeypatch):
+    client, serve = frontend
+    serve({"id": "student-id", "roles": ["student"], "preferences_completed": False})
+    client.application.config["SECRET_KEY"] = "dashboard-test-secret"
+    html = client.get("/preferences").get_data(as_text=True)
+    csrf_token = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+    upstream_calls = []
+    mutation_paths = []
+
+    class JSONResponse(BytesIO):
+        status = 200
+
+    def open_upstream(upstream, timeout):
+        upstream_calls.append(upstream)
+        if upstream.full_url.endswith("/users/me"):
+            return JSONResponse(json.dumps({"user": {
+                "id": "student-id", "roles": ["student"], "email_verified": True,
+                "learning_preferences_completed": False,
+            }}).encode())
+        if upstream.full_url.endswith("/auth/csrf"):
+            return JSONResponse(b'{"csrf_token": "users-csrf-token"}')
+        assert upstream.method == "PUT"
+        assert upstream.headers["X-csrftoken"] == "users-csrf-token"
+        assert upstream.headers["Content-type"] == "application/json"
+        payloads = {
+            "/users/me/preferences/styles/learning": {"preferences": {
+                "visual": 5, "auditory": 2, "reading_writing": 7, "kinesthetic": 1,
+            }},
+            "/users/me/preferences/availability/learning": {"availability": "evening"},
+            "/users/me/preferences/location/learning": {"location": "in_person"},
+        }
+        assert upstream.full_url.endswith(tuple(payloads))
+        mutation_paths.append(upstream.full_url)
+        assert json.loads(upstream.data) == next(
+            payload for path, payload in payloads.items()
+            if upstream.full_url.endswith(path)
+        )
+        return JSONResponse(json.dumps({"user": {"id": "student-id"}}).encode())
+
+    monkeypatch.setattr(client.application.extensions["users_opener"], "open", open_upstream)
+    response = client.post(
+        "/preferences?type=learning",
+        data={
+            "csrf_token": csrf_token,
+            "visual": "5",
+            "auditory": "2",
+            "reading_writing": "7",
+            "kinesthetic": "1",
+            "availability": "evening",
+            "location": "in_person",
+        },
+    )
+
+    assert response.status_code == 302
+    assert response.location == "/dashboard"
+    assert len(upstream_calls) == 7
+    assert mutation_paths == [
+        "http://users.test/users/me/preferences/styles/learning",
+        "http://users.test/users/me/preferences/availability/learning",
+        "http://users.test/users/me/preferences/location/learning",
+    ]
+
+
+def test_preference_form_updates_only_changed_availability(frontend, monkeypatch):
+    client, serve = frontend
+    user = {
+        "id": "student-id",
+        "roles": ["student"],
+        "learning_preferences_completed": True,
+        "preferences": {
+            "learning": {
+                "styles": {
+                    "visual": 5, "auditory": 2, "reading_writing": 7, "kinesthetic": 1,
+                },
+                "availability": "morning",
+                "location": "online",
+            },
+            "teaching": {
+                "styles": {}, "availability": "morning", "location": "online",
+            },
+        },
+    }
+    serve(user)
+    client.application.config["SECRET_KEY"] = "dashboard-test-secret"
+    html = client.get("/preferences").get_data(as_text=True)
+    csrf_token = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+    mutation_paths = []
+
+    class JSONResponse(BytesIO):
+        status = 200
+
+    def open_upstream(upstream, timeout):
+        if upstream.full_url.endswith("/users/me"):
+            return JSONResponse(json.dumps({"user": {
+                "email_verified": True, **user,
+            }}).encode())
+        if upstream.full_url.endswith("/auth/csrf"):
+            return JSONResponse(b'{"csrf_token": "users-csrf-token"}')
+        mutation_paths.append(upstream.full_url)
+        assert upstream.method == "PUT"
+        assert json.loads(upstream.data) == {"availability": "evening"}
+        return JSONResponse(json.dumps({"user": {"id": "student-id"}}).encode())
+
+    monkeypatch.setattr(client.application.extensions["users_opener"], "open", open_upstream)
+    response = client.post(
+        "/preferences?type=learning",
+        data={
+            "csrf_token": csrf_token,
+            "visual": "5",
+            "auditory": "2",
+            "reading_writing": "7",
+            "kinesthetic": "1",
+            "availability": "evening",
+            "location": "online",
+        },
+    )
+
+    assert response.status_code == 302
+    assert response.location == "/preferences?type=learning"
+    assert mutation_paths == ["http://users.test/users/me/preferences/availability/learning"]
 
 
 def test_tutor_without_teaching_preferences_is_sent_to_set_them(frontend):

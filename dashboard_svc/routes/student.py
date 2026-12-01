@@ -5,7 +5,7 @@ from urllib.parse import quote
 from flask import Blueprint, abort, current_app, g, redirect, render_template, request
 
 from clean_text import clean_deep
-from process_preferences import get_similarity_scores
+from matching import get_similarity_scores
 from users_client import login_required, open_upstream, upstream_request
 
 
@@ -59,7 +59,8 @@ def render_student_dashboard(user, can_manage_college):
         moodle_error=moodle_error,
     )
 
-
+import logging
+logger = logging.getLogger(__name__)
 @bp.get("/get_tutors")
 @login_required
 def get_tutors():
@@ -68,7 +69,7 @@ def get_tutors():
     if not module_id:
         abort(400, "Missing module_id parameter")
     tutors_path = f"/students/me/modules/{quote(module_id, safe='')}/tutors"
-    
+    logger.warning("Fetching tutors for module_id %s", module_id)
     try:
         tutors = []
         with open_upstream(upstream_request("LMS_API_URL", tutors_path)) as response:
@@ -81,8 +82,14 @@ def get_tutors():
             if tutor_id == g.user.get('id'):
                 continue
             profile_path = f"/users/{quote(tutor_id, safe='')}"
-            with open_upstream(upstream_request("USERS_API_URL", profile_path)) as response:
-                profile = clean_deep(json.load(response))
+            try:
+                with open_upstream(upstream_request("USERS_API_URL", profile_path)) as response:
+                    profile = clean_deep(json.load(response))
+            except HTTPError as error:
+                if error.code != 404:
+                    raise
+                error.close()
+                continue
             if not isinstance(profile, dict) or not isinstance(profile.get("user"), dict):
                 raise ValueError("Invalid tutor profile")
             tutor = profile["user"]
@@ -97,9 +104,9 @@ def get_tutors():
         current_app.logger.warning("Tutor lookup failed (%s)", type(error).__name__)
         abort(502, "Failed to fetch tutors")
 
-    student_preferences = g.user.get("preferences", {})
+    student_preferences = g.user.get("preferences", {}).get("learning", {})
     tutor_preferences = [
-        {tutor["id"]: tutor.get("teaching_preferences", {})}
+        {tutor["id"]: tutor.get("preferences", {}).get("teaching", {})}
         for tutor in tutors
         if tutor.get("teaching_preferences_completed") is not False
     ]

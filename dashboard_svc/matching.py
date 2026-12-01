@@ -9,6 +9,18 @@ from users_client import session_headers
 
 
 def _finite_float(value) -> float:
+    """Converts a value to a finite float.
+
+    Args:
+        value (int | float): The value to convert to a finite float.
+
+    Raises:
+        ValueError: If the value is not a number.
+        ValueError: If the value is not finite.
+
+    Returns:
+        float: The finite float representation of the value.
+    """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError("Preference values must be numbers")
     number = float(value)
@@ -18,6 +30,17 @@ def _finite_float(value) -> float:
 
 
 def _clean(prefs) -> dict[str, float]:
+    """Cleans and validates preference data.
+
+    Args:
+        prefs (Mapping): The raw preference data to clean.
+
+    Raises:
+        ValueError: If the preferences are not a mapping or contain invalid values.
+
+    Returns:
+        dict[str, float]: The cleaned and validated preference data.
+    """
     if not isinstance(prefs, Mapping):
         raise ValueError("Preferences must be an object")
     return {str(k): _finite_float(v) for k, v in prefs.items()}

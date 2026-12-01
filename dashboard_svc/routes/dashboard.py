@@ -1,4 +1,5 @@
 from flask import Blueprint, abort, g, redirect, render_template, session
+import logging
 
 from users_client import login_required
 from .roles import switchable_roles, resolve_active_role
@@ -9,6 +10,7 @@ from .tutor import needs_teaching_preferences, render_tutor_dashboard
 from .lecturer import render_lecturer_dashboard
 
 bp = Blueprint("dashboard", __name__)
+logger = logging.getLogger(__name__)
 
 SWITCHABLE = ("tutor", "student")
 

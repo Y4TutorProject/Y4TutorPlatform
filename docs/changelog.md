@@ -10,6 +10,10 @@
 - Added the documentation Actions workflow and Pages deployment configuration.
 - Documented the five-minute limit on tutor role lookups and why it stops dashboard requests timing out.
 
+## 2026-11-30
+
+- Updated the user preference object shape to have consistent top-level keys for both learning and teaching preferences, as per decision log entry 021.
+
 ## 2026-11-29
 
 - Added the moderation service guide, decision log entry and health check API reference.

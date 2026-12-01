@@ -2,12 +2,6 @@
 
 const statusElement = document.getElementById("form-status");
 
-// Declared before the page switch below, which calls setup functions on load.
-const PREFERENCE_ENDPOINTS = {
-  learning: "/users/me/preferences",
-  teaching: "/users/me/teaching_preferences",
-};
-
 function showStatus(message, error = false) {
   statusElement.textContent = message;
   statusElement.className = error ? "alert alert-danger" : "alert alert-info";
@@ -17,6 +11,11 @@ function showStatus(message, error = false) {
 
 async function requestJSON(url, options = {}) {
   const response = await fetch(url, { credentials: "same-origin", ...options });
+  if (response.redirected && response.url.endsWith("/login")) {
+    const error = new Error("Please sign in again.");
+    error.status = 401;
+    throw error;
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(data.error || "The service is unavailable. Please try again.");
@@ -26,12 +25,12 @@ async function requestJSON(url, options = {}) {
   return data;
 }
 
-async function submitToAPI(base, path, data) {
+async function submitToAPI(base, path, data, method = "POST") {
   // Fetch from the receiving service: signup and login have different CSRF sessions.
   const { csrf_token } = await requestJSON(`${base}/auth/csrf`);
   if (!csrf_token) throw new Error("Unable to start a secure session. Please try again.");
   return requestJSON(`${base}${path}`, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json", "X-CSRFToken": csrf_token },
     body: JSON.stringify(data),
   });
@@ -359,40 +358,12 @@ switch (document.body.dataset.page) {
 
 function setupPreferences() {
   const form = document.getElementById("preferences-form");
-  const kind = form.dataset.kind in PREFERENCE_ENDPOINTS ? form.dataset.kind : "learning";
-  const button = form.querySelector('button[type="submit"]');
   const keys = ["visual", "auditory", "reading_writing", "kinesthetic"];
   for (const key of keys) {
     const slider = form.elements[key];
     const value = document.getElementById(`value-${key}`);
     slider.addEventListener("input", () => { value.textContent = slider.value; });
   }
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
-    if (button.disabled || !form.reportValidity()) return;
-    button.disabled = true;
-    form.setAttribute("aria-busy", "true");
-    showStatus("Saving preferences…");
-    const preferences = {};
-    for (const key of keys) {
-      preferences[key] = Number(form.elements[key].value);
-    }
-    try {
-      const { user } = await submitToAPI("/api/users", PREFERENCE_ENDPOINTS[kind], { preferences });
-      if (form.dataset.onboarding === "true") {
-        window.location.assign(user.roles.includes("college_admin") && !user.college_id
-          ? "/register-college" : "/dashboard");
-      } else {
-        showStatus(`Your ${kind} preferences have been saved.`);
-      }
-    } catch (error) {
-      if (error.status === 401) window.location.replace("/login");
-      else showStatus(errorMessage(error), true);
-    } finally {
-      button.disabled = false;
-      form.removeAttribute("aria-busy");
-    }
-  });
 }
 
 

@@ -4,7 +4,7 @@ from flask import Blueprint, current_app, jsonify, request, session
 from flask_login import current_user, login_required, login_user, logout_user
 from flask_wtf.csrf import generate_csrf
 from .Objects.Role import Role
-from .Objects.LearningTeachingStyles import LearningTeachingStyles
+from .Objects.Preferences import LearningTeachingStyles
 from .Objects.UserStatus import UserStatus
 import uuid
 from pymongo.errors import DuplicateKeyError
@@ -291,39 +291,88 @@ def choose_username():
         return jsonify(error="Your username has already been chosen. Refresh the page."), 409
     return jsonify(user=dao.get_user(current_user.id).to_public_dict())
 
-
-@auth.post("/users/me/preferences")
+@auth.put("/users/me/preferences/styles/<role>")
 @login_required
-def set_preferences():
-    """Save the signed-in user's four ratings and complete preference onboarding."""
-    try:
-        data = json_body()
-        preferences = data.get("preferences")
-        if not isinstance(preferences, dict) or set(preferences) != {pref.value for pref in LearningTeachingStyles}:
-            raise ValueError("Provide a score for each of the four learning preferences.")
-        user = current_app.extensions["users_service"].set_learning_preferences(
-            current_user.id, preferences,
-        )
-    except ValueError as error:
-        return jsonify(error=str(error)), 400
-    if user is None:
-        return jsonify(error="User no longer exists."), 404
-    return jsonify(user=user.to_public_dict())
+def set_styles(role):
+    return set_preferences(role, "styles", json_body())      
 
-@auth.post("/users/me/teaching_preferences")
+@auth.put("/users/me/preferences/location/<role>") 
 @login_required
-def set_teaching_preferences():
-    """Save the signed-in user's four teaching preference ratings and complete preference onboarding."""
+def set_location(role):
+    """
+    Set the signed-in user's location preferences for a given role.
+
+    Args:
+        role (str): Either "learning" or "teaching".
+
+    Returns:
+        Response | tuple[Response, int]: Updated account or an error.
+    """
+    return set_preferences(role, "location", json_body())
+
+@auth.put("/users/me/preferences/availability/<role>") 
+@login_required
+def set_availability(role):
+    """
+    Set the signed-in user's availability preferences for a given role.
+
+    Args:
+        role (str): Either "learning" or "teaching".
+
+    Returns:
+        Response | tuple[Response, int]: Updated account or an error.   
+    """
+    return set_preferences(role, "availability", json_body())
+
+
+def set_preferences(role, element, payload):
+    """
+    Save the signed-in user's four ratings and complete preference onboarding.
+
+    Args:
+        role (str): Either "learning" or "teaching".
+        element (str): Either "styles", "location", or "availability".
+
+    Returns:
+        Response | tuple[Response, int]: Updated account or an error.
+
+    Raises:
+        ValueError: If the preference type is invalid or preferences are incomplete.
+    """
     try:
-        data = json_body()
-        preferences = data.get("preferences")
-        if not isinstance(preferences, dict) or set(preferences) != {pref.value for pref in LearningTeachingStyles}:
-            raise ValueError("Provide a score for each of the four teaching preferences.")
-        user = current_app.extensions["users_service"].set_teaching_preferences(
-            current_user.id, preferences,
-        )
+        if not role in ["learning", "teaching"]:
+            raise ValueError("Invalid preference type.")
+        preferences = payload.get("preferences")
+        styles = {pref.value for pref in LearningTeachingStyles}
+        location = payload.get("location", None)     
+        availability = payload.get("availability", None)
+        if element == "styles":
+            if not isinstance(preferences, dict) or set(preferences) != styles:
+                raise ValueError("Provide a score for each of the four preferences.")
+            if role == "learning":
+                user = current_app.extensions["users_service"].set_learning_preferences(
+                    current_user.id, preferences,
+                )
+            else:
+                user = current_app.extensions["users_service"].set_teaching_preferences(
+                    current_user.id, preferences,
+                )
+        elif element == "location":
+            if not isinstance(location, str) or not location:
+                raise ValueError("Location must be a non-empty string.")
+            user = current_app.extensions["users_service"].set_location(
+                current_user.id, role, location
+            )
+        elif element == "availability":
+            if not isinstance(availability, str) or not availability:
+                raise ValueError("Availability must be a non-empty string.")
+            user = current_app.extensions["users_service"].set_availability(
+                current_user.id, role, availability
+            )
+        else:
+            raise ValueError("Invalid preference element.")
     except ValueError as error:
-        return jsonify(error=str(error)), 400
+        return jsonify(message=f"Error updating {role} {element} preferences", error=str(error)), 400
     if user is None:
         return jsonify(error="User no longer exists."), 404
     return jsonify(user=user.to_public_dict())

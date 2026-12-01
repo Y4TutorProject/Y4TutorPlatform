@@ -241,3 +241,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** One ticket per report, let platform admins act on every ticket, or let moderation change account status directly.
 
 **Trade-off:** Platform admins do not see a college's tickets until they are escalated. Suspension can only be undone in the database for now. Reports filed before tickets existed have no ticket.
+
+## 021 - Change User Preference Object Shape
+
+**Date:** 2026-11-30
+
+**Decision:** The user preference object will have a consistent shape for both learning and teaching preferences, with `styles`, `availability`, and `location` as top-level keys under each preference type.
+
+**Why:** This ensures a uniform structure for handling preferences in the frontend and backend, simplifying the logic for displaying and updating preferences.
+
+**Other options:** Keep the existing shape with potentially different keys for learning and teaching preferences.
+
+**Trade-off:** Requires migration of existing preference data to the new shape.

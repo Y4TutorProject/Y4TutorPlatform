@@ -16,9 +16,41 @@
 .preference-rating .form-range:active::-webkit-slider-thumb { background: #ad97c1; }
 .preference-rating .form-range:active::-moz-range-thumb { background: #ad97c1; }
 .preference-rating .form-range:focus-visible { outline: 3px solid #ad97c1; outline-offset: 5px; border-radius: 6px; }
+.preferences-page form fieldset + fieldset { margin-top: 28px; }
+.preferences-page form fieldset > .form-label { display: inline-block; margin-bottom: 12px; color: #161616; font-size: 15px; font-weight: 600; }
+.availability-grid, .location-grid { display: grid; gap: 12px; }
+.availability-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.location-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.availability-button, .location-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 11px 18px;
+  border: 1px solid #d6cddd;
+  border-radius: 10px;
+  background: #fff;
+  color: #333;
+  font: inherit;
+  font-size: .9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+.availability-button:hover, .location-button:hover { border-color: #ad97c1; background: #f5eff9; color: #161616; }
+.preference-choice-input:checked + .availability-button,
+.preference-choice-input:checked + .location-button {
+  border-color: #ad97c1;
+  background: #ede6f1;
+  color: #161616;
+}
+.preference-choice-input:focus-visible + .availability-button,
+.preference-choice-input:focus-visible + .location-button { outline: 3px solid #ad97c1; outline-offset: 3px; }
 .preferences-page .profile-card-footer { justify-content: flex-start; }
 @media (max-width: 767px) {
   .preferences-grid { grid-template-columns: 1fr; gap: 16px; }
+  .availability-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .location-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .preference-rating { padding: 20px; }
   .preferences-page .profile-heading h1 { font-size: 26px; }
 }

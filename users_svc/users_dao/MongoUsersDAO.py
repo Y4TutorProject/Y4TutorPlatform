@@ -94,20 +94,19 @@ class MongoUsersDAO(UsersDAO):
             # Normalize stored scores from before LearningTeachingStyles.
             # Keep an explicit new-style score when both names are present.
             preferences = preferences.copy()
-            if "verbal" in preferences:
-                preferences.setdefault("reading_writing", preferences.pop("verbal"))
-            preferences.pop("logical", None)
+            if "verbal" in preferences.get("learning", {}) or "reading_writing" not in preferences.get("learning", {}):
+                preferences.setdefault("learning", {})["reading_writing"] = preferences["learning"].pop("verbal", 0)
+            preferences.get("learning", {}).pop("logical", None)
         return User(
             username=data["username"], passhash=data["passhash"], email=data["email"],
             college_id=data.get("college"), user_id=data["id"],
             status=data["status"], roles=data["roles"],
-            email_verified=data.get("email_verified", True),
-            preferences=preferences,
-            preferences_completed=data.get("preferences_completed", True),
-            teaching_preferences=data.get("teaching_preferences"),
+            learning_preferences=preferences.get("learning") if preferences else None,
+            teaching_preferences=preferences.get("teaching") if preferences else None,
+            learning_preferences_completed=data.get("learning_preferences_completed", False),
             teaching_preferences_completed=data.get("teaching_preferences_completed", False),
             username_completed=data.get("username_completed",
-                                        re.fullmatch(r"user_[0-9a-f]{20}", data["username"]) is None),
+            re.fullmatch(r"user_[0-9a-f]{20}", data["username"]) is None), email_verified=data.get("email_verified", True)
         )
 
     def add_user(self, user):
