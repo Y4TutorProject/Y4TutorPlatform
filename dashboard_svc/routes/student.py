@@ -104,9 +104,15 @@ def get_tutors():
         current_app.logger.warning("Tutor lookup failed (%s)", type(error).__name__)
         abort(502, "Failed to fetch tutors")
 
-    student_preferences = g.user.get("preferences", {}).get("learning", {})
+    student_preferences = (
+        g.user.get("preferences", {}).get("learning", {}).get("styles", {})
+    )
     tutor_preferences = [
-        {tutor["id"]: tutor.get("preferences", {}).get("teaching", {})}
+        {
+            tutor["id"]: (
+                tutor.get("preferences", {}).get("teaching", {}).get("styles", {})
+            )
+        }
         for tutor in tutors
         if tutor.get("teaching_preferences_completed") is not False
     ]

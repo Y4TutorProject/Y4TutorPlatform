@@ -92,16 +92,38 @@ def test_get_tutors_returns_profiles(frontend, monkeypatch, tutor_ids):
         assert request.get_header("User-agent") == "test-browser"
         assert timeout == 5
         if request.full_url == "http://users.test/users/me":
-            return json_response({"user": {"email_verified": True}})
+            return json_response({"user": {
+                "email_verified": True,
+                "preferences": {
+                    "learning": {
+                        "styles": {"auditory": 1, "kinesthetic": 2, "reading_writing": 3, "visual": 4},
+                        "availability": "morning",
+                        "location": "online",
+                    },
+                },
+            }})
         if request.full_url == "http://lms.test/students/me/modules/module-1/tutors":
             return json_response({"tutor_ids": tutor_ids})
         if request.full_url == "http://matching.test/get-recommendations":
             payload = json.loads(request.data.decode())
+            assert payload["student_vector"] == [1, 2, 3, 4]
+            assert payload["tutors"] == {
+                tutor_id: [5, 6, 7, 8] for tutor_id in tutor_ids
+            }
             return json_response([[tutor_id, 42] for tutor_id in payload["tutors"]])
         tutor_id = request.full_url.removeprefix("http://users.test/users/")
         assert tutor_id in tutor_ids
         return json_response({"user": {
-            "id": tutor_id, "username": tutor_id, "teaching_preferences": {"visual": 5},
+            "id": tutor_id,
+            "username": tutor_id,
+            "preferences": {
+                "teaching": {
+                    "styles": {"auditory": 5, "kinesthetic": 6, "reading_writing": 7, "visual": 8},
+                    "availability": "afternoon",
+                    "location": "in_person",
+                },
+            },
+            "teaching_preferences_completed": True,
         }})
 
     monkeypatch.setattr(app.extensions["users_opener"], "open", upstream)
@@ -112,7 +134,14 @@ def test_get_tutors_returns_profiles(frontend, monkeypatch, tutor_ids):
         {
             "id": tutor_id,
             "username": tutor_id,
-            "teaching_preferences": {"visual": 5},
+            "preferences": {
+                "teaching": {
+                    "styles": {"auditory": 5, "kinesthetic": 6, "reading_writing": 7, "visual": 8},
+                    "availability": "afternoon",
+                    "location": "in_person",
+                },
+            },
+            "teaching_preferences_completed": True,
             "similarity": 42.0,
         }
         for tutor_id in tutor_ids
@@ -130,13 +159,18 @@ def test_unset_teaching_preferences_do_not_produce_zero_match(frontend, monkeypa
 
     def upstream(request, timeout):
         if request.full_url.endswith('/users/me'):
-            return json_response({'user': {'email_verified': True, 'preferences': {'visual': 7}}})
+            return json_response({'user': {'email_verified': True, 'preferences': {
+                'learning': {'styles': {'visual': 7}, 'availability': 'morning', 'location': 'online'},
+            }}})
         if request.full_url.startswith('http://lms.test/'):
             return json_response({'tutor_ids': ['tutor-1']})
         assert request.full_url == 'http://users.test/users/tutor-1'
         return json_response({'user': {
-            'id': 'tutor-1', 'preferences': {'visual': 7},
-            'teaching_preferences': {'visual': 0}, 'teaching_preferences_completed': False,
+            'id': 'tutor-1',
+            'preferences': {'teaching': {
+                'styles': {'visual': 0}, 'availability': 'morning', 'location': 'online',
+            }},
+            'teaching_preferences_completed': False,
         }})
 
     monkeypatch.setattr(app.extensions['users_opener'], 'open', upstream)
