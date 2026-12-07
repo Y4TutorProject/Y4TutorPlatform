@@ -174,6 +174,39 @@ def test_ticket_detail_has_reports_with_message_copies(client):
     assert detail["canAct"] is True
 
 
+# The reported user's history (YGPT-112)
+
+def test_ticket_shows_other_tickets_about_the_same_user(client):
+    old = report(client, targetId="old", reason="spam")
+    post(client, f"/tickets/{old['ticketId']}/status", {"status": "resolved", "suspendUser": True, "note": "private"})
+    report(client, targetId="someone-else", reportedUserId="tutor-2")
+    current = report(client, targetId="new")
+
+    history = ticket(client, current["ticketId"])["history"]
+    assert [entry["id"] for entry in history] == [old["ticketId"]]
+    assert (history[0]["status"], history[0]["reasons"], history[0]["reportCount"]) == ("resolved", ["spam"], 1)
+    assert history[0]["resolution"]["suspendedUser"] is True
+    assert "notes" not in history[0] and "reports" not in history[0]
+    # It works both ways, newest first.
+    newest = report(client, targetId="newest")
+    assert [entry["id"] for entry in ticket(client, old["ticketId"])["history"]] == [newest["ticketId"], current["ticketId"]]
+
+
+def test_history_is_empty_for_a_first_ticket(client):
+    filed = report(client)
+    report(client, reporterId="student-2")  # joins the same ticket
+    assert ticket(client, filed["ticketId"])["history"] == []
+
+
+def test_college_admins_only_see_history_from_their_college(client, auth):
+    mine = report(client, targetId="mine")
+    theirs = report(client, targetId="theirs", collegeId="college-2")
+    nobody = report(client, targetId="nobody", collegeId=None)
+    assert ticket(client, mine["ticketId"])["history"] == []
+    auth.user = PLATFORM_ADMIN
+    assert {entry["id"] for entry in ticket(client, mine["ticketId"])["history"]} == {theirs["ticketId"], nobody["ticketId"]}
+
+
 def test_other_colleges_tickets_are_hidden(client, auth):
     filed = report(client)
     auth.user = OTHER_ADMIN

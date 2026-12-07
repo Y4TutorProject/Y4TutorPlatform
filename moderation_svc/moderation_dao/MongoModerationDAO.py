@@ -43,6 +43,8 @@ class MongoModerationDAO:
             [("source", ASCENDING), ("targetId", ASCENDING)],
             unique=True, partialFilterExpression={"active": True}, name="one_active_ticket_per_target",
         )
+        # For a reported user's history.
+        self.tickets.create_index([("reportedUserId", ASCENDING), ("createdAt", DESCENDING)])
         self.help_tickets.create_index([("id", ASCENDING)], unique=True)
         # For a person's own help tickets and counting their recent ones.
         self.help_tickets.create_index([("requesterId", ASCENDING), ("createdAt", ASCENDING)])
@@ -142,6 +144,14 @@ class MongoModerationDAO:
         if status is not None:
             query["status"] = status
         documents = self.tickets.find(query, {"_id": 0, "active": 0}).sort("updatedAt", DESCENDING)
+        return [Ticket(document) for document in documents]
+
+    def list_tickets_about(self, user_id, college_id=None):
+        """Tickets about a reported user, newest first. college_id limits them to one college."""
+        query = {"reportedUserId": user_id}
+        if college_id is not None:
+            query["collegeId"] = college_id
+        documents = self.tickets.find(query, {"_id": 0, "active": 0}).sort("createdAt", DESCENDING)
         return [Ticket(document) for document in documents]
 
     def count_active_tickets_by_college(self):

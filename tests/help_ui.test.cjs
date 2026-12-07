@@ -18,13 +18,14 @@ const TICKET = {
 };
 const REPORT = {
   id: 'r1', reportedUserId: 'u1', reportedUsername: 'tutor', collegeId: 'c1', level: 'college', status: 'open', canAct: true,
-  reportCount: 1, reasons: ['spam'], reports: [], notes: [], createdAt: AT, updatedAt: '2026-12-07T11:00:00Z',
+  reportCount: 1, reasons: ['spam'], reports: [], notes: [], history: [], createdAt: AT, updatedAt: '2026-12-07T11:00:00Z',
 };
 const HELP = '/api/moderation/help-tickets';
 const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 
-async function load(script, body, { ticket = TICKET, failPost = false } = {}) {
+async function load(script, body, { ticket = TICKET, report = REPORT, failPost = false } = {}) {
   const posts = [];
+  const opened = [];
   const { window } = new JSDOM(`<body>${body}</body>`, { runScripts: 'outside-only', url: 'http://localhost/help' });
   window.fetch = async (url, options = {}) => {
     const reply = data => ({ ok: true, json: async () => data });
@@ -34,8 +35,9 @@ async function load(script, body, { ticket = TICKET, failPost = false } = {}) {
       if (failPost) return { ok: false, status: 429, json: async () => ({ error: 'Try later.' }) };
     }
     const path = url.split('?')[0];
+    opened.push(path);
     if (path === '/api/moderation/tickets') return reply({ tickets: [REPORT] });
-    if (path === '/api/moderation/tickets/r1') return reply(REPORT);
+    if (path.startsWith('/api/moderation/tickets/')) return reply(report);
     return reply(path === HELP && options.method !== 'POST' ? { tickets: [ticket] } : ticket);
   };
   window.eval(['auth.js', script].map(file => fs.readFileSync(`frontend_shared/static/${file}`, 'utf8').replace('"use strict";', '')).join('\n'));
@@ -43,7 +45,7 @@ async function load(script, body, { ticket = TICKET, failPost = false } = {}) {
   await settle();
   const { document } = window;
   return {
-    document, posts,
+    document, posts, opened,
     click: async text => {
       [...document.querySelectorAll('button')].find(button => button.textContent.includes(text)).click();
       await settle();
@@ -162,4 +164,24 @@ test('college admins follow and reply to a ticket they raised', async () => {
   reply.value = 'Any news?';
   await submit(reply.form);
   assert.equal(posts[0].url, `${HELP}/t1/replies`);
+});
+
+test('a report shows and opens other tickets about the same person', async () => {
+  const history = [{
+    id: 'r0', collegeId: 'c1', status: 'resolved', reportCount: 2, reasons: ['harassment', 'spam'],
+    resolution: { suspendedUser: true }, createdAt: AT,
+  }];
+  const { document, opened, click } = await load('tickets.js', dashboard('platform'), { report: { ...REPORT, history } });
+  await click('tutor');
+  const entry = document.querySelector('.ticket-history button');
+  assert.match(entry.textContent, /2 reports · Harassment, Spam.*Resolved.*Suspended.*North College/);
+  entry.click();
+  await settle();
+  assert.ok(opened.includes('/api/moderation/tickets/r0'));
+});
+
+test('a first report says there is no history', async () => {
+  const { document, click } = await load('tickets.js', dashboard('college'));
+  await click('tutor');
+  assert.match(document.getElementById('ticket-detail').textContent, /No other tickets about tutor\./);
 });

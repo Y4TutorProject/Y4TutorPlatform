@@ -10,6 +10,8 @@ from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES, TicketStatus
 from moderation_svc.users_auth import AuthenticationError
 
 MAX_NOTE_LENGTH = 2000
+# What a ticket shows about the reported user's other tickets.
+HISTORY_FIELDS = ("id", "collegeId", "status", "reportCount", "reasons", "resolution", "createdAt")
 # The statuses an admin can move an active ticket to.
 NEXT_STATUSES = {TicketStatus.IN_PROGRESS, TicketStatus.RESOLVED, TicketStatus.DISMISSED}
 
@@ -129,13 +131,18 @@ def register_ticket_routes(app, dao, auth):
 
     @app.route('/tickets/<ticket_id>', methods=['GET'])
     def get_ticket(ticket_id):
-        """One ticket with its reports and their message copies."""
+        """One ticket with its reports, their message copies, and the reported user's other tickets.
+
+        The history only holds tickets this admin can open (YGPT-112).
+        """
         _, college = _admin()
         ticket = dao.get_ticket(ticket_id)
         if ticket is None or not _can_view(college, ticket):
             return jsonify({"error": "Ticket not found"}), 404
         reports = [report.to_dict() for report in dao.list_reports_by_ids(ticket.reportIds)]
-        return jsonify({**ticket.to_dict(), "reports": reports, "canAct": _can_act(college, ticket)}), 200
+        history = [{field: other.to_dict()[field] for field in HISTORY_FIELDS}
+                   for other in dao.list_tickets_about(ticket.reportedUserId, college) if other.id != ticket.id]
+        return jsonify({**ticket.to_dict(), "reports": reports, "history": history, "canAct": _can_act(college, ticket)}), 200
 
     @app.route('/tickets/<ticket_id>/notes', methods=['POST'])
     def add_note(ticket_id):
