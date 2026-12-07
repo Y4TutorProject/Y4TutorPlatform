@@ -137,6 +137,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (isPlatform && !ticket.collegeId) facts.textContent += " · No college";
 
     const parts = [heading, facts, node("h4", isHelp ? "Messages" : "Reports"), isHelp ? messageList(ticket) : reportList(ticket)];
+    if (!isHelp) parts.push(node("h4", "Report history"), historyList(ticket, name));
     // A college admin reads a ticket they raised as its requester, so it comes without notes.
     const raisedByMe = !ticket.notes;
     if (!raisedByMe) parts.push(node("h4", "Internal notes"), noteList(ticket));
@@ -155,6 +156,25 @@ document.addEventListener("DOMContentLoaded", () => {
       parts.push(actions(ticket, name));
     }
     detail.replaceChildren(...parts);
+  }
+
+  // Other tickets about the same person, so admins can see whether this has happened before.
+  function historyList(ticket, name) {
+    if (!ticket.history.length) return node("p", `No other tickets about ${name}.`, "ticket-muted");
+    const history = node("ul", null, "ticket-history");
+    for (const other of ticket.history) {
+      const item = node("li");
+      const button = node("button", null, "ticket-item");
+      button.type = "button";
+      const top = node("span", null, "ticket-item-top");
+      top.append(node("strong", reportSummary(other)), badge(STATUS_LABELS[other.status], other.status));
+      if (other.resolution && other.resolution.suspendedUser) top.append(badge("Suspended", "escalated"));
+      button.append(top, node("span", withCollege(`Opened ${when(other.createdAt)}`, other), "ticket-item-meta"));
+      button.addEventListener("click", () => openTicket(REPORTS, other.id));
+      item.append(button);
+      history.append(item);
+    }
+    return history;
   }
 
   function noteList(ticket) {

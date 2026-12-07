@@ -1620,6 +1620,31 @@ paths:
                       type: array
                       items:
                         $ref: '#/components/schemas/Report'
+                    history:
+                      type: array
+                      description: Other tickets about the same reported user that this admin can open, newest first.
+                      items:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            format: uuid
+                          collegeId:
+                            type: [string, 'null']
+                          status:
+                            type: string
+                            enum: [open, in_progress, resolved, dismissed]
+                          reportCount:
+                            type: integer
+                          reasons:
+                            type: array
+                            items:
+                              type: string
+                          resolution:
+                            type: [object, 'null']
+                          createdAt:
+                            type: string
+                            format: date-time
                     canAct:
                       type: boolean
         '401':

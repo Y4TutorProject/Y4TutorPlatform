@@ -192,7 +192,9 @@ details and a copy of the message, and the internal notes. Admins who can act
 on it can add a note, start working on it, dismiss or resolve it, and college
 admins can escalate it. Resolving can also suspend the reported user's account,
 after a confirmation. Help tickets show their messages instead of reports, and
-have a reply box in place of the suspend option. Escalated tickets stay visible to the college but cannot
+have a reply box in place of the suspend option. Reports also show
+**Report history**, the other tickets about the same person, which can be opened
+from there. Escalated tickets stay visible to the college but cannot
 be changed there.
 
 ## Help page

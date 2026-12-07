@@ -61,7 +61,7 @@ loads with `content` set to `null`.
 | `GET` | `/reports/<id>` | `200` with the report and its decrypted `content`, or `404` |
 | `GET` | `/tickets` | `200` with the admin's tickets, most recently updated first. Optional `status` filter |
 | `GET` | `/tickets/summary` | `200` with active ticket counts per college. Platform admins only |
-| `GET` | `/tickets/<id>` | `200` with the ticket, its reports and their decrypted copies, and `canAct`, or `404` |
+| `GET` | `/tickets/<id>` | `200` with the ticket, its reports and their decrypted copies, `history` and `canAct`, or `404` |
 | `POST` | `/tickets/<id>/notes` | `201` with the ticket after adding an internal note |
 | `POST` | `/tickets/<id>/status` | `200` after moving the ticket to `in_progress`, `resolved` or `dismissed` |
 | `POST` | `/tickets/<id>/escalate` | `200` after a college admin passes the ticket to platform admins |
@@ -159,6 +159,11 @@ A ticket the admin cannot see returns `404`. Changing a ticket that is with the
 other admins returns `403`, and changing a resolved or
 dismissed ticket returns `409`. `GET /tickets/<id>` includes `canAct`, which the
 dashboard uses to show or hide the actions.
+
+It also includes `history`: other tickets about the same reported user, newest
+first, with their status, reasons, report count and resolution. College admins
+only get history from their own college; platform admins get all of it. Reports
+filed before tickets existed are not included.
 
 Ticket changes need the users-session CSRF token in `X-CSRFToken`. The service
 checks it with the users API at `/auth/verify`, the same way the college
