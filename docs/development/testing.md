@@ -2,6 +2,22 @@
 
 Python tests cover service logic using mocked MongoDB, HTTP responses and email delivery. JavaScript tests cover browser-side logic. Check the running Compose stack separately for complete user flows.
 
+## Pull request checks
+
+`.github/workflows/tests.yml` runs the Python, matching service and JavaScript
+tests on every pull request and on pushes to `main`. A failing test fails the
+check.
+
+Tests that already failed when the workflow was added are skipped, so only new
+failures are reported. The Python ones are listed in
+`.github/known-test-failures.txt`; the others are named in the workflow. When you
+fix one, remove its line so it is checked from then on. Do not add new failures
+to the list. To run the Python tests the same way, use the setup below and:
+
+```sh
+PYTHONPATH=dashboard_svc .venv-auth/bin/python -m pytest tests -q @.github/known-test-failures.txt
+```
+
 ## Documentation checks
 
 ```sh
