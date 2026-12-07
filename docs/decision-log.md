@@ -289,3 +289,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Store them on the user account, or copy mutes into messaging.
 
 **Trade-off:** Each message makes a request to moderation, and a muted user could send messages while it is down. A college admin can also end a mute that platform admins set on an escalated ticket.
+
+## 025 - Bans and tutor removal are platform admin actions
+
+**Date:** 2026-12-07
+
+**Decision:** Platform admins can ban an account or remove its tutor status from a ticket. College or platform admins can lift a suspension, but only platform admins can lift a ban or restore tutor status. Banned accounts are kept. Removed tutors are marked with `tutor_removed` on the account.
+
+**Why:** A suspension already blocks the whole platform, so a ban differs in who can lift it. Keeping the account stops its email address being used again. Tutor roles are granted from module approvals, so without a marker the role would return on the next sign-in.
+
+**Other options:** Delete banned accounts, or remove every module approval.
+
+**Trade-off:** A banned person can still sign up with a different email address. Loading a module's tutors makes one more request to the users service.

@@ -14,12 +14,13 @@ CSRF = {"X-CSRFToken": "token"}
 
 
 class FakeAuth:
-    """Stands in for the users API. Writes need a CSRF token; suspensions are recorded."""
+    """Stands in for the users API. Writes need a CSRF token; account changes are recorded."""
 
     def __init__(self):
         self.user = COLLEGE_ADMIN
-        self.suspended = []
-        self.suspend_reply = (200, {"user": {"status": "suspended"}})
+        self.changes = []  # (user ID, change)
+        self.restricted_reply = (200, {"users": []})
+        self.change_reply = (200, {"user": {"status": "suspended"}})
         self.check_reply = (200, {"user": {}})
 
     def authenticate(self, session_cookie, user_agent):
@@ -36,9 +37,12 @@ class FakeAuth:
     def check_can_moderate(self, session_cookie, user_agent, user_id):
         return self.check_reply
 
-    def suspend_user(self, session_cookie, user_agent, csrf_token, user_id):
-        self.suspended.append(user_id)
-        return self.suspend_reply
+    def list_restricted(self, session_cookie, user_agent):
+        return self.restricted_reply
+
+    def change_account(self, session_cookie, user_agent, csrf_token, user_id, change):
+        self.changes.append((user_id, change))
+        return self.change_reply
 
 
 @pytest.fixture
@@ -325,21 +329,21 @@ def test_resolving_can_suspend_the_reported_user(client, auth):
     response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", "action": "suspend"})
     assert response.status_code == 200
     assert response.json["resolution"]["suspendedUser"] is True
-    assert auth.suspended == ["tutor-1"]
+    assert auth.changes == [("tutor-1", "suspend")]
 
 
 def test_only_resolving_can_suspend(client, auth):
     filed = report(client)
     response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "dismissed", "action": "suspend"})
     assert response.status_code == 400
-    assert auth.suspended == []
+    assert auth.changes == []
 
 
 @pytest.mark.parametrize("reply, status", [((403, {"error": "College administrators cannot be suspended here."}), 403),
                                            ((404, {"error": "User not found."}), 404),
                                            ((503, {}), 502)])
 def test_failed_suspension_leaves_the_ticket_open(client, auth, reply, status):
-    auth.suspend_reply = reply
+    auth.change_reply = reply
     filed = report(client)
     response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", "action": "suspend"})
     assert response.status_code == status

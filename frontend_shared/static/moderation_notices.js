@@ -19,7 +19,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   function warningNotice(warning) {
-    const box = notice("warning", "You have a warning from an admin", warning.message);
+    const box = notice("warning", warning.type === "remove_tutor" ? "An admin removed your tutor status" : "You have a warning from an admin", warning.message);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn btn-sm btn-dark mt-2";

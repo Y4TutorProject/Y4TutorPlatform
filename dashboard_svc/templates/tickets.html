@@ -41,6 +41,12 @@
     <p id="muted-status" class="tickets-status" role="status" aria-live="polite"></p>
     <ul id="muted-list" class="tickets-list" aria-label="Muted users"></ul>
   </section>
+  <section class="muted-users" aria-labelledby="restricted-title">
+    <h2 id="restricted-title">Suspended, banned and removed tutors</h2>
+    <p class="mb-0">{% if ticket_scope == "platform" %}People from all colleges. You can undo any of these.{% else %}People in your college. You can lift suspensions; only platform admins can lift bans or restore tutor status.{% endif %}</p>
+    <p id="restricted-status" class="tickets-status" role="status" aria-live="polite"></p>
+    <ul id="restricted-list" class="tickets-list" aria-label="Suspended, banned and removed tutors"></ul>
+  </section>
 </section>
 <script src="{{ url_for('static', filename='tickets.js') }}" defer></script>
 {% endblock %}

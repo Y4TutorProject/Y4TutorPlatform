@@ -9,7 +9,7 @@ const HELP_PAGE = `<form id="help-form"><input name="subject"><textarea name="me
   <select id="help-filter">${FILTER}</select><p id="help-status"></p><ul id="help-list"></ul><div id="help-detail" tabindex="-1" hidden></div>`;
 const dashboard = scope => `<section id="tickets" data-scope="${scope}"
   data-college-names='${scope === "platform" ? '{"c1":"North College"}' : "{}"}'><select id="ticket-status-filter">${FILTER}</select>
-  <p id="tickets-status"></p><ul id="ticket-list"></ul><div id="ticket-detail" tabindex="-1" hidden></div><p id="muted-status"></p><ul id="muted-list"></ul></section>`;
+  <p id="tickets-status"></p><ul id="ticket-list"></ul><div id="ticket-detail" tabindex="-1" hidden></div><p id="muted-status"></p><ul id="muted-list"></ul><p id="restricted-status"></p><ul id="restricted-list"></ul></section>`;
 const AT = '2026-12-07T10:00:00Z';
 const TICKET = {
   id: 't1', requesterId: 's1', requesterUsername: 'student', collegeId: 'c1', subject: '<b>Login</b>', level: 'college',
@@ -36,6 +36,7 @@ async function load(script, body, { ticket = TICKET, report = REPORT, failPost =
     }
     const path = url.split('?')[0];
     opened.push(path);
+    if (path === '/api/moderation/restrictions') return reply({ restrictions: [] });
     if (path === '/api/moderation/mutes') return reply({ mutes: [] });
     if (path === '/api/moderation/tickets') return reply({ tickets: [REPORT] });
     if (path.startsWith('/api/moderation/tickets/')) return reply(report);

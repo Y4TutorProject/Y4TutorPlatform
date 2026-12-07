@@ -8,9 +8,9 @@ const REPORT = {
   id: 'r1', reportedUserId: 'u1', reportedUsername: 'tutor', collegeId: 'c1', level: 'college', status: 'open', canAct: true,
   reportCount: 1, reasons: ['spam'], reports: [], notes: [], history: [], createdAt: AT, updatedAt: AT, resolution: null,
 };
-const TICKETS = `<section id="tickets" data-scope="college"><select id="ticket-status-filter"><option value="">All</option></select>
+const ticketsPage = scope => `<section id="tickets" data-scope="${scope}"><select id="ticket-status-filter"><option value="">All</option></select>
   <p id="tickets-status"></p><ul id="ticket-list"></ul><div id="ticket-detail" tabindex="-1" hidden></div>
-  <p id="muted-status"></p><ul id="muted-list"></ul></section>`;
+  <p id="muted-status"></p><ul id="muted-list"></ul><p id="restricted-status"></p><ul id="restricted-list"></ul></section>`;
 const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 
 async function load(script, body, reply) {
@@ -33,9 +33,10 @@ async function load(script, body, reply) {
   return { window, document: window.document, posts, click };
 }
 
-async function openReport(report = REPORT, mutes = []) {
-  const page = await load('tickets.js', TICKETS, url => {
+async function openReport(report = REPORT, mutes = [], { scope = 'college', restrictions = [] } = {}) {
+  const page = await load('tickets.js', ticketsPage(scope), url => {
     if (url.includes('help-tickets')) return { tickets: [] };
+    if (url.includes('/restrictions')) return url.endsWith('/undo') ? (restrictions = [], { undone: true }) : { restrictions };
     if (url.includes('/mutes')) return url.endsWith('/end') ? (mutes = [], { unmuted: true }) : { mutes };
     return url.split('?')[0].endsWith('/tickets') ? { tickets: [report] } : report;
   });
@@ -117,6 +118,50 @@ test('the list says when nobody is muted, and tickets say who unmuted someone', 
   assert.match(document.getElementById('ticket-detail').textContent, /muted tutor until .*, unmuted early by boss/);
 });
 
+test('only platform admins are offered bans and tutor removal', async () => {
+  const options = page => [...page.document.getElementById('ticket-user-action').options].map(option => option.value);
+  assert.deepEqual(options(await openReport()), ['', 'warn', 'mute', 'suspend']);
+  const page = await openReport(REPORT, [], { scope: 'platform' });
+  assert.deepEqual(options(page), ['', 'warn', 'mute', 'suspend', 'remove_tutor', 'ban']);
+  page.choose('remove_tutor');
+  page.document.getElementById('ticket-user-message').value = 'Missed sessions.';
+  await page.click('Resolve');
+  assert.deepEqual(page.posts[0].body, { status: 'resolved', note: '', action: 'remove_tutor', userMessage: 'Missed sessions.' });
+});
+
+test('banning asks first', async () => {
+  const { window, posts, click, choose } = await openReport(REPORT, [], { scope: 'platform' });
+  choose('ban');
+  window.confirm = () => false;
+  await click('Resolve');
+  assert.equal(posts.length, 0);
+  window.confirm = () => true;
+  await click('Resolve');
+  assert.deepEqual(posts[0].body, { status: 'resolved', note: '', action: 'ban' });
+});
+
+test('restricted people are listed and can be let back in by the right admins', async () => {
+  const restrictions = [
+    { userId: 'u8', username: 'bea', type: 'banned', canUndo: false, ticketId: null, at: null },
+    { userId: 'u9', username: '<b>sam</b>', type: 'suspended', canUndo: true, ticketId: 'r1', byUsername: 'admin', at: AT },
+  ];
+  const { window, document, posts, click } = await openReport(REPORT, [], { restrictions });
+  const [banned, suspended] = document.getElementById('restricted-list').children;
+  assert.match(banned.textContent, /bea.*Banned/);
+  assert.equal(banned.querySelector('button'), null);
+  assert.match(suspended.textContent, /<b>sam<\/b>.*Suspended.*By admin/);
+  window.confirm = () => true;
+  await click('Lift suspension');
+  assert.deepEqual(posts, [{ url: '/api/moderation/restrictions/u9/undo', token: 'token', body: { type: 'suspended' } }]);
+  assert.match(document.getElementById('restricted-status').textContent, /can sign in again/);
+});
+
+test('a ticket says when a ban was undone', async () => {
+  const resolution = { byUsername: 'admin', action: 'ban', suspendedUser: false, at: AT, undoneAt: AT, undoneByUsername: 'boss' };
+  const { document } = await openReport({ ...REPORT, status: 'resolved', resolution });
+  assert.match(document.getElementById('ticket-detail').textContent, /banned tutor, undone by boss/);
+});
+
 const NOTICES = '<div id="moderation-notices" hidden></div>';
 
 test('warnings and mutes are shown, and a warning can be acknowledged', async () => {
@@ -130,6 +175,12 @@ test('warnings and mutes are shown, and a warning can be acknowledged', async ()
   await click('I understand');
   assert.deepEqual(posts, [{ url: '/api/moderation/sanctions/me/w1/acknowledge', token: 'token', body: {} }]);
   assert.equal(area.children.length, 1);
+});
+
+test('a removed tutor is told', async () => {
+  const { document } = await load('moderation_notices.js', NOTICES, () =>
+    ({ warnings: [{ id: 'w1', type: 'remove_tutor', message: 'Missed sessions.', createdAt: AT }], mute: null }));
+  assert.match(document.getElementById('moderation-notices').textContent, /removed your tutor status.*Missed sessions/);
 });
 
 test('nothing is shown without notices or when moderation is down', async () => {

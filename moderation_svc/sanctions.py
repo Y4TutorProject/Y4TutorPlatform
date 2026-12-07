@@ -6,7 +6,18 @@ from moderation_svc.users_auth import AuthenticationError, admin_college
 
 MAX_USER_MESSAGE_LENGTH = 1000
 MUTE_DAYS = (1, 7, 30)
-ACTIONS = ("warn", "mute", "suspend")
+ACTIONS = ("warn", "mute", "suspend", "ban", "remove_tutor")
+# Actions that change the account, and the users API route for each. Only platform
+# admins can ban or remove tutor status; the users API checks that.
+ACCOUNT_CHANGES = {"suspend": "suspend", "ban": "ban", "remove_tutor": "remove-tutor"}
+# Suspended and banned people cannot sign in, so they get no message.
+MESSAGE_ACTIONS = ("warn", "mute", "remove_tutor")
+# Restrictions an admin can undo: the ticket action behind each, and the users API route that undoes it.
+RESTRICTIONS = {
+    "suspended": ("suspend", "reinstate"),
+    "banned": ("ban", "reinstate"),
+    "tutor_removed": ("remove_tutor", "restore-tutor"),
+}
 
 
 def action_from_request(data):
@@ -19,11 +30,11 @@ def action_from_request(data):
         return None, None
     if kind not in ACTIONS:
         return None, f"action must be one of: {', '.join(ACTIONS)}"
-    if kind == "suspend":
+    if kind not in MESSAGE_ACTIONS:
         return {"type": kind, "message": None, "muteDays": None}, None
     message = data.get("userMessage")
     if not isinstance(message, str) or not message.strip():
-        return None, "userMessage is required to warn or mute someone"
+        return None, f"userMessage is required for: {', '.join(MESSAGE_ACTIONS)}"
     message = message.strip()
     if len(message) > MAX_USER_MESSAGE_LENGTH:
         return None, f"userMessage must be {MAX_USER_MESSAGE_LENGTH} characters or fewer"
@@ -34,7 +45,7 @@ def action_from_request(data):
 
 
 def save_sanction(dao, ticket, action):
-    """Save a warning or mute for the reported user. Returns when a mute ends, or None for a warning."""
+    """Save what the reported user is told. Returns when a mute ends, or None for other actions."""
     now = datetime.now(timezone.utc)
     expires_at = (now + timedelta(days=action["muteDays"])).isoformat() if action["type"] == "mute" else None
     dao.save_sanction({
@@ -77,7 +88,7 @@ def register_sanction_routes(app, dao, auth):
         user = auth.authenticate(request.cookies.get("tutor_session"), request.headers.get("User-Agent", ""))
         mute = dao.get_active_mute(user["id"], _now())
         return jsonify({
-            "warnings": [{field: warning[field] for field in ("id", "message", "createdAt")}
+            "warnings": [{field: warning[field] for field in ("id", "type", "message", "createdAt")}
                          for warning in dao.list_unread_warnings(user["id"])],
             "mute": {field: mute[field] for field in ("message", "expiresAt")} if mute else None,
         }), 200
@@ -127,6 +138,57 @@ def register_sanction_routes(app, dao, auth):
             return jsonify({"error": "This person is not muted"}), 404
         dao.end_mutes([mute["id"] for mute, _ in mutes], now, user)
         return jsonify({"unmuted": True}), 200
+
+    @app.route('/restrictions', methods=['GET'])
+    def list_restrictions():
+        """Suspended and banned people and removed tutors the admin can see, with the ticket behind each."""
+        cookie, user_agent = request.cookies.get("tutor_session"), request.headers.get("User-Agent", "")
+        college = admin_college(auth.authenticate(cookie, user_agent))
+        code, body = auth.list_restricted(cookie, user_agent)
+        if code != 200:
+            return jsonify({"error": "Restricted accounts are unavailable"}), 502
+        restrictions = []
+        for user in body["users"]:
+            tickets = dao.list_tickets_about(user["id"], college)
+            kinds = [kind for kind in ("suspended", "banned") if user["status"] == kind]
+            if user["tutor_removed"]:
+                kinds.append("tutor_removed")
+            for kind in kinds:
+                # Someone suspended before actions were recorded only has suspendedUser.
+                action = RESTRICTIONS[kind][0]
+                ticket = next((t for t in tickets if t.resolution and not t.resolution.get("undoneAt") and (
+                    t.resolution.get("action") == action
+                    or action == "suspend" and t.resolution.get("suspendedUser"))), None)
+                restrictions.append({
+                    "userId": user["id"],
+                    "username": user["username"],
+                    "collegeId": user["college_id"],
+                    "type": kind,
+                    "canUndo": user["can_restore_tutor" if kind == "tutor_removed" else "can_reinstate"],
+                    "ticketId": ticket.id if ticket else None,
+                    "byUsername": ticket.resolution.get("byUsername") if ticket else None,
+                    "at": ticket.resolution["at"] if ticket else None,
+                })
+        return jsonify({"restrictions": restrictions}), 200
+
+    @app.route('/restrictions/<user_id>/undo', methods=['POST'])
+    def undo_restriction(user_id):
+        """Lift a suspension or ban, or give back tutor status. The users API decides who may."""
+        cookie, user_agent = request.cookies.get("tutor_session"), request.headers.get("User-Agent", "")
+        csrf_token = request.headers.get("X-CSRFToken")
+        user = auth.verify(cookie, user_agent, csrf_token)
+        admin_college(user)
+        data = request.get_json(silent=True)
+        kind = data.get("type") if isinstance(data, dict) else None
+        if not isinstance(kind, str) or kind not in RESTRICTIONS:
+            return jsonify({"error": f"type must be one of: {', '.join(RESTRICTIONS)}"}), 400
+        change = RESTRICTIONS[kind][1]
+        code, body = auth.change_account(cookie, user_agent, csrf_token, user_id, change)
+        if code != 200:
+            return jsonify({"error": body.get("error") or "This could not be undone"}), code if code in (403, 404, 409) else 502
+        # Reinstating someone ends every suspension and ban, whichever ticket it came from.
+        dao.mark_undone(user_id, [action for action, undo in RESTRICTIONS.values() if undo == change], _now(), user)
+        return jsonify({"undone": True}), 200
 
     @app.route('/internal/can-send', methods=['POST'])
     def check_can_send():

@@ -7,7 +7,7 @@ from pymongo.errors import DuplicateKeyError
 from moderation_svc.models.Ticket import Ticket
 from moderation_svc.objects.TicketLevel import TicketLevel
 from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES, TicketStatus
-from moderation_svc.sanctions import action_from_request, find_username, save_sanction
+from moderation_svc.sanctions import ACCOUNT_CHANGES, MESSAGE_ACTIONS, action_from_request, find_username, save_sanction
 from moderation_svc.users_auth import admin_college
 
 MAX_NOTE_LENGTH = 2000
@@ -167,7 +167,7 @@ def register_ticket_routes(app, dao, auth):
     def change_status(ticket_id):
         """Move a ticket on: in_progress, resolved or dismissed (YGPT-107).
 
-        Resolving can also warn, mute or suspend the reported user (YGPT-113). Resolved and dismissed are
+        Resolving can also act against the reported user (YGPT-113, YGPT-115). Resolved and dismissed are
         final, and close the ticket's reports so they can be reported again.
         """
         user, ticket, error = _ticket_to_change(ticket_id)
@@ -195,15 +195,15 @@ def register_ticket_routes(app, dao, auth):
         if action:
             # The users service decides whether this admin may act against the account.
             cookie, user_agent = _session()
-            if action["type"] == "suspend":
-                code, body = auth.suspend_user(cookie, user_agent, request.headers.get("X-CSRFToken"),
-                                               ticket.reportedUserId)
+            if action["type"] in ACCOUNT_CHANGES:
+                code, body = auth.change_account(cookie, user_agent, request.headers.get("X-CSRFToken"),
+                                                 ticket.reportedUserId, ACCOUNT_CHANGES[action["type"]])
             else:
                 code, body = auth.check_can_moderate(cookie, user_agent, ticket.reportedUserId)
             if code != 200:
                 reason = body.get("error") or "The action could not be completed"
-                return jsonify({"error": f"Ticket not changed: {reason}"}), code if code in (403, 404) else 502
-            if action["type"] != "suspend":
+                return jsonify({"error": f"Ticket not changed: {reason}"}), code if code in (403, 404, 409) else 502
+            if action["type"] in MESSAGE_ACTIONS:
                 muted_until = save_sanction(dao, ticket, action)
 
         now = _now()

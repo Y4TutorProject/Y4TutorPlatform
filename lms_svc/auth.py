@@ -49,6 +49,10 @@ class LMSAuthenticationClient(ABC):
     def verify(self, session_cookie, user_agent, csrf_token):
         """Return the current account after session and CSRF verification."""
 
+    @abstractmethod
+    def removed_tutors(self, college_id, service_token):
+        """Return the IDs of accounts whose tutor status was removed."""
+
 
 class UsersAuthClient(LMSAuthenticationClient):
     def __init__(self, base_url):
@@ -151,6 +155,22 @@ class UsersAuthClient(LMSAuthenticationClient):
         if not isinstance(user, dict) or not user.get("email_verified"):
             raise AuthenticationError("Authentication required.", 401)
         return user
+
+    def removed_tutors(self, college_id, service_token):
+        """Return the IDs of accounts in a college whose tutor status was removed.
+
+        Without a service token no removals can be read, as with tutor role lookups.
+
+        Raises:
+            AuthenticationError: The users service cannot answer (503).
+        """
+        if not service_token:
+            return set()
+        status, data = self._request("GET", f"/internal/college/{college_id}/removed-tutors",
+                                     {"X-College-Sync-Token": service_token})
+        if status != 200 or not isinstance(data.get("user_ids"), list):
+            raise AuthenticationError("Tutor information is temporarily unavailable.", 503)
+        return set(data["user_ids"])
 
     def update_role(self, session_cookie, user_agent, csrf_token, role, userid):
         """Update the role of the specified user after verifying the session and CSRF token.

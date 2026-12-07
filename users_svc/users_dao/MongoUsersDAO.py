@@ -32,8 +32,25 @@ class MongoUsersDAO(UsersDAO):
     def grant_tutor_role(self, user):
         """Add tutor access atomically while preserving the account's other roles."""
         self.collection.update_one(
-            {'id': str(user.id), 'college': str(user.college)},
+            {'id': str(user.id), 'college': str(user.college), 'tutor_removed': {'$ne': True}},
             {'$addToSet': {'roles': 'tutor'}})
+
+    def set_tutor_removed(self, user, removed):
+        """Remove tutor status so module approvals cannot grant it again, or give it back."""
+        roles = [role.value for role in user.roles if role.value != 'tutor']
+        roles = [*roles, 'tutor'] if not removed else roles or ['student']
+        self.collection.update_one({'id': str(user.id)}, {'$set': {'roles': roles, 'tutor_removed': removed}})
+
+    def list_removed_tutors(self, college_id):
+        """IDs of accounts in a college whose tutor status was removed."""
+        return [record['id'] for record in self.collection.find({'college': college_id, 'tutor_removed': True}, {'id': 1})]
+
+    def list_restricted_users(self, college_id=None):
+        """Suspended or banned accounts and removed tutors, by username. None lists every college."""
+        query = {'$or': [{'status': {'$in': ['suspended', 'banned']}}, {'tutor_removed': True}]}
+        if college_id is not None:
+            query['college'] = college_id
+        return [self._from_document(record) for record in self.collection.find(query).sort('username', ASCENDING)]
 
     def set_platform_admin(self, email, granted=True):
         """Grant or remove the platform admin role for the account with this email.
@@ -126,7 +143,8 @@ class MongoUsersDAO(UsersDAO):
                 "learning_preferences_completed", data.get("preferences_completed", True)),
             teaching_preferences_completed=data.get("teaching_preferences_completed", False),
             username_completed=data.get("username_completed",
-            re.fullmatch(r"user_[0-9a-f]{20}", data["username"]) is None), email_verified=data.get("email_verified", True)
+            re.fullmatch(r"user_[0-9a-f]{20}", data["username"]) is None), email_verified=data.get("email_verified", True),
+            tutor_removed=data.get("tutor_removed", False),
         )
 
     def add_user(self, user):

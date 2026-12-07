@@ -1,4 +1,4 @@
-"""Warning, muting and suspending reported users (YGPT-113)."""
+"""Acting against reported users, and undoing it (YGPT-113, YGPT-115)."""
 import hashlib
 import hmac
 import json
@@ -40,7 +40,7 @@ def test_warning_is_shown_until_acknowledged(client, auth):
     mine = client.get("/sanctions/me").json
     (warning,) = mine["warnings"]
     assert mine["mute"] is None
-    assert set(warning) == {"id", "message", "createdAt"}
+    assert set(warning) == {"id", "type", "message", "createdAt"}
     assert warning["message"] == "Be polite."
     path = f"/sanctions/me/{warning['id']}/acknowledge"
     assert client.post(path, json={}).status_code == 400  # needs a CSRF token
@@ -92,7 +92,7 @@ def test_send_check_includes_the_latest_suspension(client):
 
 
 @pytest.mark.parametrize("body", [
-    {"action": "ban"}, {"action": ["warn"]}, {"action": "warn"}, {"action": "warn", "userMessage": "  "},
+    {"action": "delete"}, {"action": ["warn"]}, {"action": "remove_tutor"}, {"action": "warn"}, {"action": "warn", "userMessage": "  "},
     {"action": "warn", "userMessage": "x" * 1001}, {"action": "mute", "userMessage": "x"},
     {"action": "mute", "userMessage": "x", "muteDays": 2}, {"action": "mute", "userMessage": "x", "muteDays": True},
     {"action": "warn", "userMessage": "x", "status": "dismissed"},
@@ -201,3 +201,95 @@ def test_tickets_get_missing_names(client, auth):
     assert {t["reportedUsername"] for t in client.get("/tickets").json["tickets"]} == {"sam", "kept"}
     auth.check_reply = (503, {})  # saved, so not looked up again
     assert ticket(client, filed["ticketId"])["reportedUsername"] == "sam"
+
+
+# Bans, removing tutor status and undoing restrictions (YGPT-115)
+
+def restricted(status="active", tutor_removed=False, can_undo=True):
+    return (200, {"users": [{"id": "tutor-1", "username": "sam", "status": status, "college_id": "college-1",
+                             "tutor_removed": tutor_removed, "can_reinstate": can_undo, "can_restore_tutor": can_undo}]})
+
+
+def test_ban_changes_the_account_and_stops_open_chats(client, auth):
+    filed = report(client)
+    resolution = resolve(client, filed, action="ban").json["resolution"]
+    assert auth.changes == [("tutor-1", "ban")]
+    assert (resolution["action"], resolution["suspendedUser"]) == ("ban", False)
+    assert can_send(client)["suspendedAt"] == resolution["at"]
+
+
+def test_removed_tutor_is_told_why(client, auth):
+    resolve(client, report(client), action="remove_tutor", userMessage="Missed sessions.")
+    assert auth.changes == [("tutor-1", "remove-tutor")]
+    assert can_send(client) == {"mutedUntil": None, "suspendedAt": None}
+    auth.user = REPORTED
+    (notice,) = client.get("/sanctions/me").json["warnings"]
+    assert (notice["type"], notice["message"]) == ("remove_tutor", "Missed sessions.")
+    assert post(client, f"/sanctions/me/{notice['id']}/acknowledge").status_code == 200
+    assert client.get("/sanctions/me").json["warnings"] == []
+
+
+@pytest.mark.parametrize("action", ["ban", "remove_tutor"])
+@pytest.mark.parametrize("code", [403, 409])
+def test_refused_account_changes_leave_the_ticket_open(client, auth, dao, action, code):
+    auth.change_reply = (code, {"error": "No."})
+    filed = report(client)
+    response = resolve(client, filed, action=action, userMessage="x")
+    assert (response.status_code, response.json["error"]) == (code, "Ticket not changed: No.")
+    assert ticket(client, filed["ticketId"])["status"] == "open"
+    assert dao.sanctions.count_documents({}) == 0
+
+
+def test_restrictions_are_listed_with_their_ticket(client, auth):
+    assert client.get("/restrictions").json == {"restrictions": []}
+    removed = report(client, targetId="a")
+    resolve(client, removed, action="remove_tutor", userMessage="x")
+    banned = report(client, targetId="b")
+    resolve(client, banned, action="ban")
+    auth.restricted_reply = restricted("banned", tutor_removed=True, can_undo=False)
+    listed = client.get("/restrictions").json["restrictions"]
+    assert [(r["type"], r["ticketId"], r["byUsername"], r["canUndo"]) for r in listed] == [
+        ("banned", banned["ticketId"], "admin1", False), ("tutor_removed", removed["ticketId"], "admin1", False)]
+    # Restricted some other way, or on a ticket this admin cannot open.
+    auth.restricted_reply = restricted("suspended")
+    (other,) = client.get("/restrictions").json["restrictions"]
+    assert (other["type"], other["username"], other["ticketId"], other["at"]) == ("suspended", "sam", None, None)
+    auth.restricted_reply = (503, {})
+    assert client.get("/restrictions").status_code == 502
+
+
+def test_lifting_a_ban_covers_earlier_suspensions_and_is_recorded(client, auth):
+    tickets = [report(client, targetId=action) for action in ("suspend", "ban")]
+    for filed, action in zip(tickets, ("suspend", "ban")):
+        resolve(client, filed, action=action)
+    auth.user = PLATFORM_ADMIN
+    assert post(client, "/restrictions/tutor-1/undo", {"type": "banned"}).status_code == 200
+    assert auth.changes[-1] == ("tutor-1", "reinstate")
+    assert can_send(client)["suspendedAt"] is None
+    for filed in tickets:
+        resolution = ticket(client, filed["ticketId"])["resolution"]
+        assert resolution["undoneAt"] and resolution["undoneByUsername"] == "platform"
+
+
+def test_restoring_tutor_status_removes_the_notice_but_not_warnings(client, auth):
+    resolve(client, report(client, targetId="a"), action="remove_tutor", userMessage="x")
+    resolve(client, report(client, targetId="b"), action="warn", userMessage="y")
+    assert post(client, "/restrictions/tutor-1/undo", {"type": "tutor_removed"}).status_code == 200
+    assert auth.changes[-1] == ("tutor-1", "restore-tutor")
+    auth.user = REPORTED
+    assert [w["type"] for w in client.get("/sanctions/me").json["warnings"]] == ["warn"]
+
+
+def test_undo_is_checked(client, auth):
+    filed = report(client)
+    resolve(client, filed, action="ban")
+    assert client.post("/restrictions/tutor-1/undo", json={"type": "banned"}).status_code == 400  # needs a CSRF token
+    for body in ({}, {"type": "muted"}, {"type": ["banned"]}):
+        assert post(client, "/restrictions/tutor-1/undo", body).status_code == 400
+    auth.change_reply = (403, {"error": "Only platform administrators can lift a ban."})
+    response = post(client, "/restrictions/tutor-1/undo", {"type": "banned"})
+    assert (response.status_code, response.json["error"]) == (403, "Only platform administrators can lift a ban.")
+    assert "undoneAt" not in ticket(client, filed["ticketId"])["resolution"]
+    auth.user = STUDENT
+    assert client.get("/restrictions").status_code == 403
+    assert post(client, "/restrictions/tutor-1/undo", {"type": "banned"}).status_code == 403

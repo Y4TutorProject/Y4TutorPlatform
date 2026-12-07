@@ -617,6 +617,231 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: The account is banned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/users/users/{user_id}/ban:
+    post:
+      tags:
+      - Users
+      summary: Ban an account
+      operationId: banUser
+      description: Platform admins only. The account is kept, so its email address cannot sign up again.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The account is banned.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/users/users/{user_id}/reinstate:
+    post:
+      tags:
+      - Users
+      summary: Lift a suspension or ban
+      operationId: reinstateUser
+      description: College admins can lift suspensions in their own college. Only platform admins can lift a ban.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The account can sign in again.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The account is not suspended or banned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/users/users/{user_id}/remove-tutor:
+    post:
+      tags:
+      - Users
+      summary: Remove tutor status
+      operationId: removeTutor
+      description: Platform admins only. Module approvals do not give it back.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The account is no longer a tutor.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      roles:
+                        type: array
+                        items:
+                          type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The account is not a tutor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/users/users/{user_id}/restore-tutor:
+    post:
+      tags:
+      - Users
+      summary: Restore tutor status
+      operationId: restoreTutor
+      description: Platform admins only.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The account is a tutor again.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      roles:
+                        type: array
+                        items:
+                          type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The tutor status was not removed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/users/users/restricted:
+    get:
+      tags:
+      - Users
+      summary: List restricted accounts
+      operationId: listRestrictedUsers
+      description: Suspended, banned and removed-tutor accounts in the college admin's college, or every college for platform admins.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Restricted accounts by username.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        username:
+                          type: string
+                        status:
+                          type: string
+                        college_id:
+                          type: [string, 'null']
+                        tutor_removed:
+                          type: boolean
+                        can_reinstate:
+                          type: boolean
+                        can_restore_tutor:
+                          type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/colleges/college:
     get:
       tags:
@@ -1771,12 +1996,12 @@ paths:
                   maxLength: 2000
                 action:
                   type: string
-                  enum: [warn, mute, suspend]
-                  description: Only with status resolved. Leave out for no action.
+                  enum: [warn, mute, suspend, ban, remove_tutor]
+                  description: Only with status resolved. Leave out for no action. Only platform admins can use ban and remove_tutor.
                 userMessage:
                   type: string
                   maxLength: 1000
-                  description: Shown to the reported user. Required for warn and mute.
+                  description: Shown to the reported user. Required for warn, mute and remove_tutor.
                 muteDays:
                   type: integer
                   enum: [1, 7, 30]
@@ -1930,6 +2155,102 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/moderation/restrictions:
+    get:
+      tags:
+      - Moderation
+      summary: List suspended and banned people and removed tutors
+      operationId: listRestrictions
+      description: College admins see their own college. Platform admins see every college.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Each restriction and the ticket behind it, if the admin can open one.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  restrictions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId:
+                          type: string
+                        username:
+                          type: string
+                        collegeId:
+                          type: [string, 'null']
+                        type:
+                          type: string
+                          enum: [suspended, banned, tutor_removed]
+                        canUndo:
+                          type: boolean
+                        ticketId:
+                          type: [string, 'null']
+                        byUsername:
+                          type: [string, 'null']
+                        at:
+                          type: [string, 'null']
+                          format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/moderation/restrictions/{user_id}/undo:
+    post:
+      tags:
+      - Moderation
+      summary: Lift a suspension or ban, or restore tutor status
+      operationId: undoRestriction
+      description: The users API decides whether the admin may undo it.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  enum: [suspended, banned, tutor_removed]
+              required:
+              - type
+      responses:
+        '200':
+          description: The restriction is undone.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  undone:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The restriction no longer applies.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/moderation/sanctions/me:
     get:
       tags:
@@ -1953,6 +2274,9 @@ paths:
                       properties:
                         id:
                           type: string
+                        type:
+                          type: string
+                          enum: [warn, remove_tutor]
                         message:
                           type: string
                         createdAt:
@@ -2698,7 +3022,7 @@ components:
               type: [string, 'null']
             action:
               type: [string, 'null']
-              enum: [warn, mute, suspend, null]
+              enum: [warn, mute, suspend, ban, remove_tutor, null]
             userMessage:
               type: [string, 'null']
             mutedUntil:
@@ -2709,6 +3033,12 @@ components:
               format: date-time
               description: Only if an admin ended the mute early.
             unmutedByUsername:
+              type: [string, 'null']
+            undoneAt:
+              type: string
+              format: date-time
+              description: Only if a suspension, ban or tutor removal was undone.
+            undoneByUsername:
               type: [string, 'null']
             suspendedUser:
               type: boolean

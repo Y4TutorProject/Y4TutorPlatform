@@ -19,7 +19,7 @@ class Ticket:
         self.reasons: list = list(ticketData.get('reasons') or [])  # each reason given, once
         self.notes: list = list(ticketData.get('notes') or [])  # {authorId, authorUsername, text, createdAt}
         self.escalatedAt: str = ticketData.get('escalatedAt')
-        self.resolution: dict = ticketData.get('resolution')  # {byId, byUsername, action, userMessage, mutedUntil, suspendedUser, at}, and unmutedAt, unmutedByUsername
+        self.resolution: dict = ticketData.get('resolution')  # {byId, byUsername, action, userMessage, mutedUntil, suspendedUser, at}, and unmutedAt, unmutedByUsername or undoneAt, undoneByUsername
         self.createdAt: str = ticketData['createdAt']
         self.updatedAt: str = ticketData['updatedAt']
 

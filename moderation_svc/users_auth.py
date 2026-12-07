@@ -102,10 +102,14 @@ class UsersAuthClient:
         """
         return self._request("GET", f"/users/{quote(str(user_id), safe='')}/can-moderate", session_cookie, user_agent)
 
-    def suspend_user(self, session_cookie, user_agent, csrf_token, user_id):
-        """Ask the users API to suspend an account as the signed-in admin.
+    def list_restricted(self, session_cookie, user_agent):
+        """Ask the users API for the restricted accounts the signed-in admin can see. Returns (status, body)."""
+        return self._request("GET", "/users/restricted", session_cookie, user_agent)
 
-        The users API decides whether this admin may suspend that account.
-        Returns (status, body).
+    def change_account(self, session_cookie, user_agent, csrf_token, user_id, change):
+        """Ask the users API to change an account as the signed-in admin.
+
+        change is suspend, ban, reinstate, remove-tutor or restore-tutor. The
+        users API decides whether this admin may do it. Returns (status, body).
         """
-        return self._request("POST", f"/users/{quote(str(user_id), safe='')}/suspend", session_cookie, user_agent, csrf_token)
+        return self._request("POST", f"/users/{quote(str(user_id), safe='')}/{change}", session_cookie, user_agent, csrf_token)

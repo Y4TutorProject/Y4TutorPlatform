@@ -9,12 +9,13 @@ document.addEventListener("DOMContentLoaded", () => {
   const REPORTS = "/api/moderation/tickets";
   const HELP = "/api/moderation/help-tickets";
   const MUTES = "/api/moderation/mutes";
+  const RESTRICTIONS = "/api/moderation/restrictions";
   const list = document.getElementById("ticket-list");
   const detail = document.getElementById("ticket-detail");
   const status = document.getElementById("tickets-status");
   const filter = document.getElementById("ticket-status-filter");
-  const mutedList = document.getElementById("muted-list");
-  const mutedStatus = document.getElementById("muted-status");
+  const muted = { list: document.getElementById("muted-list"), status: document.getElementById("muted-status") };
+  const restricted = { list: document.getElementById("restricted-list"), status: document.getElementById("restricted-status") };
   const isPlatform = section.dataset.scope === "platform";
   const STATUS_LABELS = { open: "Open", in_progress: "In progress", resolved: "Resolved", dismissed: "Dismissed" };
   const REASON_LABELS = { harassment: "Harassment", spam: "Spam", inappropriate: "Inappropriate", other: "Other" };
@@ -93,49 +94,94 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  async function loadMuted(message = "") {
+  // Fills one of the lists of people below the tickets.
+  async function loadPeople(url, field, people, itemFor, emptyText, message) {
     try {
-      const { mutes } = await requestJSON(MUTES);
-      mutedList.replaceChildren(...mutes.map(mutedItem));
-      mutedStatus.textContent = message || (mutes.length ? "" : "Nobody is muted.");
+      const found = (await requestJSON(url))[field];
+      people.list.replaceChildren(...found.map(itemFor));
+      people.status.textContent = message || (found.length ? "" : emptyText);
     } catch (error) {
-      mutedList.replaceChildren();
-      mutedStatus.textContent = errorMessage(error);
+      people.list.replaceChildren();
+      people.status.textContent = errorMessage(error);
       if (error.status === 401) window.location.replace("/login");
     }
   }
 
-  function mutedItem(mute) {
-    const name = person(mute.username, mute.userId);
+  const loadMuted = message => loadPeople(MUTES, "mutes", muted, mutedItem, "Nobody is muted.", message);
+  const loadRestricted = message => loadPeople(RESTRICTIONS, "restrictions", restricted, restrictedItem,
+    "Nobody is suspended, banned or removed as a tutor.", message);
+
+  // One person, with their ticket and a button that undoes what was done to them.
+  // undo is { text, question, run }, or null if this admin cannot undo it.
+  function personItem(name, parts, ticketId, undo, status) {
     const item = node("li", null, "muted-user");
     const details = node("div", null, "muted-user-details");
-    const by = mute.mutedByUsername ? ` · Muted by ${mute.mutedByUsername}` : "";
-    details.append(node("strong", name), node("p", mute.message),
-      node("span", withCollege(`Until ${when(mute.mutedUntil)}${by}`, mute), "ticket-item-meta"));
-    const view = node("button", "View ticket", "btn btn-sm btn-outline-secondary");
-    view.type = "button";
-    view.setAttribute("aria-label", `View the ticket about ${name}`);
-    view.addEventListener("click", () => openTicket(REPORTS, mute.ticketId));
-    const unmute = node("button", "Unmute", "btn btn-sm btn-dark");
-    unmute.type = "button";
-    unmute.setAttribute("aria-label", `Unmute ${name}`);
-    unmute.addEventListener("click", async () => {
-      if (!window.confirm(`Unmute ${name}? They will be able to send messages straight away.`)) return;
-      unmute.disabled = true;
-      mutedStatus.textContent = "Saving…";
-      try {
-        await change(`${MUTES}/${encodeURIComponent(mute.userId)}/end`);
-        await loadMuted(`${name} can send messages again.`);
-      } catch (error) {
-        mutedStatus.textContent = errorMessage(error);
-        if (error.status === 401) window.location.replace("/login");
-        unmute.disabled = false;
-      }
-    });
+    details.append(node("strong", name), ...parts);
     const buttons = node("div", null, "ticket-buttons");
-    buttons.append(view, unmute);
+    if (ticketId) {
+      const view = node("button", "View ticket", "btn btn-sm btn-outline-secondary");
+      view.type = "button";
+      view.setAttribute("aria-label", `View the ticket about ${name}`);
+      view.addEventListener("click", () => openTicket(REPORTS, ticketId));
+      buttons.append(view);
+    }
+    if (undo) {
+      const button = node("button", undo.text, "btn btn-sm btn-dark");
+      button.type = "button";
+      button.setAttribute("aria-label", `${undo.text}: ${name}`);
+      button.addEventListener("click", async () => {
+        if (!window.confirm(undo.question)) return;
+        button.disabled = true;
+        status.textContent = "Saving…";
+        try {
+          await undo.run();
+        } catch (error) {
+          status.textContent = errorMessage(error);
+          if (error.status === 401) window.location.replace("/login");
+          button.disabled = false;
+        }
+      });
+      buttons.append(button);
+    }
     item.append(details, buttons);
     return item;
+  }
+
+  function mutedItem(mute) {
+    const name = person(mute.username, mute.userId);
+    const by = mute.mutedByUsername ? ` · Muted by ${mute.mutedByUsername}` : "";
+    return personItem(name, [
+      node("p", mute.message),
+      node("span", withCollege(`Until ${when(mute.mutedUntil)}${by}`, mute), "ticket-item-meta"),
+    ], mute.ticketId, {
+      text: "Unmute",
+      question: `Unmute ${name}? They will be able to send messages straight away.`,
+      run: async () => {
+        await change(`${MUTES}/${encodeURIComponent(mute.userId)}/end`);
+        await loadMuted(`${name} can send messages again.`);
+      },
+    }, muted.status);
+  }
+
+  function restrictedItem(restriction) {
+    const name = person(restriction.username, restriction.userId);
+    const { label, undo, question, done } = {
+      suspended: { label: "Suspended", undo: "Lift suspension", question: `Lift ${name}'s suspension? They will be able to sign in again.`, done: `${name} can sign in again.` },
+      banned: { label: "Banned", undo: "Lift ban", question: `Lift ${name}'s ban? They will be able to sign in again.`, done: `${name} can sign in again.` },
+      tutor_removed: { label: "Tutor status removed", undo: "Restore tutor status", question: `Make ${name} a tutor again?`, done: `${name} is a tutor again.` },
+    }[restriction.type];
+    const by = restriction.at ? `${restriction.byUsername ? `By ${restriction.byUsername} · ` : ""}${when(restriction.at)}` : "No ticket";
+    const top = node("p");
+    top.append(badge(label, "escalated"));
+    return personItem(name, [top, node("span", withCollege(by, restriction), "ticket-item-meta")], restriction.ticketId,
+      restriction.canUndo ? {
+        text: undo,
+        question,
+        run: async () => {
+          await change(`${RESTRICTIONS}/${encodeURIComponent(restriction.userId)}/undo`, { type: restriction.type });
+          await loadRestricted(done);
+        },
+      } : null, restricted.status);
   }
 
   function ticketItem(ticket) {
@@ -208,7 +254,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // What happened to the reported person. Older tickets only say whether they were suspended.
   function outcomeText(resolution, name) {
-    if (resolution.suspendedUser) return ` and suspended ${name}`;
+    const undone = resolution.undoneAt ? `, undone by ${resolution.undoneByUsername || "an admin"} on ${when(resolution.undoneAt)}` : "";
+    if (resolution.suspendedUser) return ` and suspended ${name}${undone}`;
+    if (resolution.action === "ban") return ` and banned ${name}${undone}`;
+    if (resolution.action === "remove_tutor") return ` and removed ${name}'s tutor status${undone}`;
     if (resolution.action === "warn") return ` and warned ${name}`;
     if (resolution.action === "mute") {
       const ended = resolution.unmutedAt ? `, unmuted early by ${resolution.unmutedByUsername || "an admin"} on ${when(resolution.unmutedAt)}` : "";
@@ -230,10 +279,12 @@ document.addEventListener("DOMContentLoaded", () => {
     return { select, parts: [label, select] };
   }
 
-  // What to do to the reported person when resolving. Warnings and mutes need a message for them.
+  // What to do to the reported person when resolving. Suspended and banned
+  // people cannot sign in to read a message; the other actions need one.
   function userActionFields(name) {
     const action = choice("ticket-user-action", `When resolving, what should happen to ${name}?`, [
       ["", "No action"], ["warn", "Warn them"], ["mute", "Stop them sending messages"], ["suspend", "Suspend their account"],
+      ...(isPlatform ? [["remove_tutor", "Remove their tutor status"], ["ban", "Ban them from the platform"]] : []),
     ]);
     const days = choice("ticket-mute-days", "For how long?", [["1", "1 day"], ["7", "7 days"], ["30", "30 days"]]);
     const label = node("label", `Message to ${name} (they will see this)`, "form-label mt-3");
@@ -248,7 +299,7 @@ document.addEventListener("DOMContentLoaded", () => {
     messageBox.append(label, message);
     const update = () => {
       daysBox.hidden = action.select.value !== "mute";
-      messageBox.hidden = !["warn", "mute"].includes(action.select.value);
+      messageBox.hidden = !["warn", "mute", "remove_tutor"].includes(action.select.value);
     };
     action.select.addEventListener("change", update);
     update();
@@ -258,8 +309,11 @@ document.addEventListener("DOMContentLoaded", () => {
       read() {
         const kind = action.select.value;
         if (!kind) return {};
-        if (kind === "suspend") {
-          if (!window.confirm(`Suspend ${name}'s account? They will be signed out and unable to sign in.`)) throw new Error("Not resolved.");
+        if (kind === "suspend" || kind === "ban") {
+          const question = kind === "suspend"
+            ? `Suspend ${name}'s account? They will be signed out and unable to sign in.`
+            : `Ban ${name} from the platform? They will be signed out and unable to sign in, and only platform admins can lift the ban.`;
+          if (!window.confirm(question)) throw new Error("Not resolved.");
           return { action: kind };
         }
         const userMessage = message.value.trim();
@@ -280,7 +334,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const top = node("span", null, "ticket-item-top");
       top.append(node("strong", reportSummary(other)), badge(STATUS_LABELS[other.status], other.status));
       const action = other.resolution && (other.resolution.suspendedUser ? "suspend" : other.resolution.action);
-      if (action) top.append(badge({ warn: "Warned", mute: "Muted", suspend: "Suspended" }[action], "escalated"));
+      if (action) top.append(badge({ warn: "Warned", mute: "Muted", suspend: "Suspended", ban: "Banned", remove_tutor: "Tutor removed" }[action], "escalated"));
       button.append(top, node("span", withCollege(`Opened ${when(other.createdAt)}`, other), "ticket-item-meta"));
       button.addEventListener("click", () => openTicket(REPORTS, other.id));
       item.append(button);
@@ -424,6 +478,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const chosen = userAction ? userAction.read() : {};
       await change(`${path}/status`, { status: "resolved", note: text(), ...chosen });
       if (chosen.action === "mute") loadMuted();
+      else if (chosen.action) loadRestricted();
     }));
 
     form.append(node("h4", "Actions"), label, note, ...(userAction ? userAction.parts : []), buttons, message);
@@ -433,4 +488,5 @@ document.addEventListener("DOMContentLoaded", () => {
   filter.addEventListener("change", loadList);
   loadList();
   loadMuted();
+  loadRestricted();
 });

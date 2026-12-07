@@ -193,14 +193,16 @@ Resolving a ticket can include one `action`:
 |---|---|---|
 | `warn` | `userMessage` | The message is shown at the top of their pages until they select **I understand** |
 | `mute` | `userMessage`, and `muteDays` of 1, 7 or 30 | They cannot send messages or files until it ends, but can still read. The message and end time are shown at the top of their pages |
-| `suspend` | Nothing | Their account is suspended |
+| `suspend` | Nothing | They are signed out and cannot sign in. College or platform admins can lift it |
+| `remove_tutor` | `userMessage` | They lose tutor status until a platform admin restores it, and see the message at the top of their pages. Platform admins only |
+| `ban` | Nothing | Like a suspension, but only platform admins can ban someone or lift it |
 
 `userMessage` is up to 1000 characters and is seen by the reported user, unlike
 notes. They are not told who reported them.
 
 The users API decides whether the admin may act against that account, using the
-admin's own session. The [rules](users.md#suspending-accounts) are the same for
-all three. If it refuses or fails, the ticket is not changed.
+admin's own session. See the
+[rules](users.md#restricting-accounts). If it refuses or fails, the ticket is not changed.
 
 Warnings and mutes are stored in the `sanctions` collection, with the ticket's
 ID. If someone has several mutes, the one that ends last counts. A mute ends by
@@ -212,12 +214,17 @@ admins see and unmute everyone. Nobody can unmute themselves. The ticket's
 - `GET /mutes` - everyone the admin can see who is muted now, listed once each.
 - `POST /mutes/<user_id>/end` - unmutes someone by ending all their mutes the
   admin can see. Needs the CSRF token. Returns `404` if there are none.
+- `GET /restrictions` - suspended and banned people and removed tutors the admin
+  can see, with the ticket behind each and `canUndo`.
+- `POST /restrictions/<user_id>/undo` - with `type` of `suspended`, `banned` or
+  `tutor_removed`. Needs the CSRF token. The tickets behind it record who undid it
+  and when. Lifting a suspension or ban covers all of the person's tickets.
 - `GET /sanctions/me` - the signed-in user's unread warnings and current mute.
 - `POST /sanctions/me/<id>/acknowledge` - marks their own warning as read. Needs
   the CSRF token.
 - `POST /internal/can-send` - messaging sends `{"userId": "..."}`, signed like a
   report, and gets `mutedUntil` and `suspendedAt`, the last time a ticket
-  suspended them. Each is `null` if it does not apply.
+  suspended or banned them. Each is `null` if it does not apply.
 
 ## Help tickets
 
