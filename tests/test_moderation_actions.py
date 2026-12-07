@@ -1,0 +1,109 @@
+"""Warning, muting and suspending reported users (YGPT-113)."""
+import hashlib
+import hmac
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from test_moderation_svc import SECRET, dao  # noqa: F401
+from test_moderation_tickets import CSRF, PLATFORM_ADMIN, auth, client, post, report, ticket  # noqa: F401
+
+REPORTED = {"id": "tutor-1", "username": "tutor", "roles": ["tutor"], "college_id": "college-1", "email_verified": True}
+
+
+def resolve(client, filed, **action):
+    return post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", **action})
+
+
+def muted_until(client, user_id="tutor-1", secret=SECRET):
+    body = json.dumps({"userId": user_id}).encode()
+    signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    response = client.post("/internal/mutes", data=body, content_type="application/json",
+                           headers={"X-Moderation-Signature": signature})
+    return response.json["mutedUntil"] if response.status_code == 200 else response.status_code
+
+
+def test_warning_is_shown_until_acknowledged(client, auth):
+    filed = report(client)
+    response = resolve(client, filed, action="warn", userMessage=" Be polite. ", note="private")
+    assert response.status_code == 200
+    resolution = response.json["resolution"]
+    assert (resolution["action"], resolution["userMessage"], resolution["suspendedUser"]) == ("warn", "Be polite.", False)
+    assert muted_until(client) is None
+
+    auth.user = REPORTED
+    mine = client.get("/sanctions/me").json
+    (warning,) = mine["warnings"]
+    assert mine["mute"] is None
+    assert set(warning) == {"id", "message", "createdAt"}
+    assert warning["message"] == "Be polite."
+    path = f"/sanctions/me/{warning['id']}/acknowledge"
+    assert client.post(path, json={}).status_code == 400  # needs a CSRF token
+    assert client.post(path, json={}, headers=CSRF).status_code == 200
+    assert client.get("/sanctions/me").json["warnings"] == []
+
+
+def test_people_only_see_and_acknowledge_their_own_warnings(client, auth):
+    filed = report(client)
+    resolve(client, filed, action="warn", userMessage="Be polite.")
+    auth.user = {**REPORTED, "id": "someone-else"}
+    assert client.get("/sanctions/me").json == {"warnings": [], "mute": None}
+    assert post(client, f"/sanctions/me/{filed['ticketId']}/acknowledge").status_code == 404
+    client.delete_cookie("tutor_session")
+    assert client.get("/sanctions/me").status_code == 401
+
+
+def test_mute_lasts_for_the_chosen_days(client, auth, dao):
+    response = resolve(client, report(client), action="mute", muteDays=7, userMessage="No spam.")
+    until = response.json["resolution"]["mutedUntil"]
+    remaining = datetime.fromisoformat(until) - datetime.now(timezone.utc)
+    assert timedelta(days=6, hours=23) < remaining <= timedelta(days=7)
+    assert muted_until(client) == until
+    assert muted_until(client, "student-1") is None
+    auth.user = REPORTED
+    assert client.get("/sanctions/me").json == {"warnings": [], "mute": {"message": "No spam.", "expiresAt": until}}
+
+    dao.sanctions.update_many({}, {"$set": {"expiresAt": "2026-01-01T00:00:00+00:00"}})
+    assert muted_until(client) is None
+    assert client.get("/sanctions/me").json["mute"] is None
+
+
+def test_longest_mute_counts(client):
+    long = resolve(client, report(client, targetId="a"), action="mute", muteDays=30, userMessage="x")
+    resolve(client, report(client, targetId="b"), action="mute", muteDays=1, userMessage="x")
+    assert muted_until(client) == long.json["resolution"]["mutedUntil"]
+
+
+def test_mute_check_must_be_signed(client):
+    assert muted_until(client, secret="wrong") == 401
+
+
+@pytest.mark.parametrize("body", [
+    {"action": "ban"}, {"action": ["warn"]}, {"action": "warn"}, {"action": "warn", "userMessage": "  "},
+    {"action": "warn", "userMessage": "x" * 1001}, {"action": "mute", "userMessage": "x"},
+    {"action": "mute", "userMessage": "x", "muteDays": 2}, {"action": "mute", "userMessage": "x", "muteDays": True},
+    {"action": "warn", "userMessage": "x", "status": "dismissed"},
+])
+def test_invalid_actions_change_nothing(client, dao, body):
+    filed = report(client)
+    assert resolve(client, filed, **body).status_code == 400
+    assert ticket(client, filed["ticketId"])["status"] == "open"
+    assert dao.sanctions.count_documents({}) == 0
+
+
+@pytest.mark.parametrize("reply, status", [((403, {"error": "No."}), 403), ((404, {}), 404), ((500, {}), 502)])
+def test_refused_actions_change_nothing(client, auth, dao, reply, status):
+    auth.check_reply = reply
+    filed = report(client)
+    assert resolve(client, filed, action="warn", userMessage="x").status_code == status
+    assert ticket(client, filed["ticketId"])["status"] == "open"
+    assert dao.sanctions.count_documents({}) == 0
+
+
+def test_platform_admins_can_act_on_escalated_tickets(client, auth):
+    filed = report(client)
+    post(client, f"/tickets/{filed['ticketId']}/escalate")
+    auth.user = PLATFORM_ADMIN
+    assert resolve(client, filed, action="mute", muteDays=1, userMessage="x").status_code == 200
+    assert muted_until(client)

@@ -15,7 +15,7 @@ from werkzeug.utils import secure_filename
 from dataload import get_last_read_message_id, mark_chat_read, dao
 from models.Chat import Chat
 from models.Message import Message
-from moderation_client import ModerationUnavailable, file_report
+from moderation_client import ModerationUnavailable, file_report, get_muted_until
 
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", 10 * 1024 * 1024))
 ALLOWED_FILE_MIME_TYPES = {
@@ -157,6 +157,21 @@ def create_app(config=None):
                 "fileSize": message.file_size,
             })
         return payload
+
+    def _mute_error(user_id):
+        """The reply for someone an admin has muted, or None if they can send.
+
+        If moderation cannot be reached the message is allowed, so an outage
+        there does not stop everyone messaging.
+        """
+        try:
+            muted_until = get_muted_until(app.config, user_id)
+        except ModerationUnavailable as error:
+            app.logger.warning("Could not check for a mute: %s", error)
+            return None
+        if not muted_until:
+            return None
+        return {"error": "An admin has muted your messages.", "mutedUntil": muted_until}
 
     def _emit_message(chat, payload):
         for member_id in set(chat.members):
@@ -314,6 +329,10 @@ def create_app(config=None):
         ):
             return jsonify({"error": "Chat not found"}), 404
 
+        muted = _mute_error(user_id)
+        if muted:
+            return jsonify(muted), 403
+
         upload = request.files.get("file")
         if upload is None or not upload.filename:
             return jsonify({"error": "A file is required"}), 400
@@ -429,6 +448,9 @@ def create_app(config=None):
             or sender_id not in {_id(member_id) for member_id in chat.members}
         ):
             return
+        muted = _mute_error(sender_id)
+        if muted:
+            return {"ok": False, **muted}
         new_message = Message({
             "id": dao.get_next_message_id(),
             "chatId": chat_id,

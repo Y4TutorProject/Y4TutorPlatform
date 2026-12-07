@@ -101,11 +101,10 @@ test('admins see raised tickets and reports in one list, newest first', async ()
   assert.match(items[1], /Raised by student · North College/);
 });
 
-test('raised tickets have the report actions, without suspending', async () => {
+test('raised tickets have the report actions, with nobody to act against', async () => {
   const { document, posts, click } = await load('tickets.js', dashboard('college'));
   await click('Login');
-  const detail = document.getElementById('ticket-detail');
-  assert.equal(detail.querySelector('input[type="checkbox"]'), null);
+  assert.equal(document.getElementById('ticket-user-action'), null);
   document.getElementById('ticket-note').value = 'On it';
   await click('Start working on it');
   await click('Escalate');
@@ -134,14 +133,14 @@ test('an unsent reply or note is not lost', async () => {
   assert.deepEqual(posts.map(post => [post.url, post.body]), [[`${HELP}/t1/replies`, { message: 'Fixed' }]]);
 });
 
-test('reports still use the report API and can suspend', async () => {
+test('reports use the report API and can be resolved without action', async () => {
   const { document, posts, click } = await load('tickets.js', dashboard('college'));
   await click('tutor');
-  assert.ok(document.querySelector('#ticket-detail input[type="checkbox"]'));
+  assert.ok(document.getElementById('ticket-user-action'));
   assert.equal(document.getElementById('ticket-reply'), null);
   await click('Resolve');
   assert.deepEqual(posts.map(post => [post.url, post.body]), [
-    ['/api/moderation/tickets/r1/status', { status: 'resolved', note: '', suspendUser: false }],
+    ['/api/moderation/tickets/r1/status', { status: 'resolved', note: '' }],
   ]);
 });
 

@@ -9,8 +9,8 @@ class ModerationUnavailable(Exception):
     """The moderation service is not configured or could not be reached."""
 
 
-def file_report(config, report):
-    """Send a signed report to the moderation service.
+def _post(config, path, payload, timeout=5):
+    """Send a signed request to the moderation service.
 
     Returns (status, body). Raises ModerationUnavailable if the moderation URL
     or secret is missing, or the service cannot be reached.
@@ -20,16 +20,16 @@ def file_report(config, report):
     if not url or not secret:
         raise ModerationUnavailable("Moderation service is not configured")
 
-    body = json.dumps(report, separators=(",", ":")).encode("utf-8")
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     signature = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
     request = Request(
-        url.rstrip("/") + "/internal/reports",
+        url.rstrip("/") + path,
         data=body,
         headers={"Content-Type": "application/json", "X-Moderation-Signature": signature},
         method="POST",
     )
     try:
-        with urlopen(request, timeout=5) as response:
+        with urlopen(request, timeout=timeout) as response:
             return response.status, json.load(response)
     except HTTPError as error:
         try:
@@ -40,3 +40,19 @@ def file_report(config, report):
             error.close()
     except (URLError, OSError, ValueError) as error:
         raise ModerationUnavailable(str(error)) from None
+
+
+def file_report(config, report):
+    """File a report. Returns (status, body), or raises ModerationUnavailable."""
+    return _post(config, "/internal/reports", report)
+
+
+def get_muted_until(config, user_id):
+    """When this person's mute ends, or None if they are not muted.
+
+    Raises ModerationUnavailable if the service cannot say.
+    """
+    status, body = _post(config, "/internal/mutes", {"userId": user_id}, timeout=2)
+    if status != 200:
+        raise ModerationUnavailable(f"Mute check returned {status}")
+    return body.get("mutedUntil")

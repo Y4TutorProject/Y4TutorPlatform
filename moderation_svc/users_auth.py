@@ -80,6 +80,13 @@ class UsersAuthClient:
         self.authenticate(session_cookie, user_agent)
         return self._user(*self._request("POST", "/auth/verify", session_cookie, user_agent, csrf_token))
 
+    def check_can_moderate(self, session_cookie, user_agent, user_id):
+        """Ask the users API whether the signed-in admin may act against an account.
+
+        The rules are the same as for suspending. Returns (status, body).
+        """
+        return self._request("GET", f"/users/{quote(str(user_id), safe='')}/can-moderate", session_cookie, user_agent)
+
     def suspend_user(self, session_cookie, user_agent, csrf_token, user_id):
         """Ask the users API to suspend an account as the signed-in admin.
 

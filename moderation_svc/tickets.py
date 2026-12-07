@@ -7,6 +7,7 @@ from pymongo.errors import DuplicateKeyError
 from moderation_svc.models.Ticket import Ticket
 from moderation_svc.objects.TicketLevel import TicketLevel
 from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES, TicketStatus
+from moderation_svc.sanctions import action_from_request, save_sanction
 from moderation_svc.users_auth import AuthenticationError
 
 MAX_NOTE_LENGTH = 2000
@@ -162,7 +163,7 @@ def register_ticket_routes(app, dao, auth):
     def change_status(ticket_id):
         """Move a ticket on: in_progress, resolved or dismissed (YGPT-107).
 
-        Resolving can also suspend the reported user. Resolved and dismissed are
+        Resolving can also warn, mute or suspend the reported user (YGPT-113). Resolved and dismissed are
         final, and close the ticket's reports so they can be reported again.
         """
         user, ticket, error = _ticket_to_change(ticket_id)
@@ -177,21 +178,29 @@ def register_ticket_routes(app, dao, auth):
             status = None
         if status not in NEXT_STATUSES or status == ticket.status:
             return jsonify({"error": "status must be in_progress, resolved or dismissed"}), 400
-        suspend = data.get("suspendUser") is True
-        if suspend and status != TicketStatus.RESOLVED:
-            return jsonify({"error": "Only resolving a ticket can suspend the user"}), 400
+        action, message = action_from_request(data)
+        if message:
+            return jsonify({"error": message}), 400
+        if action and status != TicketStatus.RESOLVED:
+            return jsonify({"error": "Only resolving a ticket can take action against the user"}), 400
         text, message = _note_text(data, required=False)
         if message:
             return jsonify({"error": message}), 400
 
-        if suspend:
-            # The users service decides whether this admin may suspend the account.
+        muted_until = None
+        if action:
+            # The users service decides whether this admin may act against the account.
             cookie, user_agent = _session()
-            code, body = auth.suspend_user(cookie, user_agent, request.headers.get("X-CSRFToken"),
-                                           ticket.reportedUserId)
+            if action["type"] == "suspend":
+                code, body = auth.suspend_user(cookie, user_agent, request.headers.get("X-CSRFToken"),
+                                               ticket.reportedUserId)
+            else:
+                code, body = auth.check_can_moderate(cookie, user_agent, ticket.reportedUserId)
             if code != 200:
-                reason = body.get("error") or "The user could not be suspended"
+                reason = body.get("error") or "The action could not be completed"
                 return jsonify({"error": f"Ticket not changed: {reason}"}), code if code in (403, 404) else 502
+            if action["type"] != "suspend":
+                muted_until = save_sanction(dao, ticket, action)
 
         now = _now()
         ticket.status = status
@@ -200,7 +209,11 @@ def register_ticket_routes(app, dao, auth):
             ticket.notes.append(_note(user, text))
         if status in (TicketStatus.RESOLVED, TicketStatus.DISMISSED):
             ticket.resolution = {"byId": user["id"], "byUsername": user.get("username"),
-                                 "suspendedUser": suspend, "at": now}
+                                 "action": action["type"] if action else None,
+                                 "userMessage": action["message"] if action else None,
+                                 "mutedUntil": muted_until,
+                                 # Tickets resolved before warnings and mutes only have this.
+                                 "suspendedUser": bool(action) and action["type"] == "suspend", "at": now}
             dao.close_reports(ticket.reportIds)
         dao.update_ticket(ticket)
         return jsonify(ticket.to_dict()), 200

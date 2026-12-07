@@ -143,8 +143,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!raisedByMe) parts.push(node("h4", "Internal notes"), noteList(ticket));
     if (ticket.resolution) {
       const by = person(ticket.resolution.byUsername, ticket.resolution.byId);
-      const outcome = ticket.resolution.suspendedUser ? ` and suspended ${name}` : "";
-      parts.push(node("p", `${STATUS_LABELS[ticket.status]} by ${by}${outcome} · ${when(ticket.resolution.at)}`, "ticket-outcome"));
+      parts.push(node("p", `${STATUS_LABELS[ticket.status]} by ${by}${outcomeText(ticket.resolution, name)} · ${when(ticket.resolution.at)}`, "ticket-outcome"));
+      if (ticket.resolution.userMessage) parts.push(node("h4", `Message sent to ${name}`), node("p", ticket.resolution.userMessage, "text-break"));
     } else if (raisedByMe) {
       parts.push(replyForm(ticket, "Reply to platform admins"));
     } else if (!ticket.canAct) {
@@ -158,6 +158,66 @@ document.addEventListener("DOMContentLoaded", () => {
     detail.replaceChildren(...parts);
   }
 
+  // What happened to the reported person. Older tickets only say whether they were suspended.
+  function outcomeText(resolution, name) {
+    if (resolution.suspendedUser) return ` and suspended ${name}`;
+    if (resolution.action === "warn") return ` and warned ${name}`;
+    if (resolution.action === "mute") return ` and muted ${name} until ${when(resolution.mutedUntil)}`;
+    return "";
+  }
+
+  function choice(id, labelText, options) {
+    const label = node("label", labelText, "form-label mt-3");
+    label.htmlFor = id;
+    const select = node("select", null, "form-select");
+    select.id = id;
+    for (const [value, text] of options) {
+      const option = node("option", text);
+      option.value = value;
+      select.append(option);
+    }
+    return { select, parts: [label, select] };
+  }
+
+  // What to do to the reported person when resolving. Warnings and mutes need a message for them.
+  function userActionFields(name) {
+    const action = choice("ticket-user-action", `When resolving, what should happen to ${name}?`, [
+      ["", "No action"], ["warn", "Warn them"], ["mute", "Stop them sending messages"], ["suspend", "Suspend their account"],
+    ]);
+    const days = choice("ticket-mute-days", "For how long?", [["1", "1 day"], ["7", "7 days"], ["30", "30 days"]]);
+    const label = node("label", `Message to ${name} (they will see this)`, "form-label mt-3");
+    label.htmlFor = "ticket-user-message";
+    const message = node("textarea", null, "form-control");
+    message.id = "ticket-user-message";
+    message.rows = 3;
+    message.maxLength = 1000;
+    const daysBox = node("div");
+    daysBox.append(...days.parts);
+    const messageBox = node("div");
+    messageBox.append(label, message);
+    const update = () => {
+      daysBox.hidden = action.select.value !== "mute";
+      messageBox.hidden = !["warn", "mute"].includes(action.select.value);
+    };
+    action.select.addEventListener("change", update);
+    update();
+    return {
+      parts: [...action.parts, daysBox, messageBox],
+      // The fields to send, after checking them with the admin.
+      read() {
+        const kind = action.select.value;
+        if (!kind) return {};
+        if (kind === "suspend") {
+          if (!window.confirm(`Suspend ${name}'s account? They will be signed out and unable to sign in.`)) throw new Error("Not resolved.");
+          return { action: kind };
+        }
+        const userMessage = message.value.trim();
+        if (!userMessage) throw new Error(`Write a message to ${name} first.`);
+        return { action: kind, userMessage, ...(kind === "mute" ? { muteDays: Number(days.select.value) } : {}) };
+      },
+    };
+  }
+
   // Other tickets about the same person, so admins can see whether this has happened before.
   function historyList(ticket, name) {
     if (!ticket.history.length) return node("p", `No other tickets about ${name}.`, "ticket-muted");
@@ -168,7 +228,8 @@ document.addEventListener("DOMContentLoaded", () => {
       button.type = "button";
       const top = node("span", null, "ticket-item-top");
       top.append(node("strong", reportSummary(other)), badge(STATUS_LABELS[other.status], other.status));
-      if (other.resolution && other.resolution.suspendedUser) top.append(badge("Suspended", "escalated"));
+      const action = other.resolution && (other.resolution.suspendedUser ? "suspend" : other.resolution.action);
+      if (action) top.append(badge({ warn: "Warned", mute: "Muted", suspend: "Suspended" }[action], "escalated"));
       button.append(top, node("span", withCollege(`Opened ${when(other.createdAt)}`, other), "ticket-item-meta"));
       button.addEventListener("click", () => openTicket(REPORTS, other.id));
       item.append(button);
@@ -258,7 +319,8 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function actions(ticket, name) {
-    const isHelp = ticket.base === HELP; // nobody is reported, so there is nobody to suspend
+    const isHelp = ticket.base === HELP; // nobody is reported, so there is nobody to act against
+    const userAction = isHelp ? null : userActionFields(name);
     const form = node("form", null, "ticket-actions");
     form.noValidate = true;
     const label = node("label", "Note (only admins see this)", "form-label");
@@ -267,10 +329,6 @@ document.addEventListener("DOMContentLoaded", () => {
     note.id = "ticket-note";
     note.rows = 3;
     note.maxLength = 2000;
-    const suspendLabel = node("label", null, "form-check-label ticket-suspend");
-    const suspend = node("input", null, "form-check-input");
-    suspend.type = "checkbox";
-    suspendLabel.append(suspend, document.createTextNode(` Also suspend ${name}'s account when resolving`));
     const buttons = node("div", null, "ticket-buttons");
     const message = node("p", null, "ticket-action-status");
     message.setAttribute("role", "status");
@@ -311,15 +369,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     buttons.append(button("Dismiss", "btn-outline-secondary",
       () => change(`${path}/status`, { status: "dismissed", note: text() })));
-    buttons.append(button("Resolve", "btn-dark", () => {
-      if (suspend.checked && !window.confirm(`Suspend ${name}'s account? They will be signed out and unable to sign in.`)) {
-        throw new Error("Not resolved.");
-      }
-      return change(`${path}/status`,
-        { status: "resolved", note: text(), ...(isHelp ? {} : { suspendUser: suspend.checked }) });
-    }));
+    buttons.append(button("Resolve", "btn-dark",
+      () => change(`${path}/status`, { status: "resolved", note: text(), ...(userAction ? userAction.read() : {}) })));
 
-    form.append(node("h4", "Actions"), label, note, ...(isHelp ? [] : [suspendLabel]), buttons, message);
+    form.append(node("h4", "Actions"), label, note, ...(userAction ? userAction.parts : []), buttons, message);
     return form;
   }
 

@@ -12,6 +12,7 @@ from moderation_svc.models.Report import Report
 from moderation_svc.objects.ReportReason import ReportReason
 from moderation_svc.objects.ReportSource import ReportSource
 from moderation_svc.objects.ReportStatus import ReportStatus
+from moderation_svc.sanctions import register_sanction_routes
 from moderation_svc.tickets import add_report_to_ticket, register_ticket_routes
 from moderation_svc.users_auth import AuthenticationError, UsersAuthClient
 
@@ -200,6 +201,7 @@ def create_app(config=None, dao=None, auth_client=None):
 
     register_ticket_routes(app, dao, auth)
     register_help_ticket_routes(app, dao, auth)
+    register_sanction_routes(app, dao, auth)
 
     @app.errorhandler(AuthenticationError)
     def authentication_error(error):

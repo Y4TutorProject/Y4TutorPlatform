@@ -35,7 +35,6 @@
 .ticket-notes p { margin: 0; overflow-wrap: anywhere; }
 .ticket-outcome { margin: 20px 0 0; padding: 10px 12px; border-radius: 8px; background: #f5eff9; color: #302636; }
 .ticket-actions .form-label { font-size: .85rem; }
-.ticket-suspend { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: .85rem; }
 .ticket-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .ticket-action-status { min-height: 1.2em; margin: 8px 0 0; color: #991b1b; font-size: .85rem; }
 
