@@ -8,6 +8,26 @@ from ..interfaces.users_interface import UsersDAO
 from ..Objects.User import User
 
 
+def _current_preferences(stored):
+    """Return one stored preference set in the current shape, without changing the original.
+
+    Older sets hold the scores directly instead of under ``styles``, and the oldest
+    use ``verbal`` for ``reading_writing`` and have a ``logical`` score.
+    """
+    if not stored:
+        return None
+    current = dict(stored) if "styles" in stored else {
+        "styles": {key: value for key, value in stored.items() if key not in ("availability", "location")},
+        **{key: stored[key] for key in ("availability", "location") if key in stored},
+    }
+    styles = dict(current["styles"])
+    verbal = styles.pop("verbal", None)
+    if verbal is not None:
+        styles.setdefault("reading_writing", verbal)
+    styles.pop("logical", None)
+    return {**current, "styles": styles}
+
+
 class MongoUsersDAO(UsersDAO):
     def grant_tutor_role(self, user):
         """Add tutor access atomically while preserving the account's other roles."""
@@ -89,21 +109,21 @@ class MongoUsersDAO(UsersDAO):
         """
         if data is None:
             return None
-        preferences = data.get("preferences")
-        if isinstance(preferences, dict):
-            # Normalize stored scores from before LearningTeachingStyles.
-            # Keep an explicit new-style score when both names are present.
-            preferences = preferences.copy()
-            if "verbal" in preferences.get("learning", {}) or "reading_writing" not in preferences.get("learning", {}):
-                preferences.setdefault("learning", {})["reading_writing"] = preferences["learning"].pop("verbal", 0)
-            preferences.get("learning", {}).pop("logical", None)
+        preferences = data.get("preferences") or {}
+        if "learning" in preferences or "teaching" in preferences:
+            learning, teaching = preferences.get("learning"), preferences.get("teaching")
+        else:
+            # Accounts last saved before decision 021 keep learning scores directly
+            # in preferences, and teaching scores in their own field.
+            learning, teaching = preferences, data.get("teaching_preferences")
         return User(
             username=data["username"], passhash=data["passhash"], email=data["email"],
             college_id=data.get("college"), user_id=data["id"],
             status=data["status"], roles=data["roles"],
-            learning_preferences=preferences.get("learning") if preferences else None,
-            teaching_preferences=preferences.get("teaching") if preferences else None,
-            learning_preferences_completed=data.get("learning_preferences_completed", False),
+            learning_preferences=_current_preferences(learning),
+            teaching_preferences=_current_preferences(teaching),
+            learning_preferences_completed=data.get(
+                "learning_preferences_completed", data.get("preferences_completed", True)),
             teaching_preferences_completed=data.get("teaching_preferences_completed", False),
             username_completed=data.get("username_completed",
             re.fullmatch(r"user_[0-9a-f]{20}", data["username"]) is None), email_verified=data.get("email_verified", True)
