@@ -538,6 +538,44 @@ paths:
           $ref: '#/components/responses/Conflict'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /api/users/users/{user_id}/can-moderate:
+    get:
+      tags:
+      - Users
+      summary: Check whether an admin may act against an account
+      operationId: canModerateUser
+      description: Uses the same rules as suspending, without changing the account. Called by the moderation service before a warning or mute.
+      security:
+      - UsersSession: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The admin may act against this account.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      username:
+                        type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/users/users/{user_id}/suspend:
     post:
       tags:
@@ -1707,7 +1745,7 @@ paths:
       - Moderation
       summary: Change a ticket's status
       operationId: changeTicketStatus
-      description: Resolved and dismissed are final and close the ticket's reports. suspendUser asks the users API to suspend the reported user; if that fails the ticket is not changed (403, 404 or 502).
+      description: Resolved and dismissed are final and close the ticket's reports. Resolving can include an action against the reported user. The users API checks that the admin may take it; if that fails the ticket is not changed (403, 404 or 502).
       security:
       - UsersSession: []
         CsrfToken: []
@@ -1731,9 +1769,18 @@ paths:
                 note:
                   type: string
                   maxLength: 2000
-                suspendUser:
-                  type: boolean
-                  description: Only with status resolved.
+                action:
+                  type: string
+                  enum: [warn, mute, suspend]
+                  description: Only with status resolved. Leave out for no action.
+                userMessage:
+                  type: string
+                  maxLength: 1000
+                  description: Shown to the reported user. Required for warn and mute.
+                muteDays:
+                  type: integer
+                  enum: [1, 7, 30]
+                  description: Required for mute.
               required:
               - status
       responses:
@@ -1805,6 +1852,154 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/moderation/mutes:
+    get:
+      tags:
+      - Moderation
+      summary: List muted users
+      operationId: listMutes
+      description: College admins see people muted in their college. Platform admins see every college.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Everyone muted now, the mute that ends last first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mutes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId:
+                          type: string
+                        username:
+                          type: [string, 'null']
+                        collegeId:
+                          type: [string, 'null']
+                        ticketId:
+                          type: string
+                        message:
+                          type: string
+                        mutedAt:
+                          type: string
+                          format: date-time
+                        mutedUntil:
+                          type: string
+                          format: date-time
+                        mutedByUsername:
+                          type: [string, 'null']
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/moderation/mutes/{user_id}/end:
+    post:
+      tags:
+      - Moderation
+      summary: Unmute a user
+      operationId: endMute
+      description: Ends all of the user's mutes that the admin can see. Nobody can unmute themselves.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The user can send messages again.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  unmuted:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/moderation/sanctions/me:
+    get:
+      tags:
+      - Moderation
+      summary: Get your unread warnings and current mute
+      operationId: getMySanctions
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Unread warnings, newest first, and the current mute if there is one.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  warnings:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        message:
+                          type: string
+                        createdAt:
+                          type: string
+                          format: date-time
+                  mute:
+                    type: [object, 'null']
+                    properties:
+                      message:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
+                required: [warnings, mute]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/moderation/sanctions/me/{sanction_id}/acknowledge:
+    post:
+      tags:
+      - Moderation
+      summary: Mark your warning as read
+      operationId: acknowledgeWarning
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: sanction_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The warning is no longer shown.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  acknowledged:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/moderation/help-tickets:
     get:
       tags:
@@ -2500,6 +2695,20 @@ components:
             byId:
               type: string
             byUsername:
+              type: [string, 'null']
+            action:
+              type: [string, 'null']
+              enum: [warn, mute, suspend, null]
+            userMessage:
+              type: [string, 'null']
+            mutedUntil:
+              type: [string, 'null']
+              format: date-time
+            unmutedAt:
+              type: string
+              format: date-time
+              description: Only if an admin ended the mute early.
+            unmutedByUsername:
               type: [string, 'null']
             suspendedUser:
               type: boolean

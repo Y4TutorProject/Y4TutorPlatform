@@ -9,7 +9,7 @@ const HELP_PAGE = `<form id="help-form"><input name="subject"><textarea name="me
   <select id="help-filter">${FILTER}</select><p id="help-status"></p><ul id="help-list"></ul><div id="help-detail" tabindex="-1" hidden></div>`;
 const dashboard = scope => `<section id="tickets" data-scope="${scope}"
   data-college-names='${scope === "platform" ? '{"c1":"North College"}' : "{}"}'><select id="ticket-status-filter">${FILTER}</select>
-  <p id="tickets-status"></p><ul id="ticket-list"></ul><div id="ticket-detail" tabindex="-1" hidden></div></section>`;
+  <p id="tickets-status"></p><ul id="ticket-list"></ul><div id="ticket-detail" tabindex="-1" hidden></div><p id="muted-status"></p><ul id="muted-list"></ul></section>`;
 const AT = '2026-12-07T10:00:00Z';
 const TICKET = {
   id: 't1', requesterId: 's1', requesterUsername: 'student', collegeId: 'c1', subject: '<b>Login</b>', level: 'college',
@@ -36,6 +36,7 @@ async function load(script, body, { ticket = TICKET, report = REPORT, failPost =
     }
     const path = url.split('?')[0];
     opened.push(path);
+    if (path === '/api/moderation/mutes') return reply({ mutes: [] });
     if (path === '/api/moderation/tickets') return reply({ tickets: [REPORT] });
     if (path.startsWith('/api/moderation/tickets/')) return reply(report);
     return reply(path === HELP && options.method !== 'POST' ? { tickets: [ticket] } : ticket);
@@ -101,11 +102,10 @@ test('admins see raised tickets and reports in one list, newest first', async ()
   assert.match(items[1], /Raised by student · North College/);
 });
 
-test('raised tickets have the report actions, without suspending', async () => {
+test('raised tickets have the report actions, with nobody to act against', async () => {
   const { document, posts, click } = await load('tickets.js', dashboard('college'));
   await click('Login');
-  const detail = document.getElementById('ticket-detail');
-  assert.equal(detail.querySelector('input[type="checkbox"]'), null);
+  assert.equal(document.getElementById('ticket-user-action'), null);
   document.getElementById('ticket-note').value = 'On it';
   await click('Start working on it');
   await click('Escalate');
@@ -134,14 +134,14 @@ test('an unsent reply or note is not lost', async () => {
   assert.deepEqual(posts.map(post => [post.url, post.body]), [[`${HELP}/t1/replies`, { message: 'Fixed' }]]);
 });
 
-test('reports still use the report API and can suspend', async () => {
+test('reports use the report API and can be resolved without action', async () => {
   const { document, posts, click } = await load('tickets.js', dashboard('college'));
   await click('tutor');
-  assert.ok(document.querySelector('#ticket-detail input[type="checkbox"]'));
+  assert.ok(document.getElementById('ticket-user-action'));
   assert.equal(document.getElementById('ticket-reply'), null);
   await click('Resolve');
   assert.deepEqual(posts.map(post => [post.url, post.body]), [
-    ['/api/moderation/tickets/r1/status', { status: 'resolved', note: '', suspendUser: false }],
+    ['/api/moderation/tickets/r1/status', { status: 'resolved', note: '' }],
   ]);
 });
 

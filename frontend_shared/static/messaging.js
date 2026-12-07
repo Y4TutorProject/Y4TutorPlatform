@@ -17,6 +17,10 @@ function showChatStatus(text = "") {
   chatStatus.hidden = !text;
   sizeConversation();
 }
+/** Why a muted person's message was not sent, or an empty string if they are not muted. */
+function mutedText(reply) {
+  return reply?.mutedUntil ? `Not sent. You can't send messages until ${new Date(reply.mutedUntil).toLocaleString()}.` : "";
+}
 /** Enables or disables Send and shows the disconnected banner based on connection state. */
 function updateConnection() {
   document.getElementById('send-btn').disabled = !socketio.connected || !navigator.onLine || sending;
@@ -40,7 +44,7 @@ window.addEventListener('resize', sizeConversation);
 // the viewport. Keep the composer in view when these elements change height.
 if ('ResizeObserver' in window) {
   const layoutObserver = new ResizeObserver(sizeConversation);
-  document.querySelectorAll('.pwa-toolbar, .platform-nav, .messages-heading, #chat-status').forEach(element => layoutObserver.observe(element));
+  document.querySelectorAll('.pwa-toolbar, .platform-nav, #moderation-notices, .messages-heading, #chat-status').forEach(element => layoutObserver.observe(element));
 }
 sizeConversation();
 document.getElementById('chat-back').addEventListener('click', () => {
@@ -384,7 +388,7 @@ function sendMessage() {
     sending = false;
     updateConnection();
     if (error || !result?.ok) {
-      showChatStatus('Delivery could not be confirmed. Check the conversation before trying again.');
+      showChatStatus(mutedText(result) || result?.error || 'Delivery could not be confirmed. Check the conversation before trying again.');
       return;
     }
     if (String(currentChatId) === String(sendingChatId) && msgInput.value === msg) msgInput.value = "";
@@ -483,7 +487,7 @@ async function uploadFile(files) {
       body,
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Upload failed (${response.status})`);
+    if (!response.ok) throw new Error(mutedText(data) || data.error || `Upload failed (${response.status})`);
     if (String(currentChatId) === String(uploadChatId) && msgInput.value.trim() === caption) msgInput.value = "";
   } catch (error) {
     errorText = error.message || "The file could not be uploaded. Try again.";

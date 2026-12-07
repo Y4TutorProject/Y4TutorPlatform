@@ -212,36 +212,63 @@ def create_platform_admin():
                           if key in ("id", "username", "email", "status")}), 201
 
 
+def moderation_target(user_id):
+    """Find an account the signed-in admin may act against.
+
+    Platform admins can act against anyone except other platform admins. College
+    admins can act against students and tutors in their own college. Nobody can
+    act against themselves.
+
+    Returns:
+        tuple[User | None, tuple[Response, int] | None]: The account, or the 403
+            or 404 response to send instead.
+    """
+    roles = current_user.roles
+    if Role.PLATFORM_ADMIN not in roles and Role.COLLEGE_ADMIN not in roles:
+        return None, (jsonify(error="Administrator access required."), 403)
+    target = current_app.extensions["users_dao"].get_user(user_id)
+    if target is None:
+        return None, (jsonify(error="User not found."), 404)
+    if target.id == current_user.id:
+        return None, (jsonify(error="You cannot take action against your own account."), 403)
+    if Role.PLATFORM_ADMIN in target.roles:
+        return None, (jsonify(error="You cannot take action against platform administrators here."), 403)
+    if Role.PLATFORM_ADMIN not in roles:
+        # College admins: only students and tutors in the college they manage.
+        if current_user.college is None or target.college != current_user.college:
+            return None, (jsonify(error="User not found."), 404)
+        if Role.COLLEGE_ADMIN in target.roles:
+            return None, (jsonify(error="You cannot take action against college administrators here."), 403)
+    return target, None
+
+
+@auth.get("/users/<user_id>/can-moderate")
+@login_required
+def can_moderate(user_id):
+    """Say whether the signed-in admin may warn or mute an account.
+
+    Returns:
+        Response | tuple[Response, int]: The account's ID and username, 403 if not
+            allowed, or 404 for an unknown account.
+    """
+    target, denied = moderation_target(user_id)
+    return denied or jsonify(user={"id": str(target.id), "username": target.username})
+
+
 @auth.post("/users/<user_id>/suspend")
 @login_required
 def suspend_user(user_id):
     """Suspend an account after a moderation ticket is resolved.
 
-    Platform admins can suspend anyone except other platform admins. College
-    admins can suspend students and tutors in their own college. Nobody can
-    suspend themselves. A suspended account is signed out on its next request.
+    A suspended account is signed out on its next request.
 
     Returns:
         Response | tuple[Response, int]: The suspended account's ID and status,
             403 if not allowed, or 404 for an unknown account.
     """
-    roles = current_user.roles
-    if Role.PLATFORM_ADMIN not in roles and Role.COLLEGE_ADMIN not in roles:
-        return jsonify(error="Administrator access required."), 403
-    dao = current_app.extensions["users_dao"]
-    target = dao.get_user(user_id)
-    if target is None:
-        return jsonify(error="User not found."), 404
-    if target.id == current_user.id:
-        return jsonify(error="You cannot suspend your own account."), 403
-    if Role.PLATFORM_ADMIN in target.roles:
-        return jsonify(error="Platform administrators cannot be suspended here."), 403
-    if Role.PLATFORM_ADMIN not in roles:
-        # College admins: only students and tutors in the college they manage.
-        if current_user.college is None or target.college != current_user.college:
-            return jsonify(error="User not found."), 404
-        if Role.COLLEGE_ADMIN in target.roles:
-            return jsonify(error="College administrators cannot be suspended here."), 403
+    target, denied = moderation_target(user_id)
+    if denied:
+        return denied
     user = current_app.extensions["users_service"].change_status(str(target.id), UserStatus.SUSPENDED)
     return jsonify(user={"id": str(user.id), "status": user.status.value})
 

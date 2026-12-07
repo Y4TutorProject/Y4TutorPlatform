@@ -9,7 +9,7 @@ from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES
 
 
 class MongoModerationDAO:
-    """MongoDB access for message reports, admin tickets and help tickets."""
+    """MongoDB access for message reports, admin tickets, help tickets, and warnings and mutes."""
 
     def __init__(self, uri=None, db_name=None, key=None):
         self.client = MongoClient(
@@ -20,6 +20,7 @@ class MongoModerationDAO:
         self.reports = self.db["reports"]
         self.tickets = self.db["tickets"]
         self.help_tickets = self.db["help_tickets"]
+        self.sanctions = self.db["sanctions"]
         # The copy of the reported message is encrypted at rest with its own key.
         self.cipher = ContentCipher(key or os.environ.get("MODERATION_KEY"))
 
@@ -50,6 +51,9 @@ class MongoModerationDAO:
         self.help_tickets.create_index([("requesterId", ASCENDING), ("createdAt", ASCENDING)])
         # For the admin queues.
         self.help_tickets.create_index([("level", ASCENDING), ("collegeId", ASCENDING)])
+        self.sanctions.create_index([("id", ASCENDING)], unique=True)
+        # Looked up on every page and every message sent.
+        self.sanctions.create_index([("userId", ASCENDING), ("type", ASCENDING)])
 
     def add_report(self, report) -> None:
         """Add a new report to the database."""
@@ -167,6 +171,60 @@ class MongoModerationDAO:
             college["open"] += 1
             college["escalated"] += document.get("escalatedAt") is not None
         return counts
+
+    # Warnings and mutes
+
+    def save_sanction(self, sanction) -> None:
+        """Save a ticket's warning or mute. Saving it again replaces it, so a retry does not add another."""
+        self.sanctions.replace_one({"id": sanction["id"]}, sanction, upsert=True)
+
+    def list_unread_warnings(self, user_id):
+        """Warnings this person has not acknowledged, newest first."""
+        return list(self.sanctions.find({"userId": user_id, "type": "warn", "acknowledgedAt": None}, {"_id": 0})
+                    .sort("createdAt", DESCENDING))
+
+    def get_active_mute(self, user_id, now):
+        """The mute that ends last, or None if this person is not muted at the ISO timestamp `now`."""
+        return self.sanctions.find_one({"userId": user_id, "type": "mute", "expiresAt": {"$gt": now}, "endedAt": None}, {"_id": 0},
+                                       sort=[("expiresAt", DESCENDING)])
+
+    def get_suspended_at(self, user_id):
+        """When a ticket last suspended this person, or None. They may have been reinstated since."""
+        ticket = self.tickets.find_one({"reportedUserId": user_id, "resolution.suspendedUser": True},
+                                       sort=[("resolution.at", DESCENDING)])
+        return ticket["resolution"]["at"] if ticket else None
+
+    def list_active_mutes(self, now, college_id=None, user_id=None):
+        """(mute, ticket) pairs for mutes still running, the one that ends last first.
+
+        A mute has its ticket's ID, and the ticket says which college it belongs
+        to. college_id limits the list to one college; None lists every college.
+        """
+        query = {"type": "mute", "expiresAt": {"$gt": now}, "endedAt": None}
+        if user_id is not None:
+            query["userId"] = user_id
+        mutes = list(self.sanctions.find(query, {"_id": 0}).sort("expiresAt", DESCENDING))
+        tickets = {"id": {"$in": [mute["id"] for mute in mutes]}}
+        if college_id is not None:
+            tickets["collegeId"] = college_id
+        found = {data["id"]: Ticket(data) for data in self.tickets.find(tickets, {"_id": 0, "active": 0})}
+        return [(mute, found[mute["id"]]) for mute in mutes if mute["id"] in found]
+
+    def set_reported_username(self, user_id, username) -> None:
+        """Add a reported person's name to their tickets that were filed without one."""
+        self.tickets.update_many({"reportedUserId": user_id, "reportedUsername": None},
+                                 {"$set": {"reportedUsername": username}})
+
+    def end_mutes(self, mute_ids, now, admin) -> None:
+        """End these mutes now, and say so on their tickets."""
+        self.sanctions.update_many({"id": {"$in": mute_ids}}, {"$set": {"endedAt": now, "endedById": admin["id"]}})
+        self.tickets.update_many({"id": {"$in": mute_ids}}, {"$set": {
+            "resolution.unmutedAt": now, "resolution.unmutedByUsername": admin.get("username")}})
+
+    def acknowledge_warning(self, sanction_id, user_id, now):
+        """Mark this person's warning as read. Returns whether they have that warning."""
+        return self.sanctions.update_one({"id": sanction_id, "userId": user_id, "type": "warn"},
+                                         {"$set": {"acknowledgedAt": now}}).matched_count == 1
 
     # Help tickets
 

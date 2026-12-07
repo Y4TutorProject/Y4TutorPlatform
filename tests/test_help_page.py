@@ -42,7 +42,7 @@ def test_admins_have_a_tickets_tab(frontend, upstream, user, scope):
     upstream.user = user
     html = page(frontend, "/tickets")
     assert f'id="tickets" data-scope="{scope}"' in html
-    assert "tickets.js" in html
+    assert "tickets.js" in html and 'id="muted-list"' in html
     assert 'href="/tickets" aria-current="page"' in html
     assert ("Raise a ticket with platform admins" in html) is (scope == "college")
     assert 'href="/tickets"' in page(frontend, "/tutor-applications")

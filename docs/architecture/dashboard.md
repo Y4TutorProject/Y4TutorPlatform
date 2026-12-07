@@ -190,12 +190,23 @@ first, and **Show** filters it.
 Selecting a ticket shows who was reported, each report with its reason,
 details and a copy of the message, and the internal notes. Admins who can act
 on it can add a note, start working on it, dismiss or resolve it, and college
-admins can escalate it. Resolving can also suspend the reported user's account,
-after a confirmation. Help tickets show their messages instead of reports, and
-have a reply box in place of the suspend option. Reports also show
+admins can escalate it. Resolving can also warn the reported user, stop
+them sending messages for 1, 7 or 30 days, or suspend their account after a
+confirmation. Help tickets show their messages instead of reports, and
+have a reply box in place of these options. Reports also show
 **Report history**, the other tickets about the same person, which can be opened
 from there. Escalated tickets stay visible to the college but cannot
 be changed there.
+
+Below the tickets, **Muted users** lists everyone muted in the admin's college, or
+in every college for platform admins. Admins can open the ticket or unmute the
+person early.
+
+## Notices from admins
+
+`moderation_notices.js` is loaded by `dashboard_base.html`. It shows the signed-in
+user's unread warnings and current mute under the navigation on every page. If
+moderation is unavailable, the page loads without them.
 
 ## Help page
 

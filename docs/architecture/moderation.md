@@ -137,14 +137,14 @@ report returns its `ticketId`.
 |---|---|
 | `id` | UUID |
 | `source`, `targetId`, `chatId` | The reported message or review |
-| `reportedUserId`, `reportedUsername` | Who was reported |
+| `reportedUserId`, `reportedUsername` | Who was reported. A name missing from the report is looked up from the users API when an admin views it, and saved |
 | `collegeId` | College of the reports. Empty for reports with no college |
 | `level` | `college` while it is with the college's admins, `platform` once escalated or if it has no college |
 | `status` | `open`, `in_progress`, `resolved` or `dismissed` |
 | `reportIds`, `reportCount`, `reasons` | The reports on the ticket and each reason given |
 | `notes` | Internal notes: `text`, `authorId`, `authorUsername` and `createdAt`. Only admins see them |
 | `escalatedAt` | When a college admin escalated it |
-| `resolution` | Who resolved or dismissed it, when, and whether the reported user was suspended |
+| `resolution` | Who resolved or dismissed it, when, and the [action](#acting-against-the-reported-user) taken |
 | `createdAt`, `updatedAt` | UTC timestamps |
 
 ### Who handles a ticket
@@ -176,11 +176,8 @@ service does.
   `"resolved"` or `"dismissed"`, and an optional `note`. Resolved and dismissed
   are final. They close the ticket's reports, so the same message can be
   reported again and starts a new ticket.
-- **Suspend the reported user** - add `"suspendUser": true` when resolving. The
-  service asks the users API to suspend the account using the admin's own
-  session, so the users API decides whether that admin may do it. See
-  [suspending accounts](users.md#suspending-accounts). If the suspension is
-  refused or fails, the ticket is not changed.
+- **Act against the reported user** - add an `action` when resolving. See
+  [below](#acting-against-the-reported-user).
 - **Escalate** - a college admin sends `POST /tickets/<id>/escalate` with an
   optional `note`. The ticket moves to platform admins and becomes read-only for
   the college.
@@ -188,12 +185,46 @@ service does.
 Reports filed before tickets existed have no ticket. They can still be read at
 `/reports`.
 
+### Acting against the reported user
+
+Resolving a ticket can include one `action`:
+
+| `action` | Also needs | Effect |
+|---|---|---|
+| `warn` | `userMessage` | The message is shown at the top of their pages until they select **I understand** |
+| `mute` | `userMessage`, and `muteDays` of 1, 7 or 30 | They cannot send messages or files until it ends, but can still read. The message and end time are shown at the top of their pages |
+| `suspend` | Nothing | Their account is suspended |
+
+`userMessage` is up to 1000 characters and is seen by the reported user, unlike
+notes. They are not told who reported them.
+
+The users API decides whether the admin may act against that account, using the
+admin's own session. The [rules](users.md#suspending-accounts) are the same for
+all three. If it refuses or fails, the ticket is not changed.
+
+Warnings and mutes are stored in the `sanctions` collection, with the ticket's
+ID. If someone has several mutes, the one that ends last counts. A mute ends by
+itself, or an admin can end it early. College admins see and unmute people muted
+on their college's tickets, including ones platform admins resolved; platform
+admins see and unmute everyone. Nobody can unmute themselves. The ticket's
+`resolution` records who unmuted them and when.
+
+- `GET /mutes` - everyone the admin can see who is muted now, listed once each.
+- `POST /mutes/<user_id>/end` - unmutes someone by ending all their mutes the
+  admin can see. Needs the CSRF token. Returns `404` if there are none.
+- `GET /sanctions/me` - the signed-in user's unread warnings and current mute.
+- `POST /sanctions/me/<id>/acknowledge` - marks their own warning as read. Needs
+  the CSRF token.
+- `POST /internal/can-send` - messaging sends `{"userId": "..."}`, signed like a
+  report, and gets `mutedUntil` and `suspendedAt`, the last time a ticket
+  suspended them. Each is `null` if it does not apply.
+
 ## Help tickets
 
 Help tickets are raised by people themselves from the **Help** page. Admins work
 on them in the same **Tickets** list as reports, with the same statuses, internal
 notes and escalation. Admins can also reply to the person who raised the ticket.
-Nobody is reported, so there is no option to suspend.
+Nobody is reported, so there is nobody to act against.
 
 | Who raises it | Who handles it |
 |---|---|

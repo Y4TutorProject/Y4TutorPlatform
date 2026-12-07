@@ -20,6 +20,7 @@ class FakeAuth:
         self.user = COLLEGE_ADMIN
         self.suspended = []
         self.suspend_reply = (200, {"user": {"status": "suspended"}})
+        self.check_reply = (200, {"user": {}})
 
     def authenticate(self, session_cookie, user_agent):
         if not session_cookie:
@@ -31,6 +32,9 @@ class FakeAuth:
         if not csrf_token:
             raise AuthenticationError("Missing, invalid, or expired CSRF token.", 400)
         return user
+
+    def check_can_moderate(self, session_cookie, user_agent, user_id):
+        return self.check_reply
 
     def suspend_user(self, session_cookie, user_agent, csrf_token, user_id):
         self.suspended.append(user_id)
@@ -178,7 +182,7 @@ def test_ticket_detail_has_reports_with_message_copies(client):
 
 def test_ticket_shows_other_tickets_about_the_same_user(client):
     old = report(client, targetId="old", reason="spam")
-    post(client, f"/tickets/{old['ticketId']}/status", {"status": "resolved", "suspendUser": True, "note": "private"})
+    post(client, f"/tickets/{old['ticketId']}/status", {"status": "resolved", "action": "suspend", "note": "private"})
     report(client, targetId="someone-else", reportedUserId="tutor-2")
     current = report(client, targetId="new")
 
@@ -318,7 +322,7 @@ def test_invalid_status_changes_are_rejected(client, body):
 
 def test_resolving_can_suspend_the_reported_user(client, auth):
     filed = report(client)
-    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", "suspendUser": True})
+    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", "action": "suspend"})
     assert response.status_code == 200
     assert response.json["resolution"]["suspendedUser"] is True
     assert auth.suspended == ["tutor-1"]
@@ -326,7 +330,7 @@ def test_resolving_can_suspend_the_reported_user(client, auth):
 
 def test_only_resolving_can_suspend(client, auth):
     filed = report(client)
-    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "dismissed", "suspendUser": True})
+    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "dismissed", "action": "suspend"})
     assert response.status_code == 400
     assert auth.suspended == []
 
@@ -337,7 +341,7 @@ def test_only_resolving_can_suspend(client, auth):
 def test_failed_suspension_leaves_the_ticket_open(client, auth, reply, status):
     auth.suspend_reply = reply
     filed = report(client)
-    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", "suspendUser": True})
+    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", "action": "suspend"})
     assert response.status_code == status
     assert response.json["error"].startswith("Ticket not changed")
     assert ticket(client, filed["ticketId"])["status"] == "open"

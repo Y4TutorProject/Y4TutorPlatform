@@ -167,13 +167,16 @@ These routes require `platform_admin` and return HTTP 403 for other accounts:
 moderation service calls it when an admin resolves a ticket and chooses to
 suspend the reported user. It needs a users-session CSRF token.
 
-| Signed-in account | Can suspend |
+`GET /users/<user_id>/can-moderate` checks the same rules without changing the
+account. The moderation service calls it before warning or muting someone.
+
+| Signed-in account | Can warn, mute or suspend |
 |---|---|
 | `platform_admin` | Any account except platform admins |
 | `college_admin` | Students and tutors in their own college. Other colleges' accounts return 404; admins return 403 |
 | Anyone else | Nobody (403) |
 
-Nobody can suspend their own account. A suspended account is signed out on its
+Nobody can act against their own account. A suspended account is signed out on its
 next request and cannot sign in again.
 
 ## Username selection
