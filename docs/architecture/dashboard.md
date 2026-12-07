@@ -198,6 +198,10 @@ have a reply box in place of these options. Reports also show
 from there. Escalated tickets stay visible to the college but cannot
 be changed there.
 
+Below the tickets, **Muted users** lists everyone muted in the admin's college, or
+in every college for platform admins. Admins can open the ticket or unmute the
+person early.
+
 ## Notices from admins
 
 `moderation_notices.js` is loaded by `dashboard_base.html`. It shows the signed-in

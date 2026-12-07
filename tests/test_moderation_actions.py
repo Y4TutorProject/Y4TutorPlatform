@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from test_moderation_svc import SECRET, dao  # noqa: F401
-from test_moderation_tickets import CSRF, PLATFORM_ADMIN, auth, client, post, report, ticket  # noqa: F401
+from test_moderation_tickets import COLLEGE_ADMIN, CSRF, OTHER_ADMIN, PLATFORM_ADMIN, STUDENT, auth, client, post, report, ticket  # noqa: F401
 
 REPORTED = {"id": "tutor-1", "username": "tutor", "roles": ["tutor"], "college_id": "college-1", "email_verified": True}
 
@@ -106,4 +106,66 @@ def test_platform_admins_can_act_on_escalated_tickets(client, auth):
     post(client, f"/tickets/{filed['ticketId']}/escalate")
     auth.user = PLATFORM_ADMIN
     assert resolve(client, filed, action="mute", muteDays=1, userMessage="x").status_code == 200
+    assert muted_until(client)
+
+
+# Listing and ending mutes
+
+def mute(client, days=7, **changes):
+    filed = report(client, **changes)
+    assert resolve(client, filed, action="mute", muteDays=days, userMessage="No spam.").status_code == 200
+    return filed
+
+
+def muted_users(client):
+    response = client.get("/mutes")
+    assert response.status_code == 200, response.json
+    return [person["userId"] for person in response.json["mutes"]]
+
+
+def test_admins_see_muted_users_they_are_responsible_for(client, auth, dao):
+    filed = mute(client, reportedUsername="tutor")
+    resolve(client, report(client, targetId="warned", reportedUserId="tutor-3"), action="warn", userMessage="x")
+    auth.user = OTHER_ADMIN
+    mute(client, days=30, targetId="b", reportedUserId="tutor-2", collegeId="college-2")
+    assert muted_users(client) == ["tutor-2"]
+    auth.user = PLATFORM_ADMIN
+    assert muted_users(client) == ["tutor-2", "tutor-1"]
+    auth.user = COLLEGE_ADMIN
+    (person,) = client.get("/mutes").json["mutes"]
+    assert (person["username"], person["collegeId"], person["ticketId"], person["message"], person["mutedByUsername"]) == (
+        "tutor", "college-1", filed["ticketId"], "No spam.", "admin1")
+    assert person["mutedUntil"] == muted_until(client)
+
+    dao.sanctions.update_many({}, {"$set": {"expiresAt": "2026-01-01T00:00:00+00:00"}})
+    assert muted_users(client) == []
+
+
+@pytest.mark.parametrize("admin", [COLLEGE_ADMIN, PLATFORM_ADMIN])
+def test_unmuting_ends_every_mute_and_is_recorded(client, auth, admin):
+    filed = mute(client, days=1)
+    mute(client, days=30, targetId="again")
+    assert muted_users(client) == ["tutor-1"]  # listed once
+    auth.user = admin
+    assert post(client, "/mutes/tutor-1/end").status_code == 200
+    assert muted_until(client) is None
+    assert muted_users(client) == []
+    resolution = ticket(client, filed["ticketId"])["resolution"]
+    assert resolution["unmutedAt"] and resolution["unmutedByUsername"] == admin["username"]
+    assert post(client, "/mutes/tutor-1/end").status_code == 404
+    auth.user = REPORTED
+    assert client.get("/sanctions/me").json["mute"] is None
+
+
+def test_only_the_right_admins_can_unmute(client, auth):
+    mute(client)
+    assert client.post("/mutes/tutor-1/end", json={}).status_code == 400  # needs a CSRF token
+    auth.user = OTHER_ADMIN
+    assert post(client, "/mutes/tutor-1/end").status_code == 404
+    for user in (STUDENT, REPORTED):
+        auth.user = user
+        assert client.get("/mutes").status_code == 403
+        assert post(client, "/mutes/tutor-1/end").status_code == 403
+    auth.user = {**COLLEGE_ADMIN, "id": "tutor-1"}  # a muted admin
+    assert post(client, "/mutes/tutor-1/end").status_code == 403
     assert muted_until(client)

@@ -14,7 +14,7 @@ from moderation_svc.objects.ReportSource import ReportSource
 from moderation_svc.objects.ReportStatus import ReportStatus
 from moderation_svc.sanctions import register_sanction_routes
 from moderation_svc.tickets import add_report_to_ticket, register_ticket_routes
-from moderation_svc.users_auth import AuthenticationError, UsersAuthClient
+from moderation_svc.users_auth import AuthenticationError, UsersAuthClient, admin_college
 
 REQUIRED_FIELDS = ["source", "reporterId", "reportedUserId", "targetId", "reason"]
 MAX_DETAILS_LENGTH = 1000
@@ -160,18 +160,9 @@ def create_app(config=None, dao=None, auth_client=None):
         return jsonify({**filed, "ticketId": ticket_id}), 201
 
     def _admin_scope():
-        """Return the college an admin may see reports for, or None for every college.
-
-        A college admin's college_id is only set once the college service has
-        confirmed they own that college, so it can be used here.
-        """
-        user = auth.authenticate(request.cookies.get("tutor_session"), request.headers.get("User-Agent", ""))
-        roles = user.get("roles") or []
-        if "platform_admin" in roles:
-            return None
-        if "college_admin" in roles and user.get("college_id"):
-            return user["college_id"]
-        raise AuthenticationError("Administrator access required.", 403)
+        """Return the college an admin may see reports for, or None for every college."""
+        return admin_college(auth.authenticate(
+            request.cookies.get("tutor_session"), request.headers.get("User-Agent", "")))
 
     @app.route('/reports', methods=['GET'])
     def list_reports():

@@ -1850,6 +1850,84 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/moderation/mutes:
+    get:
+      tags:
+      - Moderation
+      summary: List muted users
+      operationId: listMutes
+      description: College admins see people muted in their college. Platform admins see every college.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Everyone muted now, the mute that ends last first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mutes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId:
+                          type: string
+                        username:
+                          type: [string, 'null']
+                        collegeId:
+                          type: [string, 'null']
+                        ticketId:
+                          type: string
+                        message:
+                          type: string
+                        mutedAt:
+                          type: string
+                          format: date-time
+                        mutedUntil:
+                          type: string
+                          format: date-time
+                        mutedByUsername:
+                          type: [string, 'null']
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/moderation/mutes/{user_id}/end:
+    post:
+      tags:
+      - Moderation
+      summary: Unmute a user
+      operationId: endMute
+      description: Ends all of the user's mutes that the admin can see. Nobody can unmute themselves.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The user can send messages again.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  unmuted:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/moderation/sanctions/me:
     get:
       tags:
@@ -2624,6 +2702,12 @@ components:
             mutedUntil:
               type: [string, 'null']
               format: date-time
+            unmutedAt:
+              type: string
+              format: date-time
+              description: Only if an admin ended the mute early.
+            unmutedByUsername:
+              type: [string, 'null']
             suspendedUser:
               type: boolean
             at:

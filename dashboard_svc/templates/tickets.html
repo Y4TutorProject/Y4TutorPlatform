@@ -35,6 +35,12 @@
     <ul id="ticket-list" class="tickets-list" aria-label="Tickets"></ul>
     <div id="ticket-detail" class="ticket-detail" tabindex="-1" hidden></div>
   </div>
+  <section class="muted-users" aria-labelledby="muted-title">
+    <h2 id="muted-title">Muted users</h2>
+    <p class="mb-0">People who can't send messages{% if ticket_scope == "platform" %}, from all colleges{% else %} in your college{% endif %}. Mutes end by themselves, or you can unmute someone early.</p>
+    <p id="muted-status" class="tickets-status" role="status" aria-live="polite"></p>
+    <ul id="muted-list" class="tickets-list" aria-label="Muted users"></ul>
+  </section>
 </section>
 <script src="{{ url_for('static', filename='tickets.js') }}" defer></script>
 {% endblock %}

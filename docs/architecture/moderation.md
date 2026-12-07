@@ -203,9 +203,15 @@ admin's own session. The [rules](users.md#suspending-accounts) are the same for
 all three. If it refuses or fails, the ticket is not changed.
 
 Warnings and mutes are stored in the `sanctions` collection, with the ticket's
-ID. A mute ends by itself; there is no route to end one early. If someone has
-several, the one that ends last counts.
+ID. If someone has several mutes, the one that ends last counts. A mute ends by
+itself, or an admin can end it early. College admins see and unmute people muted
+on their college's tickets, including ones platform admins resolved; platform
+admins see and unmute everyone. Nobody can unmute themselves. The ticket's
+`resolution` records who unmuted them and when.
 
+- `GET /mutes` - everyone the admin can see who is muted now, listed once each.
+- `POST /mutes/<user_id>/end` - unmutes someone by ending all their mutes the
+  admin can see. Needs the CSRF token. Returns `404` if there are none.
 - `GET /sanctions/me` - the signed-in user's unread warnings and current mute.
 - `POST /sanctions/me/<id>/acknowledge` - marks their own warning as read. Needs
   the CSRF token.

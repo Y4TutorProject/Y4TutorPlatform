@@ -2,6 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 from flask import jsonify, request
 
+from moderation_svc.users_auth import admin_college
+
 MAX_USER_MESSAGE_LENGTH = 1000
 MUTE_DAYS = (1, 7, 30)
 ACTIONS = ("warn", "mute", "suspend")
@@ -48,7 +50,7 @@ def save_sanction(dao, ticket, action):
 
 
 def register_sanction_routes(app, dao, auth):
-    """Warnings and mutes, for the person they are about and for messaging (YGPT-113)."""
+    """Warnings and mutes, for the person they are about, admins and messaging (YGPT-113)."""
 
     def _now():
         return datetime.now(timezone.utc).isoformat()
@@ -72,6 +74,41 @@ def register_sanction_routes(app, dao, auth):
         if not dao.acknowledge_warning(sanction_id, user["id"], _now()):
             return jsonify({"error": "Warning not found"}), 404
         return jsonify({"acknowledged": True}), 200
+
+    @app.route('/mutes', methods=['GET'])
+    def list_mutes():
+        """Everyone muted now: in the admin's college, or in every college for platform admins."""
+        college = admin_college(auth.authenticate(
+            request.cookies.get("tutor_session"), request.headers.get("User-Agent", "")))
+        people = {}
+        for mute, ticket in dao.list_active_mutes(_now(), college):
+            # Someone muted more than once is listed once, with the mute that ends last.
+            people.setdefault(mute["userId"], {
+                "userId": mute["userId"],
+                "username": ticket.reportedUsername,
+                "collegeId": ticket.collegeId,
+                "ticketId": ticket.id,
+                "message": mute["message"],
+                "mutedAt": mute["createdAt"],
+                "mutedUntil": mute["expiresAt"],
+                "mutedByUsername": (ticket.resolution or {}).get("byUsername"),
+            })
+        return jsonify({"mutes": list(people.values())}), 200
+
+    @app.route('/mutes/<user_id>/end', methods=['POST'])
+    def end_mute(user_id):
+        """Unmute someone now. Ends all their mutes that this admin can see."""
+        user = auth.verify(request.cookies.get("tutor_session"), request.headers.get("User-Agent", ""),
+                           request.headers.get("X-CSRFToken"))
+        college = admin_college(user)
+        if user_id == user["id"]:
+            return jsonify({"error": "You cannot unmute yourself"}), 403
+        now = _now()
+        mutes = dao.list_active_mutes(now, college, user_id)
+        if not mutes:
+            return jsonify({"error": "This person is not muted"}), 404
+        dao.end_mutes([mute["id"] for mute, _ in mutes], now, user)
+        return jsonify({"unmuted": True}), 200
 
     @app.route('/internal/mutes', methods=['POST'])
     def check_mute():

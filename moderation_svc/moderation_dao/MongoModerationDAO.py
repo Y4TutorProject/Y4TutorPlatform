@@ -185,8 +185,30 @@ class MongoModerationDAO:
 
     def get_active_mute(self, user_id, now):
         """The mute that ends last, or None if this person is not muted at the ISO timestamp `now`."""
-        return self.sanctions.find_one({"userId": user_id, "type": "mute", "expiresAt": {"$gt": now}}, {"_id": 0},
+        return self.sanctions.find_one({"userId": user_id, "type": "mute", "expiresAt": {"$gt": now}, "endedAt": None}, {"_id": 0},
                                        sort=[("expiresAt", DESCENDING)])
+
+    def list_active_mutes(self, now, college_id=None, user_id=None):
+        """(mute, ticket) pairs for mutes still running, the one that ends last first.
+
+        A mute has its ticket's ID, and the ticket says which college it belongs
+        to. college_id limits the list to one college; None lists every college.
+        """
+        query = {"type": "mute", "expiresAt": {"$gt": now}, "endedAt": None}
+        if user_id is not None:
+            query["userId"] = user_id
+        mutes = list(self.sanctions.find(query, {"_id": 0}).sort("expiresAt", DESCENDING))
+        tickets = {"id": {"$in": [mute["id"] for mute in mutes]}}
+        if college_id is not None:
+            tickets["collegeId"] = college_id
+        found = {data["id"]: Ticket(data) for data in self.tickets.find(tickets, {"_id": 0, "active": 0})}
+        return [(mute, found[mute["id"]]) for mute in mutes if mute["id"] in found]
+
+    def end_mutes(self, mute_ids, now, admin) -> None:
+        """End these mutes now, and say so on their tickets."""
+        self.sanctions.update_many({"id": {"$in": mute_ids}}, {"$set": {"endedAt": now, "endedById": admin["id"]}})
+        self.tickets.update_many({"id": {"$in": mute_ids}}, {"$set": {
+            "resolution.unmutedAt": now, "resolution.unmutedByUsername": admin.get("username")}})
 
     def acknowledge_warning(self, sanction_id, user_id, now):
         """Mark this person's warning as read. Returns whether they have that warning."""

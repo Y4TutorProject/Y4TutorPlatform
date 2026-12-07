@@ -8,7 +8,7 @@ from moderation_svc.models.Ticket import Ticket
 from moderation_svc.objects.TicketLevel import TicketLevel
 from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES, TicketStatus
 from moderation_svc.sanctions import action_from_request, save_sanction
-from moderation_svc.users_auth import AuthenticationError
+from moderation_svc.users_auth import admin_college
 
 MAX_NOTE_LENGTH = 2000
 # What a ticket shows about the reported user's other tickets.
@@ -66,12 +66,7 @@ def register_ticket_routes(app, dao, auth):
         cookie, user_agent = _session()
         user = (auth.verify(cookie, user_agent, request.headers.get("X-CSRFToken")) if write
                 else auth.authenticate(cookie, user_agent))
-        roles = user.get("roles") or []
-        if "platform_admin" in roles:
-            return user, None
-        if "college_admin" in roles and user.get("college_id"):
-            return user, user["college_id"]
-        raise AuthenticationError("Administrator access required.", 403)
+        return user, admin_college(user)
 
     def _can_view(college, ticket):
         """College admins see all their college's tickets; platform admins see every ticket."""

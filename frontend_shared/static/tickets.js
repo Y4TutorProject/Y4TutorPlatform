@@ -8,10 +8,13 @@ document.addEventListener("DOMContentLoaded", () => {
   if (!section) return;
   const REPORTS = "/api/moderation/tickets";
   const HELP = "/api/moderation/help-tickets";
+  const MUTES = "/api/moderation/mutes";
   const list = document.getElementById("ticket-list");
   const detail = document.getElementById("ticket-detail");
   const status = document.getElementById("tickets-status");
   const filter = document.getElementById("ticket-status-filter");
+  const mutedList = document.getElementById("muted-list");
+  const mutedStatus = document.getElementById("muted-status");
   const isPlatform = section.dataset.scope === "platform";
   const STATUS_LABELS = { open: "Open", in_progress: "In progress", resolved: "Resolved", dismissed: "Dismissed" };
   const REASON_LABELS = { harassment: "Harassment", spam: "Spam", inappropriate: "Inappropriate", other: "Other" };
@@ -90,6 +93,51 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  async function loadMuted(message = "") {
+    try {
+      const { mutes } = await requestJSON(MUTES);
+      mutedList.replaceChildren(...mutes.map(mutedItem));
+      mutedStatus.textContent = message || (mutes.length ? "" : "Nobody is muted.");
+    } catch (error) {
+      mutedList.replaceChildren();
+      mutedStatus.textContent = errorMessage(error);
+      if (error.status === 401) window.location.replace("/login");
+    }
+  }
+
+  function mutedItem(mute) {
+    const name = person(mute.username, mute.userId);
+    const item = node("li", null, "muted-user");
+    const details = node("div", null, "muted-user-details");
+    const by = mute.mutedByUsername ? ` · Muted by ${mute.mutedByUsername}` : "";
+    details.append(node("strong", name), node("p", mute.message),
+      node("span", withCollege(`Until ${when(mute.mutedUntil)}${by}`, mute), "ticket-item-meta"));
+    const view = node("button", "View ticket", "btn btn-sm btn-outline-secondary");
+    view.type = "button";
+    view.setAttribute("aria-label", `View the ticket about ${name}`);
+    view.addEventListener("click", () => openTicket(REPORTS, mute.ticketId));
+    const unmute = node("button", "Unmute", "btn btn-sm btn-dark");
+    unmute.type = "button";
+    unmute.setAttribute("aria-label", `Unmute ${name}`);
+    unmute.addEventListener("click", async () => {
+      if (!window.confirm(`Unmute ${name}? They will be able to send messages straight away.`)) return;
+      unmute.disabled = true;
+      mutedStatus.textContent = "Saving…";
+      try {
+        await change(`${MUTES}/${encodeURIComponent(mute.userId)}/end`);
+        await loadMuted(`${name} can send messages again.`);
+      } catch (error) {
+        mutedStatus.textContent = errorMessage(error);
+        if (error.status === 401) window.location.replace("/login");
+        unmute.disabled = false;
+      }
+    });
+    const buttons = node("div", null, "ticket-buttons");
+    buttons.append(view, unmute);
+    item.append(details, buttons);
+    return item;
+  }
+
   function ticketItem(ticket) {
     const item = node("li");
     const button = node("button", null, "ticket-item");
@@ -162,7 +210,10 @@ document.addEventListener("DOMContentLoaded", () => {
   function outcomeText(resolution, name) {
     if (resolution.suspendedUser) return ` and suspended ${name}`;
     if (resolution.action === "warn") return ` and warned ${name}`;
-    if (resolution.action === "mute") return ` and muted ${name} until ${when(resolution.mutedUntil)}`;
+    if (resolution.action === "mute") {
+      const ended = resolution.unmutedAt ? `, unmuted early by ${resolution.unmutedByUsername || "an admin"} on ${when(resolution.unmutedAt)}` : "";
+      return ` and muted ${name} until ${when(resolution.mutedUntil)}${ended}`;
+    }
     return "";
   }
 
@@ -369,8 +420,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     buttons.append(button("Dismiss", "btn-outline-secondary",
       () => change(`${path}/status`, { status: "dismissed", note: text() })));
-    buttons.append(button("Resolve", "btn-dark",
-      () => change(`${path}/status`, { status: "resolved", note: text(), ...(userAction ? userAction.read() : {}) })));
+    buttons.append(button("Resolve", "btn-dark", async () => {
+      const chosen = userAction ? userAction.read() : {};
+      await change(`${path}/status`, { status: "resolved", note: text(), ...chosen });
+      if (chosen.action === "mute") loadMuted();
+    }));
 
     form.append(node("h4", "Actions"), label, note, ...(userAction ? userAction.parts : []), buttons, message);
     return form;
@@ -378,4 +432,5 @@ document.addEventListener("DOMContentLoaded", () => {
 
   filter.addEventListener("change", loadList);
   loadList();
+  loadMuted();
 });

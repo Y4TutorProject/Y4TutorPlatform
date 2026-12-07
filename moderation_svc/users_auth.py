@@ -11,6 +11,21 @@ class AuthenticationError(Exception):
         self.status = status
 
 
+def admin_college(user):
+    """The college an admin is limited to, or None for platform admins, who see every college.
+
+    A college admin's college_id is only set once the college service has
+    confirmed they own that college, so it can be used here. Raises
+    AuthenticationError with 403 for anyone else.
+    """
+    roles = user.get("roles") or []
+    if "platform_admin" in roles:
+        return None
+    if "college_admin" in roles and user.get("college_id"):
+        return user["college_id"]
+    raise AuthenticationError("Administrator access required.", 403)
+
+
 class NoRedirect(HTTPRedirectHandler):
     """Never follow redirects, so the session cookie is not sent anywhere else."""
 

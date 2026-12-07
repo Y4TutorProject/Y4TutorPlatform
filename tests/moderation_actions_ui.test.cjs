@@ -9,7 +9,8 @@ const REPORT = {
   reportCount: 1, reasons: ['spam'], reports: [], notes: [], history: [], createdAt: AT, updatedAt: AT, resolution: null,
 };
 const TICKETS = `<section id="tickets" data-scope="college"><select id="ticket-status-filter"><option value="">All</option></select>
-  <p id="tickets-status"></p><ul id="ticket-list"></ul><div id="ticket-detail" tabindex="-1" hidden></div></section>`;
+  <p id="tickets-status"></p><ul id="ticket-list"></ul><div id="ticket-detail" tabindex="-1" hidden></div>
+  <p id="muted-status"></p><ul id="muted-list"></ul></section>`;
 const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 
 async function load(script, body, reply) {
@@ -32,9 +33,10 @@ async function load(script, body, reply) {
   return { window, document: window.document, posts, click };
 }
 
-async function openReport(report = REPORT) {
+async function openReport(report = REPORT, mutes = []) {
   const page = await load('tickets.js', TICKETS, url => {
     if (url.includes('help-tickets')) return { tickets: [] };
+    if (url.includes('/mutes')) return url.endsWith('/end') ? (mutes = [], { unmuted: true }) : { mutes };
     return url.split('?')[0].endsWith('/tickets') ? { tickets: [report] } : report;
   });
   await page.click('tutor');
@@ -91,6 +93,28 @@ test('a resolved ticket and the history say what happened', async () => {
   assert.match(detail.textContent, /Resolved by admin and warned tutor/);
   assert.match(detail.textContent, /<b>Be polite<\/b>/);
   assert.match(document.querySelector('.ticket-history').textContent, /Muted/);
+});
+
+test('admins see who is muted and can unmute them', async () => {
+  const mute = { userId: 'u9', username: '<b>sam</b>', ticketId: 'r1', message: 'Spam', mutedUntil: AT, mutedByUsername: 'admin' };
+  const { window, document, posts, click } = await openReport(REPORT, [mute]);
+  const list = document.getElementById('muted-list');
+  assert.match(list.textContent, /<b>sam<\/b>.*Spam.*Until.*Muted by admin/);
+  window.confirm = () => false;
+  await click('Unmute');
+  assert.equal(posts.length, 0);
+  window.confirm = () => true;
+  await click('Unmute');
+  assert.deepEqual(posts, [{ url: '/api/moderation/mutes/u9/end', token: 'token', body: {} }]);
+  assert.equal(list.children.length, 0);
+  assert.match(document.getElementById('muted-status').textContent, /can send messages again/);
+});
+
+test('the list says when nobody is muted, and tickets say who unmuted someone', async () => {
+  const resolution = { byUsername: 'admin', action: 'mute', mutedUntil: AT, unmutedAt: AT, unmutedByUsername: 'boss', at: AT };
+  const { document } = await openReport({ ...REPORT, status: 'resolved', resolution });
+  assert.equal(document.getElementById('muted-status').textContent, 'Nobody is muted.');
+  assert.match(document.getElementById('ticket-detail').textContent, /muted tutor until .*, unmuted early by boss/);
 });
 
 const NOTICES = '<div id="moderation-notices" hidden></div>';
