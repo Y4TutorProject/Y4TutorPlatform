@@ -20,7 +20,6 @@
 </div></div>
 {% include '_lms_imported_data.html' %}
 <script src="{{ url_for('static', filename='lms_catalog.js') }}" defer></script>
-{% with ticket_scope="college" %}{% include "_tickets.html" %}{% endwith %}
 <section id="tutor-applications" class="card mt-4" data-college-id="{{ user.college_id }}" aria-labelledby="tutor-applications-title">
   <div class="card-body p-4">
     <h2 id="tutor-applications-title" class="h5">Manual module tutor applications</h2>

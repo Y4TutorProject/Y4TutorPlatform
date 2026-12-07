@@ -1,0 +1,56 @@
+{% extends "dashboard_base.html" %}
+{% block title %}Help{% endblock %}
+{% block body_class %}dashboard-page help-page{% endblock %}
+{% block head %}
+{{ super() }}
+<link rel="stylesheet" href="{{ url_for('static', filename='tickets.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='help.css') }}">
+{% endblock %}
+{% block dashboard_content %}
+<header class="dashboard-heading">
+  <h1>Help</h1>
+</header>
+
+{% if can_ask %}
+<section class="card help-section" aria-labelledby="help-ask-title">
+  <div class="card-body p-4">
+    <h2 id="help-ask-title">Raise a ticket with {{ helpers }}</h2>
+    <p>Replies appear on this page. To report a message, use <strong>Report</strong> in the chat instead.</p>
+    {% if can_manage_college %}
+    <p>Tickets from people in your college are in <a href="/tickets">Tickets</a>.</p>
+    {% endif %}
+    <form id="help-form">
+      <label class="form-label" for="help-subject">Subject</label>
+      <input class="form-control mb-3" id="help-subject" name="subject" maxlength="120" autocomplete="off" required>
+      <label class="form-label" for="help-message">What do you need help with?</label>
+      <textarea class="form-control mb-3" id="help-message" name="message" rows="5" maxlength="2000" required></textarea>
+      <button class="btn btn-dark" type="submit">Raise ticket</button>
+      <p id="help-form-status" class="mt-2 mb-0" role="status" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+
+<section class="card help-section" aria-labelledby="help-mine-title">
+  <div class="card-body p-4">
+    <h2 id="help-mine-title">Your tickets</h2>
+    <div class="help-filter">
+      <label class="form-label" for="help-filter">Show</label>
+      <select class="form-select" id="help-filter">
+        <option value="active">Open and in progress</option>
+        <option value="resolved">Resolved</option>
+        <option value="dismissed">Dismissed</option>
+        <option value="">All</option>
+      </select>
+    </div>
+    <p id="help-status" class="tickets-status" role="status" aria-live="polite"></p>
+    <div class="tickets-layout">
+      <ul id="help-list" class="tickets-list" aria-label="Your tickets"></ul>
+      <div id="help-detail" class="ticket-detail" tabindex="-1" hidden></div>
+    </div>
+  </div>
+</section>
+<script src="{{ url_for('static', filename='help.js') }}" defer></script>
+{% else %}
+<p>Your account needs to belong to a college before you can raise a ticket.</p>
+{% endif %}
+{% endblock %}
