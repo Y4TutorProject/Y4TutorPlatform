@@ -137,7 +137,7 @@ report returns its `ticketId`.
 |---|---|
 | `id` | UUID |
 | `source`, `targetId`, `chatId` | The reported message or review |
-| `reportedUserId`, `reportedUsername` | Who was reported |
+| `reportedUserId`, `reportedUsername` | Who was reported. A name missing from the report is looked up from the users API when an admin views it, and saved |
 | `collegeId` | College of the reports. Empty for reports with no college |
 | `level` | `college` while it is with the college's admins, `platform` once escalated or if it has no college |
 | `status` | `open`, `in_progress`, `resolved` or `dismissed` |
@@ -210,15 +210,14 @@ admins see and unmute everyone. Nobody can unmute themselves. The ticket's
 `resolution` records who unmuted them and when.
 
 - `GET /mutes` - everyone the admin can see who is muted now, listed once each.
-  A name missing from the report is looked up from the users API and saved on the
-  person's tickets.
 - `POST /mutes/<user_id>/end` - unmutes someone by ending all their mutes the
   admin can see. Needs the CSRF token. Returns `404` if there are none.
 - `GET /sanctions/me` - the signed-in user's unread warnings and current mute.
 - `POST /sanctions/me/<id>/acknowledge` - marks their own warning as read. Needs
   the CSRF token.
-- `POST /internal/mutes` - messaging sends `{"userId": "..."}`, signed like a
-  report, and gets `mutedUntil`, or `null` if they are not muted.
+- `POST /internal/can-send` - messaging sends `{"userId": "..."}`, signed like a
+  report, and gets `mutedUntil` and `suspendedAt`, the last time a ticket
+  suspended them. Each is `null` if it does not apply.
 
 ## Help tickets
 

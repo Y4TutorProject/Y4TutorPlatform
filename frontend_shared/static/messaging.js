@@ -388,7 +388,7 @@ function sendMessage() {
     sending = false;
     updateConnection();
     if (error || !result?.ok) {
-      showChatStatus(mutedText(result) || 'Delivery could not be confirmed. Check the conversation before trying again.');
+      showChatStatus(mutedText(result) || result?.error || 'Delivery could not be confirmed. Check the conversation before trying again.');
       return;
     }
     if (String(currentChatId) === String(sendingChatId) && msgInput.value === msg) msgInput.value = "";

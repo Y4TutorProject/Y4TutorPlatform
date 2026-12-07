@@ -282,7 +282,7 @@ These entries record implemented decisions. Reasons and alternatives were writte
 
 **Date:** 2026-12-07
 
-**Decision:** Resolving a ticket can warn, mute or suspend the reported user. Warnings and mutes are stored in `moderation_svc`, and messaging checks for a mute before each message. Mutes last 1, 7 or 30 days, and college or platform admins can end them early. If moderation cannot be reached, messages are still sent.
+**Decision:** Resolving a ticket can warn, mute or suspend the reported user. Warnings and mutes are stored in `moderation_svc`, and messaging checks for a mute or suspension before each message. Mutes last 1, 7 or 30 days, and college or platform admins can end them early. If moderation cannot be reached, messages are still sent.
 
 **Why:** They come from tickets, so they belong with them, and a mute applies straight away even if the person already has a chat open. Ending by date means nobody has to remember to lift one.
 

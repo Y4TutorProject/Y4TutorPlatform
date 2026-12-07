@@ -188,6 +188,12 @@ class MongoModerationDAO:
         return self.sanctions.find_one({"userId": user_id, "type": "mute", "expiresAt": {"$gt": now}, "endedAt": None}, {"_id": 0},
                                        sort=[("expiresAt", DESCENDING)])
 
+    def get_suspended_at(self, user_id):
+        """When a ticket last suspended this person, or None. They may have been reinstated since."""
+        ticket = self.tickets.find_one({"reportedUserId": user_id, "resolution.suspendedUser": True},
+                                       sort=[("resolution.at", DESCENDING)])
+        return ticket["resolution"]["at"] if ticket else None
+
     def list_active_mutes(self, now, college_id=None, user_id=None):
         """(mute, ticket) pairs for mutes still running, the one that ends last first.
 

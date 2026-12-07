@@ -47,12 +47,12 @@ def file_report(config, report):
     return _post(config, "/internal/reports", report)
 
 
-def get_muted_until(config, user_id):
-    """When this person's mute ends, or None if they are not muted.
+def get_send_blocks(config, user_id):
+    """What may stop this person sending: {mutedUntil, suspendedAt}, each None if it does not apply.
 
     Raises ModerationUnavailable if the service cannot say.
     """
-    status, body = _post(config, "/internal/mutes", {"userId": user_id}, timeout=2)
+    status, body = _post(config, "/internal/can-send", {"userId": user_id}, timeout=2)
     if status != 200:
-        raise ModerationUnavailable(f"Mute check returned {status}")
-    return body.get("mutedUntil")
+        raise ModerationUnavailable(f"Send check returned {status}")
+    return body

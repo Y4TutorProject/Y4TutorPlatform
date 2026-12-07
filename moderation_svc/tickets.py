@@ -7,7 +7,7 @@ from pymongo.errors import DuplicateKeyError
 from moderation_svc.models.Ticket import Ticket
 from moderation_svc.objects.TicketLevel import TicketLevel
 from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES, TicketStatus
-from moderation_svc.sanctions import action_from_request, save_sanction
+from moderation_svc.sanctions import action_from_request, find_username, save_sanction
 from moderation_svc.users_auth import admin_college
 
 MAX_NOTE_LENGTH = 2000
@@ -105,6 +105,13 @@ def register_ticket_routes(app, dao, auth):
             return None, f"note must be {MAX_NOTE_LENGTH} characters or fewer"
         return text, None
 
+    def _add_missing_names(tickets):
+        """Reports do not always include the reported person's name, so look up any that are missing."""
+        names = {user_id: find_username(dao, auth, user_id)
+                 for user_id in {ticket.reportedUserId for ticket in tickets if not ticket.reportedUsername}}
+        for ticket in tickets:
+            ticket.reportedUsername = ticket.reportedUsername or names[ticket.reportedUserId]
+
     @app.route('/tickets', methods=['GET'])
     def list_tickets():
         """Tickets for the admin: their college's, or every college's for platform admins."""
@@ -113,6 +120,7 @@ def register_ticket_routes(app, dao, auth):
         if status is not None and status not in {s.value for s in TicketStatus}:
             return jsonify({"error": f"status must be one of: {', '.join(s.value for s in TicketStatus)}"}), 400
         tickets = dao.list_tickets(college_id=college, status=status)
+        _add_missing_names(tickets)
         return jsonify({"tickets": [ticket.to_dict() for ticket in tickets]}), 200
 
     @app.route('/tickets/summary', methods=['GET'])
@@ -135,6 +143,7 @@ def register_ticket_routes(app, dao, auth):
         ticket = dao.get_ticket(ticket_id)
         if ticket is None or not _can_view(college, ticket):
             return jsonify({"error": "Ticket not found"}), 404
+        _add_missing_names([ticket])
         reports = [report.to_dict() for report in dao.list_reports_by_ids(ticket.reportIds)]
         history = [{field: other.to_dict()[field] for field in HISTORY_FIELDS}
                    for other in dao.list_tickets_about(ticket.reportedUserId, college) if other.id != ticket.id]

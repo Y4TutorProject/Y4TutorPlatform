@@ -16,12 +16,16 @@ def resolve(client, filed, **action):
     return post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", **action})
 
 
-def muted_until(client, user_id="tutor-1", secret=SECRET):
+def can_send(client, user_id="tutor-1", secret=SECRET):
     body = json.dumps({"userId": user_id}).encode()
     signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-    response = client.post("/internal/mutes", data=body, content_type="application/json",
+    response = client.post("/internal/can-send", data=body, content_type="application/json",
                            headers={"X-Moderation-Signature": signature})
-    return response.json["mutedUntil"] if response.status_code == 200 else response.status_code
+    return response.json if response.status_code == 200 else response.status_code
+
+
+def muted_until(client, user_id="tutor-1"):
+    return can_send(client, user_id)["mutedUntil"]
 
 
 def test_warning_is_shown_until_acknowledged(client, auth):
@@ -75,8 +79,16 @@ def test_longest_mute_counts(client):
     assert muted_until(client) == long.json["resolution"]["mutedUntil"]
 
 
-def test_mute_check_must_be_signed(client):
-    assert muted_until(client, secret="wrong") == 401
+def test_send_check_must_be_signed(client):
+    assert can_send(client, secret="wrong") == 401
+
+
+def test_send_check_includes_the_latest_suspension(client):
+    assert can_send(client) == {"mutedUntil": None, "suspendedAt": None}
+    resolve(client, report(client, targetId="a"), action="suspend")
+    latest = resolve(client, report(client, targetId="b"), action="suspend")
+    assert can_send(client) == {"mutedUntil": None, "suspendedAt": latest.json["resolution"]["at"]}
+    assert can_send(client, "student-1")["suspendedAt"] is None
 
 
 @pytest.mark.parametrize("body", [
@@ -177,4 +189,15 @@ def test_missing_names_are_looked_up_and_saved(client, auth):
     assert client.get("/mutes").json["mutes"][0]["username"] is None
     auth.check_reply = (200, {"user": {"id": "tutor-1", "username": "sam"}})
     assert client.get("/mutes").json["mutes"][0]["username"] == "sam"
+    assert ticket(client, filed["ticketId"])["reportedUsername"] == "sam"
+
+
+def test_tickets_get_missing_names(client, auth):
+    filed = report(client)
+    report(client, targetId="named", reportedUserId="tutor-2", reportedUsername="kept")
+    auth.check_reply = (403, {})
+    assert ticket(client, filed["ticketId"])["reportedUsername"] is None
+    auth.check_reply = (200, {"user": {"id": "tutor-1", "username": "sam"}})
+    assert {t["reportedUsername"] for t in client.get("/tickets").json["tickets"]} == {"sam", "kept"}
+    auth.check_reply = (503, {})  # saved, so not looked up again
     assert ticket(client, filed["ticketId"])["reportedUsername"] == "sam"

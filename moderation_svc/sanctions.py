@@ -49,6 +49,22 @@ def save_sanction(dao, ticket, action):
     return expires_at
 
 
+def find_username(dao, auth, user_id):
+    """Look up a reported person's name when their report had none, and save it on their tickets.
+
+    Uses the signed-in admin's session. Returns None if they may not see it or the lookup fails.
+    """
+    try:
+        code, body = auth.check_can_moderate(
+            request.cookies.get("tutor_session"), request.headers.get("User-Agent", ""), user_id)
+    except AuthenticationError:
+        return None
+    username = (body.get("user") or {}).get("username") if code == 200 else None
+    if username:
+        dao.set_reported_username(user_id, username)
+    return username
+
+
 def register_sanction_routes(app, dao, auth):
     """Warnings and mutes, for the person they are about, admins and messaging (YGPT-113)."""
 
@@ -75,18 +91,6 @@ def register_sanction_routes(app, dao, auth):
             return jsonify({"error": "Warning not found"}), 404
         return jsonify({"acknowledged": True}), 200
 
-    def _find_username(user_id):
-        """Look up a name missing from the report and save it, or return None if that fails."""
-        try:
-            code, body = auth.check_can_moderate(
-                request.cookies.get("tutor_session"), request.headers.get("User-Agent", ""), user_id)
-        except AuthenticationError:
-            return None
-        username = (body.get("user") or {}).get("username") if code == 200 else None
-        if username:
-            dao.set_reported_username(user_id, username)
-        return username
-
     @app.route('/mutes', methods=['GET'])
     def list_mutes():
         """Everyone muted now: in the admin's college, or in every college for platform admins."""
@@ -106,7 +110,7 @@ def register_sanction_routes(app, dao, auth):
                 "mutedByUsername": (ticket.resolution or {}).get("byUsername"),
             })
         for person in people.values():
-            person["username"] = person["username"] or _find_username(person["userId"])
+            person["username"] = person["username"] or find_username(dao, auth, person["userId"])
         return jsonify({"mutes": list(people.values())}), 200
 
     @app.route('/mutes/<user_id>/end', methods=['POST'])
@@ -124,12 +128,13 @@ def register_sanction_routes(app, dao, auth):
         dao.end_mutes([mute["id"] for mute, _ in mutes], now, user)
         return jsonify({"unmuted": True}), 200
 
-    @app.route('/internal/mutes', methods=['POST'])
-    def check_mute():
-        """Tell messaging whether someone is muted. Signed like reports."""
+    @app.route('/internal/can-send', methods=['POST'])
+    def check_can_send():
+        """Tell messaging about a mute or suspension that should stop someone sending. Signed like reports."""
         data = request.get_json(silent=True)
         user_id = data.get("userId") if isinstance(data, dict) else None
         if not isinstance(user_id, str) or not user_id:
             return jsonify({"error": "userId is required"}), 400
         mute = dao.get_active_mute(user_id, _now())
-        return jsonify({"mutedUntil": mute["expiresAt"] if mute else None}), 200
+        return jsonify({"mutedUntil": mute["expiresAt"] if mute else None,
+                        "suspendedAt": dao.get_suspended_at(user_id)}), 200

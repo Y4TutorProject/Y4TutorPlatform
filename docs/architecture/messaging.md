@@ -304,12 +304,17 @@ cookie in the browser. A backend-to-backend request does not automatically
 transfer that cookie to the browser. `SameSite=Lax` protects the cookie from
 most cross-site requests; it does not replace the dashboard signature.
 
-## Muted users
+## Muted and suspended users
 
 Before saving a message or file, the service asks
 [moderation](moderation.md#acting-against-the-reported-user) whether the sender
-is muted. If they are, the socket reply is `{"ok": false, "mutedUntil": "..."}`
-and uploads return `403` with `mutedUntil`. They can still read their chats.
+is muted or has been suspended. If they cannot send, the socket reply has
+`"ok": false` and an `error`, and uploads return `403`. Mutes also include
+`mutedUntil`. Muted users can still read their chats.
+
+A suspended user cannot open Messages, but may already have it open. The
+messaging session records when it was opened, and a suspension after that stops
+them sending. If they are reinstated, opening Messages again lets them send.
 
 If moderation does not answer within two seconds, the message is sent and a
 warning is logged, so an outage there does not stop everyone messaging.

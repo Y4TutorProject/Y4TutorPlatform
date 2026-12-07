@@ -15,7 +15,7 @@ from werkzeug.utils import secure_filename
 from dataload import get_last_read_message_id, mark_chat_read, dao
 from models.Chat import Chat
 from models.Message import Message
-from moderation_client import ModerationUnavailable, file_report, get_muted_until
+from moderation_client import ModerationUnavailable, file_report, get_send_blocks
 
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", 10 * 1024 * 1024))
 ALLOWED_FILE_MIME_TYPES = {
@@ -158,20 +158,25 @@ def create_app(config=None):
             })
         return payload
 
-    def _mute_error(user_id):
-        """The reply for someone an admin has muted, or None if they can send.
+    def _send_error(user_id):
+        """The reply for someone who is muted or suspended, or None if they can send.
 
         If moderation cannot be reached the message is allowed, so an outage
         there does not stop everyone messaging.
         """
         try:
-            muted_until = get_muted_until(app.config, user_id)
+            blocks = get_send_blocks(app.config, user_id)
         except ModerationUnavailable as error:
-            app.logger.warning("Could not check for a mute: %s", error)
+            app.logger.warning("Could not check whether a user can send: %s", error)
             return None
-        if not muted_until:
-            return None
-        return {"error": "An admin has muted your messages.", "mutedUntil": muted_until}
+        # A suspended person cannot open Messages again, but may have it open already. If they
+        # are reinstated, opening it starts a newer session and they can send.
+        suspended_at = blocks.get("suspendedAt")
+        if suspended_at and suspended_at > session.get("startedAt", ""):
+            return {"error": "Not sent. Your account has been suspended."}
+        if blocks.get("mutedUntil"):
+            return {"error": "An admin has muted your messages.", "mutedUntil": blocks["mutedUntil"]}
+        return None
 
     def _emit_message(chat, payload):
         for member_id in set(chat.members):
@@ -190,6 +195,8 @@ def create_app(config=None):
 
         session["user"] = user_id
         session["usernames"] = usernames
+        # The dashboard has just checked the account is active. See _send_error.
+        session["startedAt"] = datetime.now(timezone.utc).isoformat()
         # Saved so reports from this user reach their college's admins.
         college_id = request.get_json(silent=True)["user"].get("college_id")
         session["college"] = college_id if isinstance(college_id, str) and college_id else None
@@ -329,9 +336,9 @@ def create_app(config=None):
         ):
             return jsonify({"error": "Chat not found"}), 404
 
-        muted = _mute_error(user_id)
-        if muted:
-            return jsonify(muted), 403
+        blocked = _send_error(user_id)
+        if blocked:
+            return jsonify(blocked), 403
 
         upload = request.files.get("file")
         if upload is None or not upload.filename:
@@ -448,9 +455,9 @@ def create_app(config=None):
             or sender_id not in {_id(member_id) for member_id in chat.members}
         ):
             return
-        muted = _mute_error(sender_id)
-        if muted:
-            return {"ok": False, **muted}
+        blocked = _send_error(sender_id)
+        if blocked:
+            return {"ok": False, **blocked}
         new_message = Message({
             "id": dao.get_next_message_id(),
             "chatId": chat_id,
