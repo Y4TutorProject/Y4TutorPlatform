@@ -1,0 +1,247 @@
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from flask import jsonify, request
+
+from moderation_svc.models.HelpTicket import HelpTicket
+from moderation_svc.objects.TicketLevel import TicketLevel
+from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES, TicketStatus
+from moderation_svc.tickets import MAX_NOTE_LENGTH, NEXT_STATUSES
+from moderation_svc.users_auth import AuthenticationError
+
+MAX_SUBJECT_LENGTH = 120
+MAX_MESSAGE_LENGTH = 2000
+# Most help tickets one person can open in an hour.
+HELP_TICKET_LIMIT = 10
+HELP_TICKET_WINDOW = timedelta(hours=1)
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _text(data, field, limit, required=True):
+    """Return a trimmed string from the request body, or an error message."""
+    value = data.get(field) if isinstance(data, dict) else None
+    if value is None and not required:
+        return "", None
+    if value is not None and not isinstance(value, str):
+        return None, f"{field} must be a string"
+    value = (value or "").strip()
+    if required and not value:
+        return None, f"{field} is required"
+    if len(value) > limit:
+        return None, f"{field} must be {limit} characters or fewer"
+    return value, None
+
+
+def register_help_ticket_routes(app, dao, auth):
+    """Tickets people raise themselves: students with their college admins, college admins with platform admins.
+
+    Admins work on them the same way as tickets made from reports (tickets.py).
+    """
+
+    def _user(write=False):
+        """The signed-in user. Writes also check the users CSRF token."""
+        cookie, user_agent = request.cookies.get("tutor_session"), request.headers.get("User-Agent", "")
+        if write:
+            return auth.verify(cookie, user_agent, request.headers.get("X-CSRFToken"))
+        return auth.authenticate(cookie, user_agent)
+
+    def _is_platform_admin(user):
+        return "platform_admin" in (user.get("roles") or [])
+
+    def _is_college_admin(user):
+        return "college_admin" in (user.get("roles") or []) and bool(user.get("college_id"))
+
+    def _can_act(user, ticket):
+        """Whether this admin works on the ticket. Escalated tickets are read-only for colleges."""
+        if ticket.level == TicketLevel.PLATFORM:
+            return _is_platform_admin(user)
+        return _is_admin_of(user, ticket)
+
+    def _is_admin_of(user, ticket):
+        return (_is_college_admin(user) and not _is_platform_admin(user)
+                and ticket.collegeId == user["college_id"])
+
+    def _sees_as_admin(user, ticket):
+        """Platform admins see every ticket. A college keeps sight of ones it escalated, but a ticket
+        its own admin raised is only seen as the requester, without notes.
+        """
+        return _is_platform_admin(user) or _can_act(user, ticket) or (ticket.escalatedAt is not None and _is_admin_of(user, ticket))
+
+    def _find(user, ticket_id):
+        """The ticket, if this user raised it or sees it as an admin."""
+        ticket = dao.get_help_ticket(ticket_id)
+        if ticket and (ticket.requesterId == user["id"] or _sees_as_admin(user, ticket)):
+            return ticket
+        return None
+
+    def _not_found():
+        return jsonify({"error": "Help ticket not found"}), 404
+
+    def _finished(ticket):
+        return jsonify({"error": f"Ticket is already {ticket.status.value}"}), 409
+
+    def _to_change(ticket_id):
+        """Load a ticket the admin may change, or return an error response."""
+        user = _user(write=True)
+        ticket = _find(user, ticket_id)
+        if ticket is None:
+            return user, None, _not_found()
+        if not _can_act(user, ticket):
+            return user, None, (jsonify({"error": "Only the admins handling this ticket can change it"}), 403)
+        if ticket.status not in ACTIVE_STATUSES:
+            return user, None, _finished(ticket)
+        return user, ticket, None
+
+    def _save(user, ticket, changes, code=200, **added):
+        """Save a change and return the ticket, or 409 if someone else finished or escalated it first."""
+        updated = dao.update_help_ticket(ticket, changes, **added)
+        if updated is None:
+            return jsonify({"error": "This ticket has just been changed. Open it again."}), 409
+        return jsonify(_detail(user, updated)), code
+
+    def _entry(user, text, now):
+        return {"authorId": user["id"], "authorUsername": user.get("username"), "text": text, "createdAt": now}
+
+    def _detail(user, ticket):
+        """The ticket with its messages. Internal notes are only for admins, never the requester."""
+        detail = {**ticket.to_dict(), "canAct": _can_act(user, ticket)}
+        if not _sees_as_admin(user, ticket):
+            del detail["notes"]
+        return detail
+
+    @app.route('/help-tickets', methods=['POST'])
+    def open_help_ticket():
+        """Open a help ticket. The user's role decides who answers it, not the request."""
+        user = _user(write=True)
+        if _is_platform_admin(user):
+            return jsonify({"error": "Platform administrators cannot open help tickets"}), 403
+        if not user.get("college_id"):
+            return jsonify({"error": "Your account needs a college before you can ask for help"}), 403
+        data = request.get_json(silent=True)
+        subject, error = _text(data, "subject", MAX_SUBJECT_LENGTH)
+        if error:
+            return jsonify({"error": error}), 400
+        text, error = _text(data, "message", MAX_MESSAGE_LENGTH)
+        if error:
+            return jsonify({"error": error}), 400
+        since = (datetime.now(timezone.utc) - HELP_TICKET_WINDOW).isoformat()
+        if dao.count_help_tickets_since(user["id"], since) >= HELP_TICKET_LIMIT:
+            return jsonify({"error": "You have opened too many help tickets. Try again later."}), 429
+
+        now = _now()
+        ticket = HelpTicket({
+            "id": str(uuid.uuid4()),
+            "requesterId": user["id"],
+            "requesterUsername": user.get("username"),
+            "collegeId": user["college_id"],
+            "level": (TicketLevel.PLATFORM if _is_college_admin(user) else TicketLevel.COLLEGE).value,
+            "subject": subject,
+            "status": TicketStatus.OPEN.value,
+            "messages": [{**_entry(user, text, now), "fromAdmin": False}],
+            "createdAt": now,
+            "updatedAt": now,
+        })
+        dao.add_help_ticket(ticket)
+        return jsonify(_detail(user, ticket)), 201
+
+    @app.route('/help-tickets', methods=['GET'])
+    def list_help_tickets():
+        """Tickets the user raised, or with view=queue every one an admin can open, without messages or notes."""
+        user = _user()
+        view = request.args.get("view", "mine")
+        if view not in ("mine", "queue"):
+            return jsonify({"error": "view must be mine or queue"}), 400
+        status = request.args.get("status")
+        if status is not None and status not in {s.value for s in TicketStatus}:
+            return jsonify({"error": f"status must be one of: {', '.join(s.value for s in TicketStatus)}"}), 400
+        if view == "mine":
+            query = {"requesterId": user["id"]}
+        elif _is_platform_admin(user):
+            query = {}
+        elif _is_college_admin(user):
+            query = {"collegeId": user["college_id"],
+                     "$or": [{"level": TicketLevel.COLLEGE.value}, {"escalatedAt": {"$ne": None}},
+                             {"requesterId": user["id"]}]}
+        else:
+            raise AuthenticationError("Administrator access required.", 403)
+        if status is not None:
+            query["status"] = status
+        return jsonify({"tickets": [
+            {key: value for key, value in ticket.to_dict().items() if key not in ("messages", "notes")}
+            for ticket in dao.list_help_tickets(query)
+        ]}), 200
+
+    @app.route('/help-tickets/<ticket_id>', methods=['GET'])
+    def get_help_ticket(ticket_id):
+        """One ticket with its messages, for the person who raised it and the admins who handle it."""
+        user = _user()
+        ticket = _find(user, ticket_id)
+        return (jsonify(_detail(user, ticket)), 200) if ticket else _not_found()
+
+    @app.route('/help-tickets/<ticket_id>/replies', methods=['POST'])
+    def reply_to_help_ticket(ticket_id):
+        """Add a reply, which both the requester and the admins see."""
+        user = _user(write=True)
+        ticket = _find(user, ticket_id)
+        if ticket is None:
+            return _not_found()
+        is_requester = ticket.requesterId == user["id"]
+        if not is_requester and not _can_act(user, ticket):
+            return jsonify({"error": "Only the admins handling this ticket can reply"}), 403
+        if ticket.status not in ACTIVE_STATUSES:
+            return _finished(ticket)
+        text, error = _text(request.get_json(silent=True), "message", MAX_MESSAGE_LENGTH)
+        if error:
+            return jsonify({"error": error}), 400
+        now = _now()
+        return _save(user, ticket, {"updatedAt": now}, 201,
+                     message={**_entry(user, text, now), "fromAdmin": not is_requester})
+
+    @app.route('/help-tickets/<ticket_id>/notes', methods=['POST'])
+    def add_help_note(ticket_id):
+        """Add an internal note. Only admins see notes."""
+        user, ticket, error = _to_change(ticket_id)
+        if error:
+            return error
+        text, message = _text(request.get_json(silent=True), "note", MAX_NOTE_LENGTH)
+        if message:
+            return jsonify({"error": message}), 400
+        now = _now()
+        return _save(user, ticket, {"updatedAt": now}, 201, note=_entry(user, text, now))
+
+    @app.route('/help-tickets/<ticket_id>/status', methods=['POST'])
+    def change_help_status(ticket_id):
+        """Move a ticket on: in_progress, resolved or dismissed. Resolved and dismissed are final."""
+        user, ticket, error = _to_change(ticket_id)
+        if error:
+            return error
+        data = request.get_json(silent=True)
+        status = data.get("status") if isinstance(data, dict) else None
+        if status not in [s.value for s in NEXT_STATUSES] or status == ticket.status.value:
+            return jsonify({"error": "status must be in_progress, resolved or dismissed"}), 400
+        text, message = _text(data, "note", MAX_NOTE_LENGTH, required=False)
+        if message:
+            return jsonify({"error": message}), 400
+        now = _now()
+        changes = {"status": status, "updatedAt": now}
+        if status != TicketStatus.IN_PROGRESS.value:
+            changes["resolution"] = {"byId": user["id"], "byUsername": user.get("username"), "at": now}
+        return _save(user, ticket, changes, note=_entry(user, text, now) if text else None)
+
+    @app.route('/help-tickets/<ticket_id>/escalate', methods=['POST'])
+    def escalate_help_ticket(ticket_id):
+        """A college admin passes a ticket to platform admins."""
+        user, ticket, error = _to_change(ticket_id)
+        if error:
+            return error
+        if ticket.level != TicketLevel.COLLEGE:
+            return jsonify({"error": "Only college tickets can be escalated"}), 400
+        text, message = _text(request.get_json(silent=True), "note", MAX_NOTE_LENGTH, required=False)
+        if message:
+            return jsonify({"error": message}), 400
+        now = _now()
+        return _save(user, ticket, {"level": TicketLevel.PLATFORM.value, "escalatedAt": now, "updatedAt": now},
+                     note=_entry(user, text, now) if text else None)

@@ -1,14 +1,15 @@
 import os
-from pymongo import ASCENDING, DESCENDING, MongoClient
+from pymongo import ASCENDING, DESCENDING, MongoClient, ReturnDocument
 
 from moderation_svc.encryption import ContentCipher
+from moderation_svc.models.HelpTicket import HelpTicket
 from moderation_svc.models.Report import Report
 from moderation_svc.models.Ticket import Ticket
 from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES
 
 
 class MongoModerationDAO:
-    """MongoDB access for message reports and admin tickets."""
+    """MongoDB access for message reports, admin tickets and help tickets."""
 
     def __init__(self, uri=None, db_name=None, key=None):
         self.client = MongoClient(
@@ -18,6 +19,7 @@ class MongoModerationDAO:
         self.db = self.client[db_name or os.getenv("MONGO_DB_NAME", "moderation_db")]
         self.reports = self.db["reports"]
         self.tickets = self.db["tickets"]
+        self.help_tickets = self.db["help_tickets"]
         # The copy of the reported message is encrypted at rest with its own key.
         self.cipher = ContentCipher(key or os.environ.get("MODERATION_KEY"))
 
@@ -41,6 +43,11 @@ class MongoModerationDAO:
             [("source", ASCENDING), ("targetId", ASCENDING)],
             unique=True, partialFilterExpression={"active": True}, name="one_active_ticket_per_target",
         )
+        self.help_tickets.create_index([("id", ASCENDING)], unique=True)
+        # For a person's own help tickets and counting their recent ones.
+        self.help_tickets.create_index([("requesterId", ASCENDING), ("createdAt", ASCENDING)])
+        # For the admin queues.
+        self.help_tickets.create_index([("level", ASCENDING), ("collegeId", ASCENDING)])
 
     def add_report(self, report) -> None:
         """Add a new report to the database."""
@@ -127,13 +134,11 @@ class MongoModerationDAO:
             "$set": {"updatedAt": updated_at},
         })
 
-    def list_tickets(self, college_id=None, level=None, status=None):
-        """Tickets newest first. college_id and level narrow the list; None means any."""
+    def list_tickets(self, college_id=None, status=None):
+        """Tickets newest first. college_id limits the list to one college; None lists every college."""
         query = {}
         if college_id is not None:
             query["collegeId"] = college_id
-        if level is not None:
-            query["level"] = level
         if status is not None:
             query["status"] = status
         documents = self.tickets.find(query, {"_id": 0, "active": 0}).sort("updatedAt", DESCENDING)
@@ -146,4 +151,43 @@ class MongoModerationDAO:
             college = counts.setdefault(document.get("collegeId"), {"open": 0, "escalated": 0})
             college["open"] += 1
             college["escalated"] += document["level"] == "platform" and document.get("collegeId") is not None
+        active = {"status": {"$in": [s.value for s in ACTIVE_STATUSES]}}
+        for document in self.help_tickets.find(active, {"collegeId": 1, "escalatedAt": 1}):
+            college = counts.setdefault(document["collegeId"], {"open": 0, "escalated": 0})
+            college["open"] += 1
+            college["escalated"] += document.get("escalatedAt") is not None
         return counts
+
+    # Help tickets
+
+    def add_help_ticket(self, ticket) -> None:
+        self.help_tickets.insert_one(ticket.to_dict())
+
+    def get_help_ticket(self, ticket_id):
+        data = self.help_tickets.find_one({"id": ticket_id}, {"_id": 0})
+        return HelpTicket(data) if data else None
+
+    def list_help_tickets(self, query):
+        """Matching help tickets, most recently updated first, without their messages or notes."""
+        documents = self.help_tickets.find(query, {"_id": 0, "messages": 0, "notes": 0}).sort("updatedAt", DESCENDING)
+        return [HelpTicket(document) for document in documents]
+
+    def count_help_tickets_since(self, requester_id, since):
+        """How many help tickets this person has opened since the ISO timestamp `since`."""
+        return self.help_tickets.count_documents({"requesterId": requester_id, "createdAt": {"$gte": since}})
+
+    def update_help_ticket(self, ticket, changes, message=None, note=None):
+        """Change a ticket that is still active and with the same admins as when it was loaded.
+
+        Messages and notes are added rather than rewritten, so ones sent together are
+        all kept. Returns None if the ticket was finished or escalated in the meantime.
+        """
+        update = {"$set": changes}
+        added = {field: item for field, item in (("messages", message), ("notes", note)) if item}
+        if added:
+            update["$push"] = added
+        data = self.help_tickets.find_one_and_update(
+            {"id": ticket.id, "level": ticket.level.value, "status": {"$in": [s.value for s in ACTIVE_STATUSES]}},
+            update, return_document=ReturnDocument.AFTER,
+        )
+        return HelpTicket(data) if data else None

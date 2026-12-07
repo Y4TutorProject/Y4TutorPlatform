@@ -71,13 +71,11 @@ def register_ticket_routes(app, dao, auth):
         raise AuthenticationError("Administrator access required.", 403)
 
     def _can_view(college, ticket):
-        """College admins see all their college's tickets; platform admins see platform-level ones."""
-        if college is None:
-            return ticket.level == TicketLevel.PLATFORM
-        return ticket.collegeId == college
+        """College admins see all their college's tickets; platform admins see every ticket."""
+        return college is None or ticket.collegeId == college
 
     def _can_act(college, ticket):
-        """Only whoever the ticket is with can change it. Escalated tickets are read-only for colleges."""
+        """Only whoever the ticket is with can change it: the college's admins, or platform admins once escalated."""
         if college is None:
             return ticket.level == TicketLevel.PLATFORM
         return ticket.collegeId == college and ticket.level == TicketLevel.COLLEGE
@@ -89,7 +87,8 @@ def register_ticket_routes(app, dao, auth):
         if ticket is None or not _can_view(college, ticket):
             return user, None, (jsonify({"error": "Ticket not found"}), 404)
         if not _can_act(college, ticket):
-            return user, None, (jsonify({"error": "This ticket has been escalated to platform admins"}), 403)
+            holder = "the college's admins" if college is None else "platform admins"
+            return user, None, (jsonify({"error": f"This ticket is with {holder}"}), 403)
         if ticket.status not in ACTIVE_STATUSES:
             return user, None, (jsonify({"error": f"Ticket is already {ticket.status.value}"}), 409)
         return user, ticket, None
@@ -110,15 +109,12 @@ def register_ticket_routes(app, dao, auth):
 
     @app.route('/tickets', methods=['GET'])
     def list_tickets():
-        """Tickets for the admin: their college's, or platform-level ones for platform admins."""
+        """Tickets for the admin: their college's, or every college's for platform admins."""
         _, college = _admin()
         status = request.args.get("status")
         if status is not None and status not in {s.value for s in TicketStatus}:
             return jsonify({"error": f"status must be one of: {', '.join(s.value for s in TicketStatus)}"}), 400
-        if college is None:
-            tickets = dao.list_tickets(level=TicketLevel.PLATFORM.value, status=status)
-        else:
-            tickets = dao.list_tickets(college_id=college, status=status)
+        tickets = dao.list_tickets(college_id=college, status=status)
         return jsonify({"tickets": [ticket.to_dict() for ticket in tickets]}), 200
 
     @app.route('/tickets/summary', methods=['GET'])
