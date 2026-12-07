@@ -39,7 +39,9 @@ def test_check_and_suspend_follow_the_same_rules(app, client, people, who, expec
     assert client.get("/users/not-a-user/can-moderate").status_code == (403 if who == "student" else 404)
     dao = app.extensions["users_dao"]
     for name, status in expected.items():
-        assert client.get(f"/users/{people[name]}/can-moderate").status_code == status, name
+        response = client.get(f"/users/{people[name]}/can-moderate")
+        assert response.status_code == status, name
+        assert status != 200 or response.json["user"] == {"id": people[name], "username": name}
         assert dao.get_user(people[name]).status.value == "active"  # checking changes nothing
         assert post(client, f"/users/{people[name]}/suspend", {}).status_code == status, name
         assert dao.get_user(people[name]).status.value == ("suspended" if status == 200 else "active")

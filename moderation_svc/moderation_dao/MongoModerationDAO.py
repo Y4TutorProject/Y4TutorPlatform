@@ -204,6 +204,11 @@ class MongoModerationDAO:
         found = {data["id"]: Ticket(data) for data in self.tickets.find(tickets, {"_id": 0, "active": 0})}
         return [(mute, found[mute["id"]]) for mute in mutes if mute["id"] in found]
 
+    def set_reported_username(self, user_id, username) -> None:
+        """Add a reported person's name to their tickets that were filed without one."""
+        self.tickets.update_many({"reportedUserId": user_id, "reportedUsername": None},
+                                 {"$set": {"reportedUsername": username}})
+
     def end_mutes(self, mute_ids, now, admin) -> None:
         """End these mutes now, and say so on their tickets."""
         self.sanctions.update_many({"id": {"$in": mute_ids}}, {"$set": {"endedAt": now, "endedById": admin["id"]}})

@@ -568,6 +568,8 @@ paths:
                       id:
                         type: string
                         format: uuid
+                      username:
+                        type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

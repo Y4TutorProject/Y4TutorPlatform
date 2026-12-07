@@ -169,3 +169,12 @@ def test_only_the_right_admins_can_unmute(client, auth):
     auth.user = {**COLLEGE_ADMIN, "id": "tutor-1"}  # a muted admin
     assert post(client, "/mutes/tutor-1/end").status_code == 403
     assert muted_until(client)
+
+
+def test_missing_names_are_looked_up_and_saved(client, auth):
+    filed = mute(client)
+    auth.check_reply = (503, {})
+    assert client.get("/mutes").json["mutes"][0]["username"] is None
+    auth.check_reply = (200, {"user": {"id": "tutor-1", "username": "sam"}})
+    assert client.get("/mutes").json["mutes"][0]["username"] == "sam"
+    assert ticket(client, filed["ticketId"])["reportedUsername"] == "sam"

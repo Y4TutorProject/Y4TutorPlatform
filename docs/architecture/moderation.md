@@ -210,6 +210,8 @@ admins see and unmute everyone. Nobody can unmute themselves. The ticket's
 `resolution` records who unmuted them and when.
 
 - `GET /mutes` - everyone the admin can see who is muted now, listed once each.
+  A name missing from the report is looked up from the users API and saved on the
+  person's tickets.
 - `POST /mutes/<user_id>/end` - unmutes someone by ending all their mutes the
   admin can see. Needs the CSRF token. Returns `404` if there are none.
 - `GET /sanctions/me` - the signed-in user's unread warnings and current mute.

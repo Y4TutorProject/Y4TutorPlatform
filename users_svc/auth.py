@@ -248,11 +248,11 @@ def can_moderate(user_id):
     """Say whether the signed-in admin may warn or mute an account.
 
     Returns:
-        Response | tuple[Response, int]: The account's ID, 403 if not allowed, or
-            404 for an unknown account.
+        Response | tuple[Response, int]: The account's ID and username, 403 if not
+            allowed, or 404 for an unknown account.
     """
     target, denied = moderation_target(user_id)
-    return denied or jsonify(user={"id": str(target.id)})
+    return denied or jsonify(user={"id": str(target.id), "username": target.username})
 
 
 @auth.post("/users/<user_id>/suspend")

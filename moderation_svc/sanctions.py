@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import jsonify, request
 
-from moderation_svc.users_auth import admin_college
+from moderation_svc.users_auth import AuthenticationError, admin_college
 
 MAX_USER_MESSAGE_LENGTH = 1000
 MUTE_DAYS = (1, 7, 30)
@@ -75,6 +75,18 @@ def register_sanction_routes(app, dao, auth):
             return jsonify({"error": "Warning not found"}), 404
         return jsonify({"acknowledged": True}), 200
 
+    def _find_username(user_id):
+        """Look up a name missing from the report and save it, or return None if that fails."""
+        try:
+            code, body = auth.check_can_moderate(
+                request.cookies.get("tutor_session"), request.headers.get("User-Agent", ""), user_id)
+        except AuthenticationError:
+            return None
+        username = (body.get("user") or {}).get("username") if code == 200 else None
+        if username:
+            dao.set_reported_username(user_id, username)
+        return username
+
     @app.route('/mutes', methods=['GET'])
     def list_mutes():
         """Everyone muted now: in the admin's college, or in every college for platform admins."""
@@ -93,6 +105,8 @@ def register_sanction_routes(app, dao, auth):
                 "mutedUntil": mute["expiresAt"],
                 "mutedByUsername": (ticket.resolution or {}).get("byUsername"),
             })
+        for person in people.values():
+            person["username"] = person["username"] or _find_username(person["userId"])
         return jsonify({"mutes": list(people.values())}), 200
 
     @app.route('/mutes/<user_id>/end', methods=['POST'])
