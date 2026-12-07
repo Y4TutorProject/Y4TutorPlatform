@@ -8,6 +8,10 @@ from moderation_svc.models.Ticket import Ticket
 from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES
 
 
+# Shown to someone until they acknowledge it.
+NOTICE_TYPES = ["warn", "remove_tutor", "session_cancelled"]
+
+
 class MongoModerationDAO:
     """MongoDB access for message reports, admin tickets, help tickets, and warnings and mutes."""
 
@@ -179,8 +183,8 @@ class MongoModerationDAO:
         self.sanctions.replace_one({"id": sanction["id"]}, sanction, upsert=True)
 
     def list_unread_warnings(self, user_id):
-        """Warnings and tutor removals this person has not acknowledged, newest first."""
-        return list(self.sanctions.find({"userId": user_id, "type": {"$in": ["warn", "remove_tutor"]}, "acknowledgedAt": None}, {"_id": 0})
+        """Warnings, tutor removals and cancelled sessions this person has not acknowledged, newest first."""
+        return list(self.sanctions.find({"userId": user_id, "type": {"$in": NOTICE_TYPES}, "acknowledgedAt": None}, {"_id": 0})
                     .sort("createdAt", DESCENDING))
 
     def get_active_mute(self, user_id, now):
@@ -234,7 +238,7 @@ class MongoModerationDAO:
 
     def acknowledge_warning(self, sanction_id, user_id, now):
         """Mark this person's warning as read. Returns whether they have that warning."""
-        return self.sanctions.update_one({"id": sanction_id, "userId": user_id, "type": {"$in": ["warn", "remove_tutor"]}},
+        return self.sanctions.update_one({"id": sanction_id, "userId": user_id, "type": {"$in": NOTICE_TYPES}},
                                          {"$set": {"acknowledgedAt": now}}).matched_count == 1
 
     # Help tickets

@@ -18,8 +18,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     return box;
   }
 
+  function cancelledNotice(session) {
+    const start = new Date(session.startTime);
+    const time = Number.isNaN(start.getTime()) ? "" : ` on ${start.toLocaleString()}`;
+    const other = session.withUsername ? ` with ${session.withUsername}` : "";
+    return notice("info", "Your session was cancelled", `Your session${other}${time} will not go ahead.`);
+  }
+
   function warningNotice(warning) {
-    const box = notice("warning", warning.type === "remove_tutor" ? "An admin removed your tutor status" : "You have a warning from an admin", warning.message);
+    const box = warning.type === "session_cancelled" ? cancelledNotice(warning.session)
+      : notice("warning", warning.type === "remove_tutor" ? "An admin removed your tutor status" : "You have a warning from an admin", warning.message);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn btn-sm btn-dark mt-2";

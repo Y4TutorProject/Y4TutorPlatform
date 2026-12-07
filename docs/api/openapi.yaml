@@ -1007,6 +1007,71 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '403':
+          description: The student is suspended, banned or unknown.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The tutor is suspended, banned, removed or unknown.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The users service could not check the accounts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sessions/internal/cancel-upcoming:
+    post:
+      tags: [Sessions]
+      summary: Cancel someone's upcoming sessions
+      operationId: cancelUpcomingSessions
+      description: Called by moderation_svc after a ban or tutor removal. Safe to repeat for the same ticket.
+      security:
+      - ModerationSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, ticketId, tutorOnly]
+              properties:
+                userId:
+                  type: string
+                ticketId:
+                  type: string
+                tutorOnly:
+                  type: boolean
+                  description: Only cancel sessions they teach.
+      responses:
+        '200':
+          description: Every session cancelled for this ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Session'
+        '400':
+          description: A field is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid moderation signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/sessions/sessions/{session_id}:
     get:
       tags: [Sessions]
@@ -2276,9 +2341,17 @@ paths:
                           type: string
                         type:
                           type: string
-                          enum: [warn, remove_tutor]
+                          enum: [warn, remove_tutor, session_cancelled]
                         message:
-                          type: string
+                          type: [string, 'null']
+                        session:
+                          type: object
+                          description: Only for session_cancelled.
+                          properties:
+                            startTime:
+                              type: string
+                            withUsername:
+                              type: [string, 'null']
                         createdAt:
                           type: string
                           format: date-time
@@ -3034,6 +3107,9 @@ components:
               description: Only if an admin ended the mute early.
             unmutedByUsername:
               type: [string, 'null']
+            cancelledSessions:
+              type: integer
+              description: Upcoming sessions cancelled by a ban or tutor removal.
             undoneAt:
               type: string
               format: date-time

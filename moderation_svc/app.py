@@ -13,6 +13,7 @@ from moderation_svc.objects.ReportReason import ReportReason
 from moderation_svc.objects.ReportSource import ReportSource
 from moderation_svc.objects.ReportStatus import ReportStatus
 from moderation_svc.sanctions import register_sanction_routes
+from moderation_svc.sessions_client import SessionsClient
 from moderation_svc.tickets import add_report_to_ticket, register_ticket_routes
 from moderation_svc.users_auth import AuthenticationError, UsersAuthClient, admin_college
 
@@ -42,7 +43,7 @@ def _content_from_request(content, required):
     return {"text": text, "fileName": file_name or None, "sentAt": sent_at}, None
 
 
-def create_app(config=None, dao=None, auth_client=None):
+def create_app(config=None, dao=None, auth_client=None, sessions_client=None):
     """Create the moderation API. Tickets are added in YGPT-78."""
     app = Flask(__name__)
     app.config.from_mapping(
@@ -50,6 +51,8 @@ def create_app(config=None, dao=None, auth_client=None):
         # Check sessions through the gateway, like college_svc, so the users
         # service sees the same address the browser signed in from.
         USERS_API_URL=os.environ.get("USERS_API_URL", "http://gateway/api/users"),
+        # For cancelling sessions after a ban or tutor removal.
+        SESSIONS_API_URL=os.environ.get("SESSIONS_API_URL"),
         # Most reports one person can file in an hour.
         MODERATION_REPORT_LIMIT=int(os.environ.get("MODERATION_REPORT_LIMIT", "10")),
     )
@@ -64,6 +67,7 @@ def create_app(config=None, dao=None, auth_client=None):
         dao.setup_database()
     app.extensions["moderation_dao"] = dao
     auth = auth_client or UsersAuthClient(app.config["USERS_API_URL"])
+    sessions = sessions_client or SessionsClient(app.config["SESSIONS_API_URL"], app.config["MODERATION_SHARED_SECRET"])
 
     def _internal_request_is_trusted():
         """Messaging and reviews sign the request body, like the dashboard does for sessions."""
@@ -190,7 +194,7 @@ def create_app(config=None, dao=None, auth_client=None):
             return jsonify({"error": "Report not found"}), 404
         return jsonify(report.to_dict()), 200
 
-    register_ticket_routes(app, dao, auth)
+    register_ticket_routes(app, dao, auth, sessions)
     register_help_ticket_routes(app, dao, auth)
     register_sanction_routes(app, dao, auth)
 

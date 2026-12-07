@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from test_moderation_svc import SECRET, dao  # noqa: F401
-from test_moderation_tickets import COLLEGE_ADMIN, CSRF, OTHER_ADMIN, PLATFORM_ADMIN, STUDENT, auth, client, post, report, ticket  # noqa: F401
+from test_moderation_tickets import COLLEGE_ADMIN, CSRF, OTHER_ADMIN, PLATFORM_ADMIN, STUDENT, auth, client, post, report, sessions, ticket  # noqa: F401
 
 REPORTED = {"id": "tutor-1", "username": "tutor", "roles": ["tutor"], "college_id": "college-1", "email_verified": True}
 
@@ -293,3 +293,53 @@ def test_undo_is_checked(client, auth):
     auth.user = STUDENT
     assert client.get("/restrictions").status_code == 403
     assert post(client, "/restrictions/tutor-1/undo", {"type": "banned"}).status_code == 403
+
+
+# Cancelling sessions (YGPT-116)
+
+def session(session_id, tutor, student):
+    return {"id": session_id, "tutorId": tutor, "studentId": student, "startTime": "2030-01-01T10:00:00+00:00"}
+
+
+def test_ban_cancels_sessions_and_tells_the_other_person(client, auth, sessions):
+    sessions.cancelled = [session("x1", "tutor-1", "student-7"), session("x2", "tutor-8", "tutor-1")]
+    auth.check_reply = (200, {"user": {"username": "sam"}})
+    filed = report(client, reportedUsername=None)
+    assert resolve(client, filed, action="ban", note="private").json["resolution"]["cancelledSessions"] == 2
+    assert sessions.calls == [("tutor-1", filed["ticketId"], False)]
+    for user_id, session_id in (("student-7", "x1"), ("tutor-8", "x2")):
+        auth.user = {**REPORTED, "id": user_id}
+        (notice,) = client.get("/sanctions/me").json["warnings"]
+        assert (notice["id"], notice["type"], notice["message"]) == (session_id, "session_cancelled", None)
+        assert notice["session"] == {"startTime": "2030-01-01T10:00:00+00:00", "withUsername": "sam"}
+        assert post(client, f"/sanctions/me/{session_id}/acknowledge").status_code == 200
+        assert client.get("/sanctions/me").json["warnings"] == []
+
+
+def test_removed_tutors_only_lose_sessions_they_teach(client, sessions):
+    filed = report(client)
+    resolve(client, filed, action="remove_tutor", userMessage="x")
+    assert sessions.calls == [("tutor-1", filed["ticketId"], True)]
+
+
+@pytest.mark.parametrize("action", [{}, {"action": "suspend"}, {"action": "warn", "userMessage": "x"}])
+def test_other_outcomes_keep_sessions(client, sessions, action):
+    assert resolve(client, report(client), **action).json["resolution"]["cancelledSessions"] == 0
+    assert sessions.calls == []
+
+
+def test_refused_ban_keeps_sessions(client, auth, sessions):
+    auth.change_reply = (403, {"error": "No."})
+    assert resolve(client, report(client), action="ban").status_code == 403
+    assert sessions.calls == []
+
+
+def test_ticket_stays_open_to_retry_if_sessions_are_not_cancelled(client, sessions):
+    filed = report(client)
+    sessions.down = True
+    response = resolve(client, filed, action="ban")
+    assert response.status_code == 502
+    assert "Resolve the ticket again" in response.json["error"]
+    assert ticket(client, filed["ticketId"])["status"] == "open"
+    sessions.down = False
+    assert resolve(client, filed, action="ban").status_code == 200

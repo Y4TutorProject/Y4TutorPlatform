@@ -167,8 +167,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const name = person(restriction.username, restriction.userId);
     const { label, undo, question, done } = {
       suspended: { label: "Suspended", undo: "Lift suspension", question: `Lift ${name}'s suspension? They will be able to sign in again.`, done: `${name} can sign in again.` },
-      banned: { label: "Banned", undo: "Lift ban", question: `Lift ${name}'s ban? They will be able to sign in again.`, done: `${name} can sign in again.` },
-      tutor_removed: { label: "Tutor status removed", undo: "Restore tutor status", question: `Make ${name} a tutor again?`, done: `${name} is a tutor again.` },
+      banned: { label: "Banned", undo: "Lift ban", question: `Lift ${name}'s ban? They will be able to sign in again. Cancelled sessions stay cancelled.`, done: `${name} can sign in again.` },
+      tutor_removed: { label: "Tutor status removed", undo: "Restore tutor status", question: `Make ${name} a tutor again? Cancelled sessions stay cancelled.`, done: `${name} is a tutor again.` },
     }[restriction.type];
     const by = restriction.at ? `${restriction.byUsername ? `By ${restriction.byUsername} · ` : ""}${when(restriction.at)}` : "No ticket";
     const top = node("p");
@@ -256,8 +256,10 @@ document.addEventListener("DOMContentLoaded", () => {
   function outcomeText(resolution, name) {
     const undone = resolution.undoneAt ? `, undone by ${resolution.undoneByUsername || "an admin"} on ${when(resolution.undoneAt)}` : "";
     if (resolution.suspendedUser) return ` and suspended ${name}${undone}`;
-    if (resolution.action === "ban") return ` and banned ${name}${undone}`;
-    if (resolution.action === "remove_tutor") return ` and removed ${name}'s tutor status${undone}`;
+    const count = resolution.cancelledSessions;
+    const cancelled = count ? `, cancelling ${count} upcoming session${count === 1 ? "" : "s"}` : "";
+    if (resolution.action === "ban") return ` and banned ${name}${cancelled}${undone}`;
+    if (resolution.action === "remove_tutor") return ` and removed ${name}'s tutor status${cancelled}${undone}`;
     if (resolution.action === "warn") return ` and warned ${name}`;
     if (resolution.action === "mute") {
       const ended = resolution.unmutedAt ? `, unmuted early by ${resolution.unmutedByUsername || "an admin"} on ${when(resolution.unmutedAt)}` : "";
@@ -284,7 +286,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function userActionFields(name) {
     const action = choice("ticket-user-action", `When resolving, what should happen to ${name}?`, [
       ["", "No action"], ["warn", "Warn them"], ["mute", "Stop them sending messages"], ["suspend", "Suspend their account"],
-      ...(isPlatform ? [["remove_tutor", "Remove their tutor status"], ["ban", "Ban them from the platform"]] : []),
+      ...(isPlatform ? [["remove_tutor", "Remove their tutor status and cancel sessions they teach"], ["ban", "Ban them and cancel their sessions"]] : []),
     ]);
     const days = choice("ticket-mute-days", "For how long?", [["1", "1 day"], ["7", "7 days"], ["30", "30 days"]]);
     const label = node("label", `Message to ${name} (they will see this)`, "form-label mt-3");
@@ -312,7 +314,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (kind === "suspend" || kind === "ban") {
           const question = kind === "suspend"
             ? `Suspend ${name}'s account? They will be signed out and unable to sign in.`
-            : `Ban ${name} from the platform? They will be signed out and unable to sign in, and only platform admins can lift the ban.`;
+            : `Ban ${name} from the platform? They will be signed out and unable to sign in, and their upcoming sessions will be cancelled. Only platform admins can lift the ban.`;
           if (!window.confirm(question)) throw new Error("Not resolved.");
           return { action: kind };
         }

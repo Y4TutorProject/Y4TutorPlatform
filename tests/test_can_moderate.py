@@ -115,7 +115,8 @@ def test_removed_tutor_stays_removed_until_restored(app, people, monkeypatch):
     assert status == 200
     user = tutor.get("/users/me").json["user"]
     assert (user["roles"], user["tutor_removed"]) == (["student"], True)
-    assert act(platform, people, "tutor", "remove-tutor") == 409
+    assert act(platform, people, "tutor", "remove-tutor") == 200  # a retry is safe
+    assert act(platform, people, "student", "remove-tutor") == 409
 
     assert act(admin, people, "tutor", "restore-tutor") == 403
     assert act(platform, people, "tutor", "restore-tutor") == 200
@@ -156,3 +157,22 @@ def test_removed_tutor_lookup_needs_the_service_token(app, client, people):
     assert client.get(path.replace(COLLEGE_ID, OTHER_COLLEGE), headers=headers).json == {"user_ids": []}
     app.config["COLLEGE_SYNC_TOKEN"] = ""
     assert client.get(path, headers={"X-College-Sync-Token": ""}).status_code == 401
+
+
+def test_booking_restrictions_need_the_service_token(app, client, people):
+    app.config["COLLEGE_SYNC_TOKEN"] = "service-secret"
+    headers = {"X-College-Sync-Token": "service-secret"}
+
+    def restrictions(name):
+        return client.get(f"/internal/users/{people[name]}/restrictions", headers=headers).json
+
+    assert client.get(f"/internal/users/{people['tutor']}/restrictions").status_code == 401
+    assert client.get("/internal/users/unknown/restrictions", headers=headers).status_code == 404
+    platform, _ = sign_in(app, "platform")
+    act(platform, people, "student", "suspend")
+    act(platform, people, "elsewhere", "ban")
+    act(platform, people, "tutor", "remove-tutor")
+    assert restrictions("admin") == {"suspended": False, "tutor_removed": False}
+    assert restrictions("student") == {"suspended": True, "tutor_removed": False}
+    assert restrictions("elsewhere") == {"suspended": True, "tutor_removed": False}
+    assert restrictions("tutor") == {"suspended": False, "tutor_removed": True}

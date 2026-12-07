@@ -12,6 +12,9 @@ ACTIONS = ("warn", "mute", "suspend", "ban", "remove_tutor")
 ACCOUNT_CHANGES = {"suspend": "suspend", "ban": "ban", "remove_tutor": "remove-tutor"}
 # Suspended and banned people cannot sign in, so they get no message.
 MESSAGE_ACTIONS = ("warn", "mute", "remove_tutor")
+# A ban cancels all upcoming sessions, and removing tutor status the ones they teach. A
+# suspension can be lifted, so it keeps them.
+CANCELS_SESSIONS = ("ban", "remove_tutor")
 # Restrictions an admin can undo: the ticket action behind each, and the users API route that undoes it.
 RESTRICTIONS = {
     "suspended": ("suspend", "reinstate"),
@@ -60,6 +63,22 @@ def save_sanction(dao, ticket, action):
     return expires_at
 
 
+def save_session_notices(dao, ticket, sessions):
+    """Tell the other person in each cancelled session, without saying why it was cancelled."""
+    for session in sessions:
+        is_tutor = session["tutorId"] == ticket.reportedUserId
+        dao.save_sanction({
+            "id": session["id"],  # a session is cancelled once
+            "userId": session["studentId"] if is_tutor else session["tutorId"],
+            "type": "session_cancelled",
+            "message": None,
+            "session": {"startTime": session["startTime"], "withUsername": ticket.reportedUsername},
+            "createdAt": datetime.now(timezone.utc).isoformat(),
+            "expiresAt": None,
+            "acknowledgedAt": None,
+        })
+
+
 def find_username(dao, auth, user_id):
     """Look up a reported person's name when their report had none, and save it on their tickets.
 
@@ -84,11 +103,12 @@ def register_sanction_routes(app, dao, auth):
 
     @app.route('/sanctions/me', methods=['GET'])
     def my_sanctions():
-        """The signed-in user's unread warnings and current mute. Never says who reported them."""
+        """The signed-in user's unread notices and current mute. Never says who reported them."""
         user = auth.authenticate(request.cookies.get("tutor_session"), request.headers.get("User-Agent", ""))
         mute = dao.get_active_mute(user["id"], _now())
         return jsonify({
-            "warnings": [{field: warning[field] for field in ("id", "type", "message", "createdAt")}
+            "warnings": [{field: warning[field] for field in ("id", "type", "message", "createdAt", "session")
+                          if field in warning}
                          for warning in dao.list_unread_warnings(user["id"])],
             "mute": {field: mute[field] for field in ("message", "expiresAt")} if mute else None,
         }), 200

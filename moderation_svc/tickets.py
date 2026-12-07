@@ -7,7 +7,16 @@ from pymongo.errors import DuplicateKeyError
 from moderation_svc.models.Ticket import Ticket
 from moderation_svc.objects.TicketLevel import TicketLevel
 from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES, TicketStatus
-from moderation_svc.sanctions import ACCOUNT_CHANGES, MESSAGE_ACTIONS, action_from_request, find_username, save_sanction
+from moderation_svc.sanctions import (
+    ACCOUNT_CHANGES,
+    CANCELS_SESSIONS,
+    MESSAGE_ACTIONS,
+    action_from_request,
+    find_username,
+    save_sanction,
+    save_session_notices,
+)
+from moderation_svc.sessions_client import SessionsUnavailable
 from moderation_svc.users_auth import admin_college
 
 MAX_NOTE_LENGTH = 2000
@@ -55,7 +64,7 @@ def add_report_to_ticket(dao, report):
     return ticket.id
 
 
-def register_ticket_routes(app, dao, auth):
+def register_ticket_routes(app, dao, auth, sessions):
     """Admin routes for viewing and working on tickets (YGPT-106 to YGPT-108)."""
 
     def _session():
@@ -191,7 +200,7 @@ def register_ticket_routes(app, dao, auth):
         if message:
             return jsonify({"error": message}), 400
 
-        muted_until = None
+        muted_until, cancelled = None, []
         if action:
             # The users service decides whether this admin may act against the account.
             cookie, user_agent = _session()
@@ -203,6 +212,18 @@ def register_ticket_routes(app, dao, auth):
             if code != 200:
                 reason = body.get("error") or "The action could not be completed"
                 return jsonify({"error": f"Ticket not changed: {reason}"}), code if code in (403, 404, 409) else 502
+            if action["type"] in CANCELS_SESSIONS:
+                try:
+                    cancelled = sessions.cancel_upcoming(ticket.reportedUserId, ticket.id,
+                                                         tutor_only=action["type"] == "remove_tutor")
+                except SessionsUnavailable as error:
+                    # Leave the ticket open. Resolving it again repeats the same steps safely.
+                    app.logger.warning("Could not cancel sessions for ticket %s: %s", ticket.id, error)
+                    return jsonify({"error": "The account was changed, but their upcoming sessions could not be "
+                                             "cancelled. Resolve the ticket again to finish."}), 502
+                if cancelled:
+                    ticket.reportedUsername = ticket.reportedUsername or find_username(dao, auth, ticket.reportedUserId)
+                    save_session_notices(dao, ticket, cancelled)
             if action["type"] in MESSAGE_ACTIONS:
                 muted_until = save_sanction(dao, ticket, action)
 
@@ -216,6 +237,7 @@ def register_ticket_routes(app, dao, auth):
                                  "action": action["type"] if action else None,
                                  "userMessage": action["message"] if action else None,
                                  "mutedUntil": muted_until,
+                                 "cancelledSessions": len(cancelled),
                                  # Tickets resolved before warnings and mutes only have this.
                                  "suspendedUser": bool(action) and action["type"] == "suspend", "at": now}
             dao.close_reports(ticket.reportIds)
