@@ -179,8 +179,8 @@ class MongoModerationDAO:
         self.sanctions.replace_one({"id": sanction["id"]}, sanction, upsert=True)
 
     def list_unread_warnings(self, user_id):
-        """Warnings this person has not acknowledged, newest first."""
-        return list(self.sanctions.find({"userId": user_id, "type": "warn", "acknowledgedAt": None}, {"_id": 0})
+        """Warnings and tutor removals this person has not acknowledged, newest first."""
+        return list(self.sanctions.find({"userId": user_id, "type": {"$in": ["warn", "remove_tutor"]}, "acknowledgedAt": None}, {"_id": 0})
                     .sort("createdAt", DESCENDING))
 
     def get_active_mute(self, user_id, now):
@@ -189,10 +189,21 @@ class MongoModerationDAO:
                                        sort=[("expiresAt", DESCENDING)])
 
     def get_suspended_at(self, user_id):
-        """When a ticket last suspended this person, or None. They may have been reinstated since."""
-        ticket = self.tickets.find_one({"reportedUserId": user_id, "resolution.suspendedUser": True},
+        """When a ticket last suspended or banned this person, or None if it was undone."""
+        ticket = self.tickets.find_one({"reportedUserId": user_id, "resolution.undoneAt": None, "$or": [
+                                           {"resolution.suspendedUser": True}, {"resolution.action": "ban"}]},
                                        sort=[("resolution.at", DESCENDING)])
         return ticket["resolution"]["at"] if ticket else None
+
+    def mark_undone(self, user_id, actions, now, admin) -> None:
+        """Say on this person's tickets that these actions were undone, and stop showing them a notice."""
+        done = [{"resolution.action": {"$in": actions}}]
+        if "suspend" in actions:
+            done.append({"resolution.suspendedUser": True})
+        self.tickets.update_many({"reportedUserId": user_id, "resolution.undoneAt": None, "$or": done}, {"$set": {
+            "resolution.undoneAt": now, "resolution.undoneByUsername": admin.get("username")}})
+        self.sanctions.update_many({"userId": user_id, "type": {"$in": actions}, "acknowledgedAt": None},
+                                   {"$set": {"acknowledgedAt": now}})
 
     def list_active_mutes(self, now, college_id=None, user_id=None):
         """(mute, ticket) pairs for mutes still running, the one that ends last first.
@@ -223,7 +234,7 @@ class MongoModerationDAO:
 
     def acknowledge_warning(self, sanction_id, user_id, now):
         """Mark this person's warning as read. Returns whether they have that warning."""
-        return self.sanctions.update_one({"id": sanction_id, "userId": user_id, "type": "warn"},
+        return self.sanctions.update_one({"id": sanction_id, "userId": user_id, "type": {"$in": ["warn", "remove_tutor"]}},
                                          {"$set": {"acknowledgedAt": now}}).matched_count == 1
 
     # Help tickets

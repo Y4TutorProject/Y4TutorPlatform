@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documented bans, removing tutor status, undoing restrictions and decision log entry 025.
 - Documented warning and muting reported users, notices from admins, the mute check in messaging and decision log entry 024.
 - Added the messaging requirements to the Python test setup, and listed the messaging, moderation, ticket, suspension and sessions test files.
 - Documented moderation tickets, the Tickets section on both admin dashboards, account suspension and decision log entry 020.

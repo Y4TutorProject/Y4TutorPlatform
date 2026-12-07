@@ -192,7 +192,7 @@ details and a copy of the message, and the internal notes. Admins who can act
 on it can add a note, start working on it, dismiss or resolve it, and college
 admins can escalate it. Resolving can also warn the reported user, stop
 them sending messages for 1, 7 or 30 days, or suspend their account after a
-confirmation. Help tickets show their messages instead of reports, and
+confirmation. Platform admins can also remove tutor status or ban them. Help tickets show their messages instead of reports, and
 have a reply box in place of these options. Reports also show
 **Report history**, the other tickets about the same person, which can be opened
 from there. Escalated tickets stay visible to the college but cannot
@@ -200,7 +200,8 @@ be changed there.
 
 Below the tickets, **Muted users** lists everyone muted in the admin's college, or
 in every college for platform admins. Admins can open the ticket or unmute the
-person early.
+person early. A second list shows suspended and banned people and removed tutors,
+with a button to undo each one if the admin is allowed to.
 
 ## Notices from admins
 

@@ -22,6 +22,7 @@
       <div><dt>College admins</dt><dd>{{ summary.by_role.get('college_admin', 0) }}</dd></div>
       <div><dt>Platform admins</dt><dd>{{ summary.by_role.get('platform_admin', 0) }}</dd></div>
       <div><dt>Suspended accounts</dt><dd>{{ summary.by_status.get('suspended', 0) }}</dd></div>
+      <div><dt>Banned accounts</dt><dd>{{ summary.by_status.get('banned', 0) }}</dd></div>
       <div><dt>Colleges</dt><dd>{{ colleges | length }}</dd></div>
       <div><dt>Active colleges</dt><dd>{{ college_statuses.get('active', 0) }}</dd></div>
       <div><dt>Tickets with no college</dt><dd>{{ tickets_without_college if tickets_without_college is not none else '–' }}</dd></div>

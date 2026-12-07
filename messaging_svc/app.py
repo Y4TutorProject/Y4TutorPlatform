@@ -173,7 +173,7 @@ def create_app(config=None):
         # are reinstated, opening it starts a newer session and they can send.
         suspended_at = blocks.get("suspendedAt")
         if suspended_at and suspended_at > session.get("startedAt", ""):
-            return {"error": "Not sent. Your account has been suspended."}
+            return {"error": "Not sent. Your account has been suspended or banned."}
         if blocks.get("mutedUntil"):
             return {"error": "An admin has muted your messages.", "mutedUntil": blocks["mutedUntil"]}
         return None
