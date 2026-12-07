@@ -58,6 +58,7 @@ python3.12 -m venv .venv-matching
 | Tutor lookup and PWA | `test_dashboard_tutors.py`, `test_pwa.py` |
 | Messaging, files and message reports | `test_message_send.py`, `test_message_receipt.py`, `test_messaging_file_upload.py`, `test_messaging_file_download.py`, `test_messaging_file_encryption.py`, `test_message_report.py` |
 | Moderation reports, tickets and suspension | `test_moderation_svc.py`, `test_moderation_tickets.py`, `test_suspend_user.py` |
+| Help tickets | `test_help_tickets.py`, `test_help_page.py`, `help_ui.test.cjs` |
 | Sessions and session test controls | `test_sessions_svc.py`, `test_dashboard_sessions.py` |
 
 Tutor account-role tests cover existing approvals, login and authenticated-request

@@ -253,3 +253,27 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Keep the existing shape with potentially different keys for learning and teaching preferences.
 
 **Trade-off:** Requires migration of existing preference data to the new shape.
+
+## 022 - Help tickets share the report workflow but are stored separately
+
+**Date:** 2026-12-07
+
+**Decision:** Students raise help tickets with their college admins, and college admins raise them with platform admins. Admins work on them in the same list as reports, with the same statuses, notes and escalation, plus replies to the requester. They are stored in their own `help_tickets` collection in `moderation_svc`.
+
+**Why:** Admins should have one list and one way of working. A report ticket is about a reported user and is only read by admins, while a help ticket has no reported user and its requester reads the replies. Separate records and routes keep report evidence away from requesters.
+
+**Other options:** Store both as one ticket type, use messaging chats, or add another service.
+
+**Trade-off:** Two sets of similar routes, and the dashboard joins two lists. Nobody is notified of new tickets or replies yet.
+
+## 023 - Platform admins can read every ticket
+
+**Date:** 2026-12-07
+
+**Decision:** College and platform admins get a **Tickets** page in place of the dashboard sections. Platform admins see every college's tickets there, but can only change ones raised or escalated to them. This replaces the part of decision 020 that hid a college's tickets until they were escalated.
+
+**Why:** Platform admins need to see what is happening across colleges. Keeping a college's tickets read-only means each ticket still has one set of admins responsible for it.
+
+**Other options:** Keep tickets hidden until escalated, or let platform admins act on every ticket.
+
+**Trade-off:** Platform admins can read reported messages, help requests and notes from every college. The list is not split into pages yet.

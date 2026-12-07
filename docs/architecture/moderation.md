@@ -2,8 +2,9 @@
 
 `moderation_svc` stores reports about messages and reviews, and the admin
 tickets made from them. Other services file reports through a signed internal
-API. Admins work on tickets from the **Tickets** section of their dashboard,
-which calls this service through the gateway.
+API. Admins work on tickets from the **Tickets** page,
+which calls this service through the gateway. The service also stores
+[help tickets](#help-tickets), which people raise themselves.
 
 From Docker containers use `http://moderation_svc:5000`. From the host machine
 use `http://localhost:5057`. Through the gateway the API is at `/api/moderation/`.
@@ -64,6 +65,13 @@ loads with `content` set to `null`.
 | `POST` | `/tickets/<id>/notes` | `201` with the ticket after adding an internal note |
 | `POST` | `/tickets/<id>/status` | `200` after moving the ticket to `in_progress`, `resolved` or `dismissed` |
 | `POST` | `/tickets/<id>/escalate` | `200` after a college admin passes the ticket to platform admins |
+| `POST` | `/help-tickets` | `201` with the new help ticket, `400`, `403` if the account has nobody to ask, or `429` if over the limit |
+| `GET` | `/help-tickets` | `200` with the help tickets the user raised, or with `view=queue` every one an admin can open. Optional `status` filter |
+| `GET` | `/help-tickets/<id>` | `200` with the help ticket, its messages and `canAct`, or `404` |
+| `POST` | `/help-tickets/<id>/replies` | `201` with the help ticket after adding a reply, or `409` if it is finished |
+| `POST` | `/help-tickets/<id>/notes` | `201` with the help ticket after adding an internal note |
+| `POST` | `/help-tickets/<id>/status` | `200` after moving the help ticket to `in_progress`, `resolved` or `dismissed` |
+| `POST` | `/help-tickets/<id>/escalate` | `200` after a college admin passes the help ticket to platform admins |
 | `GET` | `/health` | `200` with `{"status": "healthy"}` |
 
 Every path under `/internal/` needs `X-Moderation-Signature`: the HMAC-SHA256
@@ -144,11 +152,11 @@ report returns its `ticketId`.
 | Account | Sees | Can change |
 |---|---|---|
 | `college_admin` with a college | Every ticket for their college, including escalated ones | Their college's tickets that are not escalated |
-| `platform_admin` | Escalated tickets and tickets with no college | The same tickets |
+| `platform_admin` | Every ticket from every college | Escalated tickets and tickets with no college |
 | Anyone else | `403` | Nothing |
 
-A ticket the admin cannot see returns `404`. Changing a ticket that has been
-escalated away from the college returns `403`, and changing a resolved or
+A ticket the admin cannot see returns `404`. Changing a ticket that is with the
+other admins returns `403`, and changing a resolved or
 dismissed ticket returns `409`. `GET /tickets/<id>` includes `canAct`, which the
 dashboard uses to show or hide the actions.
 
@@ -175,16 +183,56 @@ service does.
 Reports filed before tickets existed have no ticket. They can still be read at
 `/reports`.
 
+## Help tickets
+
+Help tickets are raised by people themselves from the **Help** page. Admins work
+on them in the same **Tickets** list as reports, with the same statuses, internal
+notes and escalation. Admins can also reply to the person who raised the ticket.
+Nobody is reported, so there is no option to suspend.
+
+| Who raises it | Who handles it |
+|---|---|
+| Student, tutor or lecturer with a college | That college's admins (`level` is `college`) |
+| `college_admin` with a college | Platform admins (`level` is `platform`) |
+| `platform_admin`, or an account with no college | Cannot raise one; returns `403` |
+
+The service sets the level and college from the signed-in account, so a request
+cannot choose them. The person who raised a ticket can read it and reply, but
+never sees its notes. Escalating moves it to platform admins; the college can
+still read it but not change it. Platform admins can read every help ticket and
+its notes, but only change ones raised or escalated to them. Anyone else gets
+`404`.
+
+| Field | Notes |
+|---|---|
+| `id` | UUID |
+| `requesterId`, `requesterUsername` | Who raised it |
+| `collegeId` | The requester's college |
+| `level` | `college` or `platform` |
+| `subject` | Up to 120 characters |
+| `status` | `open`, `in_progress`, `resolved` or `dismissed` |
+| `messages` | The request and its replies: `text` (up to 2000 characters), `authorId`, `authorUsername`, `fromAdmin` and `createdAt`. Left out of lists |
+| `notes` | Internal notes, as on report tickets. Left out of lists and for the requester |
+| `escalatedAt` | When a college admin escalated it |
+| `resolution` | Who resolved or dismissed it, and when |
+| `createdAt`, `updatedAt` | UTC timestamps |
+
+Resolved and dismissed are final, and end replies. Each person can raise 10 help
+tickets in any rolling hour. Changes need the users-session CSRF token. If
+another admin finishes or escalates a ticket first, the change returns `409`.
+`/tickets/summary` counts help tickets as well as report tickets.
+
 ## Database
 
 `moderation_db` runs on host port 27022 and stores its files in
-`moderation_svc/moderation_db_data/`. On startup the service creates two
+`moderation_svc/moderation_db_data/`. On startup the service creates three
 collections, each with a unique index on `id`:
 
 | Collection | Holds |
 |---|---|
 | `reports` | Filed reports |
 | `tickets` | Admin tickets made from reports |
+| `help_tickets` | Help tickets, their replies and notes |
 
 ## Environment
 
@@ -219,5 +267,5 @@ without the same key.
 ## Tests
 
 ```sh
-.venv-auth/bin/python -m pytest tests/test_moderation_svc.py -q
+.venv-auth/bin/python -m pytest tests/test_moderation_svc.py tests/test_moderation_tickets.py tests/test_help_tickets.py -q
 ```

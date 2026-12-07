@@ -56,6 +56,8 @@ They are not rendered on their own.
 - `lecturer_applications.html` - tutor application review page.
 - `account.html` - account details (username, email) and the preference set for the active role (teaching for an active tutor, otherwise learning), with availability and location and an edit link carrying the matching `type`.
 - `preferences.html` - one form for learning or teaching preferences: 0-10 sliders for the four styles, plus availability (morning, afternoon, evening, flexible) and location (in person, online, flexible) choices styled as buttons. The `type` query value selects which kind it edits, and the form shows that set's saved values.
+- `help.html` - form to raise a ticket, and the user's own tickets. See [Help page](#help-page).
+- `tickets.html` - every ticket a college or platform admin can see. See [Tickets](#tickets).
 - `choose_username.html` - first-time username selection form.
 - `messaging.html` - messaging page extending `dashboard_base.html`: chat list sidebar, conversation area, and message input. It opens a particular chat on load when the `openChat` parameter is set.
 
@@ -68,7 +70,6 @@ They are not rendered on their own.
 - `_lms_settings.html` - admin form to save the college's LMS connection and run a sync.
 - `_lms_imported_data.html` - admin table of the data imported from the LMS.
 - `_tutor_reviews.html` - tutor application review controls used by lecturer pages.
-- `_tickets.html` - moderation tickets list and detail, used by the admin and platform dashboards. Set `ticket_scope` to `college` or `platform` when including it. See [Tickets](#tickets).
 - `_lms_profile.html` - LMS profile information partial; no current dashboard template includes it.
 
 ## Routes
@@ -86,6 +87,7 @@ the route blueprints on the app. Dashboard routes use `@login_required` from
 - `lecturer.py` - loads teaching modules and renders the lecturer dashboard. It defines no routes; `dashboard.py` and `student.py` call it.
 - `roles.py` - selects the active student or tutor role and determines which roles can be switched.
 - `platform.py` - `/platform-dashboard` for platform admins. It loads account counts and platform admins from the users service, every college from the college service, and checks each service.
+- `help_tickets.py` - `/help` and, for admins, `/tickets`. See [Help page](#help-page) and [Tickets](#tickets).
 - `pwa.py` - public manifest, service worker and PWA assets. See the [PWA guide](../setup/pwa.md).
 - `messaging.py` - `/messages` (chat list) and `/getmessages` (opens or creates a chat with another user).
 - `sessions.py` - temporary test routes `POST /sessions` and `POST /sessions/<id>/complete|cancel`. See [Session test controls](#session-test-controls).
@@ -160,7 +162,6 @@ Shared JavaScript is stored in `frontend_shared/static/`.
 - **Colleges** - a card for each college from the college service's
   `/platform/colleges`, with its status, email domain, account, student and
   tutor counts, and how many of its tickets are open and escalated.
-- **Tickets** - escalated tickets and tickets with no college. See [Tickets](#tickets).
 - **Platform admins** - the current list and a form to create another. The form
   posts to the users service's `/platform/admins` from the browser
   (`frontend_shared/static/platform_admin.js`).
@@ -173,21 +174,38 @@ are unavailable.
 
 ## Tickets
 
-The college admin dashboard and the platform dashboard both include
-`_tickets.html`. Its script, `frontend_shared/static/tickets.js`, calls the
+`/tickets` is linked as **Tickets** in the navigation for college admins and
+platform admins; other accounts get HTTP 403. Its script,
+`frontend_shared/static/tickets.js`, calls the
 [moderation service](moderation.md#tickets) from the browser through the
 gateway, and gets a CSRF token from `/api/users/auth/csrf` before each change.
 
-College admins see their college's tickets. Platform admins see escalated
-tickets and tickets with no college. The list shows open and in-progress
-tickets by default, and **Show** filters by status.
+The list holds tickets made from reports and [help tickets](#help-page) people
+raised themselves. College admins see every ticket in their college, and the
+ones they raised with platform admins. Platform admins see every ticket from
+every college, with the college's name. Tickets marked **With college** are
+read-only for them until the college escalates. The list shows every status at
+first, and **Show** filters it.
 
 Selecting a ticket shows who was reported, each report with its reason,
 details and a copy of the message, and the internal notes. Admins who can act
 on it can add a note, start working on it, dismiss or resolve it, and college
 admins can escalate it. Resolving can also suspend the reported user's account,
-after a confirmation. Escalated tickets stay visible to the college but cannot
+after a confirmation. Help tickets show their messages instead of reports, and
+have a reply box in place of the suspend option. Escalated tickets stay visible to the college but cannot
 be changed there.
+
+## Help page
+
+`/help` is linked as **Help** in the navigation. Students raise tickets with
+their college admins there, and college admins raise them with platform admins.
+The page lists the user's own tickets with their status and replies. Platform
+admins have nobody to ask, so they are sent to `/tickets`.
+
+Its script, `frontend_shared/static/help.js`, calls the
+[moderation service](moderation.md#help-tickets) from the browser. Replies and
+status changes appear when the page loads or a ticket is opened; there are no
+notifications yet.
 
 ## Session test controls
 
