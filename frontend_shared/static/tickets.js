@@ -1,11 +1,13 @@
 "use strict";
 
-// Moderation tickets on the college admin and platform dashboards.
+// The Tickets page for college and platform admins: tickets made from reports, and help
+// tickets people raised themselves. Both are worked on the same way.
 // Reads and changes tickets through the moderation API with the users session.
 document.addEventListener("DOMContentLoaded", () => {
   const section = document.getElementById("tickets");
   if (!section) return;
-  const base = "/api/moderation/tickets";
+  const REPORTS = "/api/moderation/tickets";
+  const HELP = "/api/moderation/help-tickets";
   const list = document.getElementById("ticket-list");
   const detail = document.getElementById("ticket-detail");
   const status = document.getElementById("tickets-status");
@@ -14,6 +16,25 @@ document.addEventListener("DOMContentLoaded", () => {
   const STATUS_LABELS = { open: "Open", in_progress: "In progress", resolved: "Resolved", dismissed: "Dismissed" };
   const REASON_LABELS = { harassment: "Harassment", spam: "Spam", inappropriate: "Inappropriate", other: "Other" };
   let selectedId = null;
+  // Tickets only hold a college ID. Names are given to platform admins, who see every college.
+  const collegeNames = JSON.parse(section.dataset.collegeNames || "{}");
+
+  function withCollege(text, ticket) {
+    const college = collegeNames[ticket.collegeId];
+    return college ? `${text} · ${college}` : text;
+  }
+
+  function raisedBy(ticket) {
+    return `Raised by ${person(ticket.requesterUsername, ticket.requesterId)}`;
+  }
+
+  // Who the ticket is with, when that is not obvious from the page.
+  function holderBadges(ticket) {
+    if (ticket.escalatedAt) return [badge("Escalated", "escalated")];
+    if (isPlatform && ticket.level === "college") return [badge("With college", "college")];
+    if (!isPlatform && ticket.level === "platform") return [badge("With platform admins", "college")];
+    return [];
+  }
 
   function node(tag, text, className = "") {
     const item = document.createElement(tag);
@@ -37,9 +58,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // Changes need the users CSRF token, the same as the academic admin forms.
-  async function change(path, body) {
+  async function change(url, body) {
     const { csrf_token } = await requestJSON("/api/users/auth/csrf");
-    return requestJSON(base + path, {
+    return requestJSON(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRFToken": csrf_token },
       body: JSON.stringify(body || {}),
@@ -54,8 +75,12 @@ document.addEventListener("DOMContentLoaded", () => {
     status.textContent = "Loading tickets…";
     try {
       const wanted = filter.value;
-      const query = wanted && wanted !== "active" ? `?status=${encodeURIComponent(wanted)}` : "";
-      let { tickets } = await requestJSON(base + query);
+      const query = wanted && wanted !== "active" ? `status=${encodeURIComponent(wanted)}` : "";
+      const [reported, raised] = await Promise.all([
+        requestJSON(`${REPORTS}?${query}`), requestJSON(`${HELP}?view=queue&${query}`),
+      ]);
+      let tickets = [...reported.tickets.map(t => ({ ...t, base: REPORTS })), ...raised.tickets.map(t => ({ ...t, base: HELP }))]
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       if (wanted === "active") tickets = tickets.filter(t => t.status === "open" || t.status === "in_progress");
       list.replaceChildren(...tickets.map(ticketItem));
       status.textContent = tickets.length ? "" : "No tickets to show.";
@@ -71,22 +96,27 @@ document.addEventListener("DOMContentLoaded", () => {
     button.type = "button";
     button.setAttribute("aria-current", String(ticket.id === selectedId));
     const top = node("span", null, "ticket-item-top");
-    top.append(node("strong", person(ticket.reportedUsername, ticket.reportedUserId)), badge(STATUS_LABELS[ticket.status], ticket.status));
-    if (!isPlatform && ticket.level === "platform") top.append(badge("Escalated", "escalated"));
-    const reasons = ticket.reasons.map(r => REASON_LABELS[r] || r).join(", ");
-    const reportWord = ticket.reportCount === 1 ? "report" : "reports";
-    button.append(top, node("span", `${ticket.reportCount} ${reportWord} · ${reasons}`, "ticket-item-meta"),
+    const isHelp = ticket.base === HELP;
+    top.append(node("strong", isHelp ? ticket.subject : person(ticket.reportedUsername, ticket.reportedUserId)),
+      badge(STATUS_LABELS[ticket.status], ticket.status));
+    top.append(...holderBadges(ticket));
+    button.append(top, node("span", withCollege(isHelp ? raisedBy(ticket) : reportSummary(ticket), ticket), "ticket-item-meta"),
       node("span", `Updated ${when(ticket.updatedAt)}`, "ticket-item-meta"));
-    button.addEventListener("click", () => openTicket(ticket.id));
+    button.addEventListener("click", () => openTicket(ticket.base, ticket.id));
     item.append(button);
     return item;
   }
 
-  async function openTicket(id) {
+  function reportSummary(ticket) {
+    const reasons = ticket.reasons.map(r => REASON_LABELS[r] || r).join(", ");
+    return `${ticket.reportCount} ${ticket.reportCount === 1 ? "report" : "reports"} · ${reasons}`;
+  }
+
+  async function openTicket(base, id) {
     selectedId = id;
     for (const button of list.querySelectorAll(".ticket-item")) button.setAttribute("aria-current", "false");
     try {
-      renderDetail(await requestJSON(`${base}/${encodeURIComponent(id)}`));
+      renderDetail({ ...await requestJSON(`${base}/${encodeURIComponent(id)}`), base });
       detail.hidden = false;
       detail.focus();
       loadList();
@@ -96,15 +126,60 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderDetail(ticket) {
-    const name = person(ticket.reportedUsername, ticket.reportedUserId);
+    const isHelp = ticket.base === HELP;
+    const name = isHelp ? null : person(ticket.reportedUsername, ticket.reportedUserId);
     const heading = node("div", null, "ticket-detail-heading");
-    heading.append(node("h3", `Reported: ${name}`), badge(STATUS_LABELS[ticket.status], ticket.status));
-    if (ticket.level === "platform" && ticket.collegeId) heading.append(badge("Escalated", "escalated"));
+    heading.append(node("h3", isHelp ? ticket.subject : `Reported: ${name}`), badge(STATUS_LABELS[ticket.status], ticket.status));
+    heading.append(...holderBadges(ticket));
 
-    const facts = node("p", `Opened ${when(ticket.createdAt)}`, "ticket-facts");
+    const facts = node("p", withCollege(`${isHelp ? `${raisedBy(ticket)} · ` : ""}Opened ${when(ticket.createdAt)}`, ticket), "ticket-facts");
     if (ticket.escalatedAt) facts.textContent += ` · Escalated ${when(ticket.escalatedAt)}`;
     if (isPlatform && !ticket.collegeId) facts.textContent += " · No college";
 
+    const parts = [heading, facts, node("h4", isHelp ? "Messages" : "Reports"), isHelp ? messageList(ticket) : reportList(ticket)];
+    // A college admin reads a ticket they raised as its requester, so it comes without notes.
+    const raisedByMe = !ticket.notes;
+    if (!raisedByMe) parts.push(node("h4", "Internal notes"), noteList(ticket));
+    if (ticket.resolution) {
+      const by = person(ticket.resolution.byUsername, ticket.resolution.byId);
+      const outcome = ticket.resolution.suspendedUser ? ` and suspended ${name}` : "";
+      parts.push(node("p", `${STATUS_LABELS[ticket.status]} by ${by}${outcome} · ${when(ticket.resolution.at)}`, "ticket-outcome"));
+    } else if (raisedByMe) {
+      parts.push(replyForm(ticket, "Reply to platform admins"));
+    } else if (!ticket.canAct) {
+      parts.push(node("p", isPlatform
+        ? "This ticket is with the college's admins. You can act on it if they escalate it."
+        : "This ticket is with platform admins. You can still read it.", "ticket-outcome"));
+    } else {
+      if (isHelp) parts.push(replyForm(ticket, `Reply to ${person(ticket.requesterUsername, ticket.requesterId)} (they can see this)`));
+      parts.push(actions(ticket, name));
+    }
+    detail.replaceChildren(...parts);
+  }
+
+  function noteList(ticket) {
+    const notes = node("ul", null, "ticket-notes");
+    for (const note of ticket.notes) {
+      const item = node("li");
+      item.append(node("p", note.text), node("small", `${person(note.authorUsername, note.authorId)} · ${when(note.createdAt)}`));
+      notes.append(item);
+    }
+    if (!ticket.notes.length) notes.append(node("li", "No notes yet.", "ticket-muted"));
+    return notes;
+  }
+
+  function messageList(ticket) {
+    const messages = node("ol", null, "ticket-messages");
+    for (const message of ticket.messages) {
+      const item = node("li", null, message.fromAdmin ? "from-admin" : "");
+      item.append(node("p", message.text),
+        node("small", `${person(message.authorUsername, message.authorId)}${message.fromAdmin ? " (admin)" : ""} · ${when(message.createdAt)}`));
+      messages.append(item);
+    }
+    return messages;
+  }
+
+  function reportList(ticket) {
     const reports = node("ol", null, "ticket-reports");
     for (const report of ticket.reports) {
       const item = node("li");
@@ -121,29 +196,49 @@ document.addEventListener("DOMContentLoaded", () => {
       item.append(copy);
       reports.append(item);
     }
+    return reports;
+  }
 
-    const notes = node("ul", null, "ticket-notes");
-    for (const note of ticket.notes) {
-      const item = node("li");
-      item.append(node("p", note.text), node("small", `${person(note.authorUsername, note.authorId)} · ${when(note.createdAt)}`));
-      notes.append(item);
-    }
-    if (!ticket.notes.length) notes.append(node("li", "No notes yet.", "ticket-muted"));
-
-    const parts = [heading, facts, node("h4", "Reports"), reports, node("h4", "Internal notes"), notes];
-    if (ticket.resolution) {
-      const by = person(ticket.resolution.byUsername, ticket.resolution.byId);
-      const outcome = ticket.resolution.suspendedUser ? ` and suspended ${name}` : "";
-      parts.push(node("p", `${STATUS_LABELS[ticket.status]} by ${by}${outcome} · ${when(ticket.resolution.at)}`, "ticket-outcome"));
-    } else if (!ticket.canAct) {
-      parts.push(node("p", "This ticket is with platform admins. You can still read it.", "ticket-outcome"));
-    } else {
-      parts.push(actions(ticket, name));
-    }
-    detail.replaceChildren(...parts);
+  function replyForm(ticket, labelText) {
+    const form = node("form", null, "ticket-actions");
+    const label = node("label", labelText, "form-label");
+    label.htmlFor = "ticket-reply";
+    const reply = node("textarea", null, "form-control");
+    reply.id = "ticket-reply";
+    reply.rows = 3;
+    reply.maxLength = 2000;
+    reply.required = true;
+    const buttons = node("div", null, "ticket-buttons");
+    const submit = node("button", "Send reply", "btn btn-dark");
+    submit.type = "submit";
+    buttons.append(submit);
+    const message = node("p", null, "ticket-action-status");
+    message.setAttribute("role", "status");
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const note = document.getElementById("ticket-note");
+      if (note && note.value.trim()) {
+        message.textContent = "Save or clear your note first.";
+        return;
+      }
+      submit.disabled = true;
+      message.textContent = "Sending…";
+      try {
+        await change(`${ticket.base}/${encodeURIComponent(ticket.id)}/replies`, { message: reply.value });
+        await openTicket(ticket.base, ticket.id);
+      } catch (error) {
+        message.textContent = errorMessage(error);
+        if (error.status === 401) window.location.replace("/login");
+        submit.disabled = false;
+      }
+    });
+    form.append(node("h4", "Reply"), label, reply, buttons, message);
+    return form;
   }
 
   function actions(ticket, name) {
+    const isHelp = ticket.base === HELP; // nobody is reported, so there is nobody to suspend
     const form = node("form", null, "ticket-actions");
     form.noValidate = true;
     const label = node("label", "Note (only admins see this)", "form-label");
@@ -167,8 +262,10 @@ document.addEventListener("DOMContentLoaded", () => {
         for (const other of buttons.querySelectorAll("button")) other.disabled = true;
         message.textContent = "Saving…";
         try {
+          const reply = document.getElementById("ticket-reply");
+          if (reply && reply.value.trim()) throw new Error("Send or clear your reply first.");
           await run();
-          await openTicket(ticket.id);
+          await openTicket(ticket.base, ticket.id);
         } catch (error) {
           message.textContent = errorMessage(error);
           if (error.status === 401) window.location.replace("/login");
@@ -178,30 +275,31 @@ document.addEventListener("DOMContentLoaded", () => {
       return item;
     }
 
+    const path = `${ticket.base}/${encodeURIComponent(ticket.id)}`;
     const text = () => note.value.trim();
     buttons.append(button("Add note", "btn-outline-secondary", () => {
       if (!text()) throw new Error("Write a note first.");
-      return change(`/${encodeURIComponent(ticket.id)}/notes`, { note: text() });
+      return change(`${path}/notes`, { note: text() });
     }));
     if (ticket.status === "open") {
       buttons.append(button("Start working on it", "btn-outline-secondary",
-        () => change(`/${encodeURIComponent(ticket.id)}/status`, { status: "in_progress", note: text() })));
+        () => change(`${path}/status`, { status: "in_progress", note: text() })));
     }
     if (!isPlatform) {
       buttons.append(button("Escalate to platform admins", "btn-outline-secondary",
-        () => change(`/${encodeURIComponent(ticket.id)}/escalate`, { note: text() })));
+        () => change(`${path}/escalate`, { note: text() })));
     }
     buttons.append(button("Dismiss", "btn-outline-secondary",
-      () => change(`/${encodeURIComponent(ticket.id)}/status`, { status: "dismissed", note: text() })));
+      () => change(`${path}/status`, { status: "dismissed", note: text() })));
     buttons.append(button("Resolve", "btn-dark", () => {
       if (suspend.checked && !window.confirm(`Suspend ${name}'s account? They will be signed out and unable to sign in.`)) {
         throw new Error("Not resolved.");
       }
-      return change(`/${encodeURIComponent(ticket.id)}/status`,
-        { status: "resolved", note: text(), suspendUser: suspend.checked });
+      return change(`${path}/status`,
+        { status: "resolved", note: text(), ...(isHelp ? {} : { suspendUser: suspend.checked }) });
     }));
 
-    form.append(node("h4", "Actions"), label, note, suspendLabel, buttons, message);
+    form.append(node("h4", "Actions"), label, note, ...(isHelp ? [] : [suspendLabel]), buttons, message);
     return form;
   }
 

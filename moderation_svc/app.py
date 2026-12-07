@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Flask, jsonify, request
 from pymongo.errors import DuplicateKeyError
 
+from moderation_svc.help_tickets import register_help_ticket_routes
 from moderation_svc.models.Report import Report
 from moderation_svc.objects.ReportReason import ReportReason
 from moderation_svc.objects.ReportSource import ReportSource
@@ -198,6 +199,7 @@ def create_app(config=None, dao=None, auth_client=None):
         return jsonify(report.to_dict()), 200
 
     register_ticket_routes(app, dao, auth)
+    register_help_ticket_routes(app, dao, auth)
 
     @app.errorhandler(AuthenticationError)
     def authentication_error(error):

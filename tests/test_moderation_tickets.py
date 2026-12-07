@@ -141,15 +141,20 @@ def test_college_admin_sees_only_their_college(client, auth):
     assert listed(client) == ["theirs"]
 
 
-def test_platform_admin_sees_escalated_and_no_college_tickets(client, auth):
-    report(client, targetId="college-ticket")
+def test_platform_admin_sees_every_ticket_but_only_changes_platform_ones(client, auth):
+    with_college = report(client, targetId="college-ticket")
     escalated = report(client, targetId="escalated")
     report(client, targetId="nobody", collegeId=None)
     post(client, f"/tickets/{escalated['ticketId']}/escalate")
 
     auth.user = PLATFORM_ADMIN
-    assert sorted(listed(client)) == ["escalated", "nobody"]
-    assert client.get(f"/tickets/{report(client, targetId='x')['ticketId']}").status_code == 404
+    assert sorted(listed(client)) == ["college-ticket", "escalated", "nobody"]
+    path = f"/tickets/{with_college['ticketId']}"
+    assert client.get(path).json["canAct"] is False
+    for action in ("notes", "status", "escalate"):
+        response = post(client, f"{path}/{action}", {"note": "x", "status": "resolved"})
+        assert response.status_code == 403
+        assert "with the college's admins" in response.json["error"]
 
 
 def test_list_can_filter_by_status(client):

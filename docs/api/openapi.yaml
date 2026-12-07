@@ -1523,8 +1523,8 @@ paths:
       - Moderation
       summary: List tickets for an admin
       operationId: listTickets
-      description: College admins get their college's tickets; platform admins get escalated tickets and
-        tickets with no college. Most recently updated first.
+      description: College admins get their college's tickets; platform admins get every college's
+        tickets. Most recently updated first.
       security:
       - UsersSession: []
       parameters:
@@ -1766,6 +1766,316 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Ticket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The ticket is already resolved or dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/help-tickets:
+    get:
+      tags:
+      - Moderation
+      summary: List help tickets
+      operationId: listHelpTickets
+      description: Tickets the user raised, or with view=queue every one an admin can open. Messages and notes are left out.
+      security:
+      - UsersSession: []
+      parameters:
+      - name: view
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [mine, queue]
+          default: mine
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [open, in_progress, resolved, dismissed]
+      responses:
+        '200':
+          description: Help tickets, most recently updated first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tickets:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HelpTicket'
+                required:
+                - tickets
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+      - Moderation
+      summary: Open a help ticket
+      operationId: openHelpTicket
+      description: Goes to the college admins, or to platform admins when a college admin asks.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                subject:
+                  type: string
+                  maxLength: 120
+                message:
+                  type: string
+                  maxLength: 2000
+              required: [subject, message]
+      responses:
+        '201':
+          description: The new help ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Too many help tickets opened in the last hour.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/help-tickets/{ticket_id}:
+    get:
+      tags:
+      - Moderation
+      summary: Get a help ticket with its messages
+      operationId: getHelpTicket
+      description: Only the person who raised it and the admins who handle it.
+      security:
+      - UsersSession: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The help ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/moderation/help-tickets/{ticket_id}/replies:
+    post:
+      tags:
+      - Moderation
+      summary: Reply to a help ticket
+      operationId: replyToHelpTicket
+      description: Seen by the requester and the admins handling the ticket.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message:
+                  type: string
+                  maxLength: 2000
+              required: [message]
+      responses:
+        '201':
+          description: The updated help ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The help ticket is already resolved or dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/help-tickets/{ticket_id}/notes:
+    post:
+      tags:
+      - Moderation
+      summary: Add an internal note to a help ticket
+      operationId: addHelpTicketNote
+      description: Only admins who can act on the ticket.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '201':
+          description: The updated ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The ticket is already resolved or dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/help-tickets/{ticket_id}/status:
+    post:
+      tags:
+      - Moderation
+      summary: Change a help ticket's status
+      operationId: changeHelpTicketStatus
+      description: Only the admins handling the ticket. Resolved and dismissed are final.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [in_progress, resolved, dismissed]
+                note:
+                  type: string
+                  maxLength: 2000
+              required:
+              - status
+      responses:
+        '200':
+          description: The updated ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The ticket is already resolved or dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/help-tickets/{ticket_id}/escalate:
+    post:
+      tags:
+      - Moderation
+      summary: Escalate a help ticket to platform admins
+      operationId: escalateHelpTicket
+      description: College admins only. The ticket becomes read-only for the college.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: The updated ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2178,6 +2488,81 @@ components:
           type: string
           format: date-time
       required: [id, source, targetId, reportedUserId, level, status, reportIds, reportCount, reasons, notes, createdAt, updatedAt]
+    HelpTicket:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        requesterId:
+          type: string
+        requesterUsername:
+          type: [string, 'null']
+        collegeId:
+          type: string
+        level:
+          type: string
+          enum: [college, platform]
+        subject:
+          type: string
+        status:
+          type: string
+          enum: [open, in_progress, resolved, dismissed]
+        messages:
+          type: array
+          description: Left out of lists.
+          items:
+            type: object
+            properties:
+              authorId:
+                type: string
+              authorUsername:
+                type: [string, 'null']
+              fromAdmin:
+                type: boolean
+              text:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+        notes:
+          type: array
+          description: Left out of lists and for the requester.
+          items:
+            type: object
+            properties:
+              authorId:
+                type: string
+              authorUsername:
+                type: [string, 'null']
+              text:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+        escalatedAt:
+          type: [string, 'null']
+          format: date-time
+        resolution:
+          type: [object, 'null']
+          properties:
+            byId:
+              type: string
+            byUsername:
+              type: [string, 'null']
+            at:
+              type: string
+              format: date-time
+        canAct:
+          type: boolean
+          description: Whether this user can change the ticket. Left out of lists.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, requesterId, collegeId, level, subject, status, createdAt, updatedAt]
     Report:
       allOf:
       - $ref: '#/components/schemas/ReportCreate'

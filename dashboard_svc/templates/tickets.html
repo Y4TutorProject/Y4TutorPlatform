@@ -1,0 +1,40 @@
+{% extends "dashboard_base.html" %}
+{% block title %}Tickets{% endblock %}
+{% block body_class %}dashboard-page tickets-page{% endblock %}
+{% block head %}
+{{ super() }}
+<link rel="stylesheet" href="{{ url_for('static', filename='tickets.css') }}">
+{% endblock %}
+{% block dashboard_content %}
+{# tickets.js loads and changes tickets. #}
+<section id="tickets" data-scope="{{ ticket_scope }}" data-college-names="{{ college_names | tojson | forceescape }}" aria-labelledby="tickets-title">
+  <div class="tickets-heading">
+    <div>
+      <h1 id="tickets-title">Tickets</h1>
+      {% if ticket_scope == "platform" %}
+      <p class="mb-0">Every ticket and message report from all colleges. Tickets with a college are read-only until they are escalated.</p>
+      {% else %}
+      <p class="mb-0">Every ticket and message report in your college, and tickets you raised with platform admins.</p>
+      <a class="btn btn-outline-secondary mt-3" href="/help">Raise a ticket with platform admins</a>
+      {% endif %}
+    </div>
+    <div class="tickets-filter">
+      <label class="form-label" for="ticket-status-filter">Show</label>
+      <select class="form-select" id="ticket-status-filter">
+        <option value="">All</option>
+        <option value="active">Open and in progress</option>
+        <option value="open">Open</option>
+        <option value="in_progress">In progress</option>
+        <option value="resolved">Resolved</option>
+        <option value="dismissed">Dismissed</option>
+      </select>
+    </div>
+  </div>
+  <p id="tickets-status" class="tickets-status" role="status" aria-live="polite"></p>
+  <div class="tickets-layout">
+    <ul id="ticket-list" class="tickets-list" aria-label="Tickets"></ul>
+    <div id="ticket-detail" class="ticket-detail" tabindex="-1" hidden></div>
+  </div>
+</section>
+<script src="{{ url_for('static', filename='tickets.js') }}" defer></script>
+{% endblock %}

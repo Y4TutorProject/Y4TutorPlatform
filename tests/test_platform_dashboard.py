@@ -141,25 +141,9 @@ def test_platform_nav_link_only_for_platform_admins(frontend, upstream):
     assert 'href="/platform-dashboard"' not in frontend.get("/account").get_data(as_text=True)
 
 
-def test_platform_dashboard_has_the_tickets_section(frontend):
-    html = page(frontend)
-    assert 'id="tickets" data-scope="platform"' in html
-    assert "tickets.js" in html
-
-
 def test_ticket_counts_unavailable_when_moderation_is_down(frontend, upstream):
     upstream.down = {"http://moderation.test"}
     html = page(frontend)
     assert html.count("Ticket counts are unavailable.") == 2
     assert "<dt>Tickets with no college</dt><dd>–</dd>" in html
     assert "Colleges are unavailable" not in html
-
-
-def test_college_admin_dashboard_has_the_tickets_section(frontend, upstream):
-    upstream.user = {"id": "a1", "username": "admin", "roles": ["college_admin"], "college_id": "c1",
-                     "email_verified": True, "username_completed": True}
-    response = frontend.get("/admin-dashboard")
-    assert response.status_code == 200
-    html = response.get_data(as_text=True)
-    assert 'id="tickets" data-scope="college"' in html
-    assert "tickets.css" in html
