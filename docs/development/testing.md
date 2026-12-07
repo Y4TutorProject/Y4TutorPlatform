@@ -52,7 +52,7 @@ python3.12 -m venv .venv-matching
 | Signup, sessions and colleges | `test_auth.py`, `test_college_auth.py` |
 | LMS validation and imports | `test_lms_security.py`, `test_lms_import.py`, `test_lms_sync.py`, `test_lms_mapping.py` |
 | Academic records and CSV | `test_academic_catalog.py`, `test_manual_academics.py`, `test_csv_import.py` |
-| Student data and preferences | `test_student_moodle.py`, `test_account_page.py`, `test_learning_preferences.py`, `test_dashboard_preferences.py` |
+| Student data and preferences | `test_student_moodle.py`, `test_account_page.py`, `test_learning_preferences.py`, `test_stored_preferences.py`, `test_dashboard_preferences.py` |
 | Module tutor account roles | `test_module_account_roles.py` |
 | Admin roles and college scoping | `test_platform_admin.py`, `test_platform_dashboard.py` |
 | Tutor lookup and PWA | `test_dashboard_tutors.py`, `test_pwa.py` |
