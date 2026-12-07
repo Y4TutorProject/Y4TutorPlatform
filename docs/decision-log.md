@@ -301,3 +301,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Delete banned accounts, or remove every module approval.
 
 **Trade-off:** A banned person can still sign up with a different email address. Loading a module's tutors makes one more request to the users service.
+
+## 026 - Cancel sessions after a ban or tutor removal, but not a suspension
+
+**Date:** 2026-12-07
+
+**Decision:** Suspended, banned and removed tutors cannot be booked. A ban cancels all the person's upcoming sessions and removing tutor status cancels the ones they teach. A suspension keeps them. The other person is told the session is cancelled, but not why. Booking is refused if the users API cannot be reached.
+
+**Why:** A suspension can be lifted before the session. The reason for an action is private to the person it is about. Checking in the sessions service covers the real booking flow when it is built.
+
+**Other options:** Check accounts in the dashboard, or leave the other person to cancel.
+
+**Trade-off:** Booking depends on the users API. A session booked at the same moment as a ban could be missed, and a session with a suspended person stays booked unless the other person cancels it.

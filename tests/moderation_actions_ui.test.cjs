@@ -157,9 +157,9 @@ test('restricted people are listed and can be let back in by the right admins', 
 });
 
 test('a ticket says when a ban was undone', async () => {
-  const resolution = { byUsername: 'admin', action: 'ban', suspendedUser: false, at: AT, undoneAt: AT, undoneByUsername: 'boss' };
+  const resolution = { byUsername: 'admin', action: 'ban', suspendedUser: false, cancelledSessions: 2, at: AT, undoneAt: AT, undoneByUsername: 'boss' };
   const { document } = await openReport({ ...REPORT, status: 'resolved', resolution });
-  assert.match(document.getElementById('ticket-detail').textContent, /banned tutor, undone by boss/);
+  assert.match(document.getElementById('ticket-detail').textContent, /banned tutor, cancelling 2 upcoming sessions, undone by boss/);
 });
 
 const NOTICES = '<div id="moderation-notices" hidden></div>';
@@ -181,6 +181,15 @@ test('a removed tutor is told', async () => {
   const { document } = await load('moderation_notices.js', NOTICES, () =>
     ({ warnings: [{ id: 'w1', type: 'remove_tutor', message: 'Missed sessions.', createdAt: AT }], mute: null }));
   assert.match(document.getElementById('moderation-notices').textContent, /removed your tutor status.*Missed sessions/);
+});
+
+test('someone is told their session was cancelled', async () => {
+  const cancelled = session => load('moderation_notices.js', NOTICES, () =>
+    ({ warnings: [{ id: 'x1', type: 'session_cancelled', message: null, createdAt: AT, session }], mute: null }));
+  const { document } = await cancelled({ startTime: AT, withUsername: '<b>sam</b>' });
+  assert.match(document.getElementById('moderation-notices').textContent, /session was cancelled.*with <b>sam<\/b> on .* will not go ahead/);
+  const unknown = await cancelled({ startTime: 'soon', withUsername: null });
+  assert.match(unknown.document.getElementById('moderation-notices').textContent, /Your session will not go ahead/);
 });
 
 test('nothing is shown without notices or when moderation is down', async () => {

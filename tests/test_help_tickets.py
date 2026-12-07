@@ -3,7 +3,7 @@ import pytest
 from moderation_svc import help_tickets
 from test_moderation_svc import dao  # noqa: F401
 from test_moderation_tickets import (  # noqa: F401
-    COLLEGE_ADMIN, OTHER_ADMIN, PLATFORM_ADMIN, STUDENT, auth, client, post,
+    COLLEGE_ADMIN, OTHER_ADMIN, PLATFORM_ADMIN, STUDENT, auth, client, post, sessions,
 )
 
 OTHER_STUDENT = {**STUDENT, "id": "s2", "username": "student2"}

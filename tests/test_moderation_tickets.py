@@ -1,6 +1,7 @@
 import pytest
 
 from moderation_svc.app import create_app
+from moderation_svc.sessions_client import SessionsUnavailable
 from moderation_svc.users_auth import AuthenticationError
 from test_moderation_svc import MESSAGE_REPORT, SECRET, dao, file_report  # noqa: F401
 
@@ -45,15 +46,36 @@ class FakeAuth:
         return self.change_reply
 
 
+class FakeSessions:
+    """Stands in for the sessions service. Records (user ID, ticket ID, tutor only)."""
+
+    def __init__(self):
+        self.calls = []
+        self.cancelled = []
+        self.down = False
+
+    def cancel_upcoming(self, user_id, ticket_id, tutor_only):
+        self.calls.append((user_id, ticket_id, tutor_only))
+        if self.down:
+            raise SessionsUnavailable("down")
+        return self.cancelled
+
+
+@pytest.fixture
+def sessions():
+    return FakeSessions()
+
+
 @pytest.fixture
 def auth():
     return FakeAuth()
 
 
 @pytest.fixture
-def client(dao, auth):
+def client(dao, auth, sessions):
     dao.setup_database()
-    app = create_app({"TESTING": True, "MODERATION_SHARED_SECRET": SECRET}, dao=dao, auth_client=auth)
+    app = create_app({"TESTING": True, "MODERATION_SHARED_SECRET": SECRET}, dao=dao, auth_client=auth,
+                     sessions_client=sessions)
     client = app.test_client()
     client.set_cookie("tutor_session", "signed-session")
     return client

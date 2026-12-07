@@ -329,7 +329,8 @@ def set_tutor_removed(user_id, removed):
     denied = platform_admin_only() or denied
     if denied:
         return denied
-    if removed and Role.TUTOR not in target.roles:
+    # Removing it again is allowed, so an admin can retry a ticket that failed partway.
+    if removed and Role.TUTOR not in target.roles and not target.tutor_removed:
         return jsonify(error="This person is not a tutor."), 409
     if not removed and not target.tutor_removed:
         return jsonify(error="This person's tutor status was not removed."), 409
@@ -385,6 +386,29 @@ def restricted_users():
     } for user in users])
 
 
+def service_token_is_valid():
+    """Whether another service sent the shared service token."""
+    token = current_app.config["COLLEGE_SYNC_TOKEN"]
+    return bool(token) and hmac.compare_digest(token.encode(), request.headers.get("X-College-Sync-Token", "").encode())
+
+
+@auth.get("/internal/users/<user_id>/restrictions")
+def user_restrictions(user_id):
+    """Tell the sessions service what should stop someone being booked.
+
+    Returns:
+        Response | tuple[Response, int]: Whether the account is suspended or
+            banned and whether its tutor status was removed, 401 without the
+            service token, or 404 for an unknown account.
+    """
+    if not service_token_is_valid():
+        return jsonify(error="Service authentication required."), 401
+    user = current_app.extensions["users_dao"].get_user(user_id)
+    if user is None:
+        return jsonify(error="User not found."), 404
+    return jsonify(suspended=user.status in (UserStatus.SUSPENDED, UserStatus.BANNED), tutor_removed=user.tutor_removed)
+
+
 @auth.get("/internal/college/<college_id>/removed-tutors")
 def removed_tutors(college_id):
     """Tell the LMS service which tutors to leave out of a college's tutor lists.
@@ -393,8 +417,7 @@ def removed_tutors(college_id):
         Response | tuple[Response, int]: Account IDs, or 401 without the service
             token.
     """
-    token = current_app.config["COLLEGE_SYNC_TOKEN"]
-    if not token or not hmac.compare_digest(token.encode(), request.headers.get("X-College-Sync-Token", "").encode()):
+    if not service_token_is_valid():
         return jsonify(error="Service authentication required."), 401
     return jsonify(user_ids=current_app.extensions["users_dao"].list_removed_tutors(college_id))
 

@@ -10,7 +10,7 @@ Set these in `.env`, then run `docker compose up -d --build`:
 - `SECRET_KEY`: at least 32 random characters.
 - `SESSION_COOKIE_SECURE=false` for local HTTP; `true` with HTTPS.
 - `PUBLIC_BASE_URL=http://localhost:8080` for verification links.
-- `COLLEGE_SYNC_TOKEN`: the same service token used by the college and LMS services.
+- `COLLEGE_SYNC_TOKEN`: the same service token used by the college, LMS and sessions services.
 - `LMS_API_URL`: the internal LMS API base URL; Compose sets `http://lms_svc:5000`.
 
 Generate a secret with:
@@ -190,6 +190,10 @@ While `tutor_removed` is set, [module approvals](#tutor-account-roles) do not gi
 the role back. The LMS service leaves the person out of tutor lists and refuses
 new tutor applications. It reads the removed tutors from
 `/internal/college/<college_id>/removed-tutors` with `X-College-Sync-Token`.
+
+The sessions service uses the same token to read
+`/internal/users/<user_id>/restrictions` before
+[booking a session](sessions.md#suspended-banned-and-removed-people).
 
 ## Username selection
 

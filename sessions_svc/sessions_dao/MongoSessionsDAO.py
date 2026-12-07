@@ -25,6 +25,10 @@ class MongoSessionsDAO:
 
     def setup_database(self):
         self.sessions.create_index([("id", ASCENDING)], unique=True)
+        # For cancelling someone's upcoming sessions.
+        self.sessions.create_index([("tutorId", ASCENDING), ("status", ASCENDING)])
+        self.sessions.create_index([("studentId", ASCENDING), ("status", ASCENDING)])
+        self.sessions.create_index([("cancelledForTicket", ASCENDING)], sparse=True)
 
     def add_session(self, session) -> None:
         """Add a new session to the database."""
@@ -34,6 +38,22 @@ class MongoSessionsDAO:
         """Retrieve a session by its ID, or None if it doesn't exist."""
         data = self.sessions.find_one({"id": session_id})
         return Session(data) if data else None
+
+    def list_booked(self, user_id, tutor_only=False):
+        """Booked sessions this person is part of, or only the ones they teach."""
+        people = [{"tutorId": user_id}] if tutor_only else [{"tutorId": user_id}, {"studentId": user_id}]
+        return [Session(data) for data in self.sessions.find({"status": "booked", "$or": people})]
+
+    def cancel_for_ticket(self, session_id, ticket_id):
+        """Cancel a session because of a moderation ticket. Returns whether it was still booked."""
+        return self.sessions.update_one(
+            {"id": session_id, "status": "booked"},
+            {"$set": {"status": "cancelled", "cancelledForTicket": ticket_id}},
+        ).modified_count == 1
+
+    def list_cancelled_for(self, ticket_id):
+        """Every session cancelled because of this ticket."""
+        return [Session(data) for data in self.sessions.find({"cancelledForTicket": ticket_id})]
 
     def update_session(self, session) -> None:
         """Update an existing session in the database."""

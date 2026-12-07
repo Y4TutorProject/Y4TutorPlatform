@@ -194,8 +194,8 @@ Resolving a ticket can include one `action`:
 | `warn` | `userMessage` | The message is shown at the top of their pages until they select **I understand** |
 | `mute` | `userMessage`, and `muteDays` of 1, 7 or 30 | They cannot send messages or files until it ends, but can still read. The message and end time are shown at the top of their pages |
 | `suspend` | Nothing | They are signed out and cannot sign in. College or platform admins can lift it |
-| `remove_tutor` | `userMessage` | They lose tutor status until a platform admin restores it, and see the message at the top of their pages. Platform admins only |
-| `ban` | Nothing | Like a suspension, but only platform admins can ban someone or lift it |
+| `remove_tutor` | `userMessage` | They lose tutor status until a platform admin restores it, and see the message at the top of their pages. Their upcoming sessions as a tutor are cancelled. Platform admins only |
+| `ban` | Nothing | Like a suspension, but only platform admins can ban someone or lift it. All their upcoming sessions are cancelled |
 
 `userMessage` is up to 1000 characters and is seen by the reported user, unlike
 notes. They are not told who reported them.
@@ -203,6 +203,14 @@ notes. They are not told who reported them.
 The users API decides whether the admin may act against that account, using the
 admin's own session. See the
 [rules](users.md#restricting-accounts). If it refuses or fails, the ticket is not changed.
+
+For a ban or tutor removal, the service then asks the
+[sessions service](sessions.md#suspended-banned-and-removed-people) to cancel
+sessions that have not started. The other person in each one sees a notice with
+the time and who it was with, but not why. The ticket's `resolution` has the number
+of `cancelledSessions`. If cancelling fails, the account stays changed, the ticket
+stays open and the admin is told to resolve it again, which is safe to repeat.
+Undoing a ban or tutor removal does not book the sessions again.
 
 Warnings and mutes are stored in the `sanctions` collection, with the ticket's
 ID. If someone has several mutes, the one that ends last counts. A mute ends by
@@ -219,8 +227,9 @@ admins see and unmute everyone. Nobody can unmute themselves. The ticket's
 - `POST /restrictions/<user_id>/undo` - with `type` of `suspended`, `banned` or
   `tutor_removed`. Needs the CSRF token. The tickets behind it record who undid it
   and when. Lifting a suspension or ban covers all of the person's tickets.
-- `GET /sanctions/me` - the signed-in user's unread warnings and current mute.
-- `POST /sanctions/me/<id>/acknowledge` - marks their own warning as read. Needs
+- `GET /sanctions/me` - the signed-in user's unread warnings, tutor
+  removals and cancelled sessions, and current mute.
+- `POST /sanctions/me/<id>/acknowledge` - marks their own notice as read. Needs
   the CSRF token.
 - `POST /internal/can-send` - messaging sends `{"userId": "..."}`, signed like a
   report, and gets `mutedUntil` and `suspendedAt`, the last time a ticket
@@ -289,8 +298,11 @@ USERS_API_URL
 Users API used to check admin sessions. Defaults to `http://gateway/api/users`;
 going through the gateway keeps the users session binding the same as at login.
 
+SESSIONS_API_URL
+Sessions service used to cancel sessions. Without it, bans and tutor removals cannot be completed.
+
 MODERATION_SHARED_SECRET
-Shared with the services that file reports (messaging, and later reviews). Generate it with:
+Shared with the sessions service and the services that file reports (messaging, and later reviews). Generate it with:
 
 ```sh
 python3 -c 'import secrets; print(secrets.token_hex(32))'

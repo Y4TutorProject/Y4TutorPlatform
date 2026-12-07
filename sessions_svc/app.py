@@ -2,9 +2,11 @@ import hashlib
 import hmac
 import os
 import uuid
+from datetime import datetime, timezone
 
 from flask import Flask, jsonify, request
 
+from sessions_svc.accounts_client import AccountsUnavailable, get_restrictions
 from sessions_svc.events_client import (
     SESSION_BOOKED,
     SESSION_CANCELLED,
@@ -17,10 +19,24 @@ from sessions_svc.objects.SessionStatus import SessionStatus
 REQUIRED_FIELDS = ["tutorId", "studentId", "moduleId", "startTime", "endTime", "price"]
 
 
+def _is_upcoming(session, now):
+    """Whether a session has not started. Times are not checked when booking, so an unreadable one counts."""
+    try:
+        start = datetime.fromisoformat(session.startTime)
+    except (TypeError, ValueError):
+        return True
+    return (start if start.tzinfo else start.replace(tzinfo=timezone.utc)) > now
+
+
 def create_app(config=None, dao=None):
     app = Flask(__name__)
     app.config.from_mapping(
         DASHBOARD_SHARED_SECRET=os.environ.get("DASHBOARD_SHARED_SECRET"),
+        # Signs requests from moderation to cancel sessions.
+        MODERATION_SHARED_SECRET=os.environ.get("MODERATION_SHARED_SECRET"),
+        # For checking that both people may take part in a new session.
+        USERS_API_URL=os.environ.get("USERS_API_URL"),
+        COLLEGE_SYNC_TOKEN=os.environ.get("COLLEGE_SYNC_TOKEN"),
         EVENTS_SHARED_SECRET=os.environ.get("EVENTS_SHARED_SECRET"),
         REVIEWS_API_URL=os.environ.get("REVIEWS_API_URL"),
         PAYMENTS_API_URL=os.environ.get("PAYMENTS_API_URL"),
@@ -35,10 +51,8 @@ def create_app(config=None, dao=None):
         dao.connect_to_database()
         dao.setup_database()
 
-    def _dashboard_request_is_trusted():
-        """Same check as messaging_svc: the dashboard signs the request body."""
-        secret = app.config["DASHBOARD_SHARED_SECRET"]
-        signature = request.headers.get("X-Dashboard-Signature")
+    def _request_is_trusted(secret, signature):
+        """Same check as messaging_svc: the calling service signs the request body."""
         if not secret or not signature:
             return False
         digest = hmac.new(
@@ -47,16 +61,36 @@ def create_app(config=None, dao=None):
         return hmac.compare_digest(signature, digest)
 
     @app.before_request
-    def require_dashboard_signature():
+    def require_signature():
+        """Moderation signs /internal/ requests and the dashboard signs the rest, each with its own secret."""
         if request.endpoint == "health":
             return None
-        if not _dashboard_request_is_trusted():
+        caller = "Moderation" if request.path.startswith("/internal/") else "Dashboard"
+        if not _request_is_trusted(app.config[f"{caller.upper()}_SHARED_SECRET"],
+                                   request.headers.get(f"X-{caller}-Signature")):
             return jsonify({"error": "Unauthorized"}), 401
         return None
 
     @app.route('/health', methods=['GET'])
     def health():
         return jsonify({'status': 'healthy'}), 200
+
+    def _booking_error(tutor_id, student_id):
+        """Why these two people cannot book a session, as a response, or None (YGPT-116).
+
+        The tutor's message does not say whether they are suspended, banned or removed.
+        """
+        try:
+            tutor = get_restrictions(app.config, tutor_id)
+            student = get_restrictions(app.config, student_id)
+        except AccountsUnavailable as error:
+            app.logger.warning("Booking check failed (%s)", error)
+            return jsonify({"error": "Booking is unavailable right now. Try again soon."}), 503
+        if student is None or student["suspended"]:
+            return jsonify({"error": "Your account cannot book sessions."}), 403
+        if tutor is None or tutor["suspended"] or tutor["tutorRemoved"]:
+            return jsonify({"error": "This tutor is not available for booking."}), 409
+        return None
 
     @app.route('/sessions', methods=['POST'])
     def create_session():
@@ -73,6 +107,10 @@ def create_app(config=None, dao=None):
         price = data["price"]
         if isinstance(price, bool) or not isinstance(price, int) or price < 0:
             return jsonify({"error": "price must be a whole number of cents, 0 or more"}), 400
+
+        error = _booking_error(data["tutorId"], data["studentId"])
+        if error:
+            return error
 
         session = Session({
             "id": str(uuid.uuid4()),
@@ -115,5 +153,25 @@ def create_app(config=None, dao=None):
     @app.route('/sessions/<session_id>/cancel', methods=['POST'])
     def cancel_session(session_id):
         return _finish_session(session_id, SessionStatus.CANCELLED, SESSION_CANCELLED)
+
+    @app.route('/internal/cancel-upcoming', methods=['POST'])
+    def cancel_upcoming():
+        """Cancel a banned person's upcoming sessions, or the ones a removed tutor teaches (YGPT-116).
+
+        Returns every session cancelled for the ticket, so moderation can retry
+        without losing track of the ones already cancelled.
+        """
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Expected a JSON object"}), 400
+        user_id, ticket_id, tutor_only = data.get("userId"), data.get("ticketId"), data.get("tutorOnly")
+        if not all(isinstance(value, str) and value for value in (user_id, ticket_id)) or not isinstance(tutor_only, bool):
+            return jsonify({"error": "userId, ticketId and tutorOnly are required"}), 400
+        now = datetime.now(timezone.utc)
+        for session in dao.list_booked(user_id, tutor_only):
+            if _is_upcoming(session, now) and dao.cancel_for_ticket(session.id, ticket_id):
+                session.status = SessionStatus.CANCELLED
+                send_event(app.config, SESSION_CANCELLED, session)
+        return jsonify({"sessions": [session.to_dict() for session in dao.list_cancelled_for(ticket_id)]}), 200
 
     return app
