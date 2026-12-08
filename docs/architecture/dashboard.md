@@ -205,7 +205,8 @@ with a button to undo each one if the admin is allowed to.
 
 ## College admin dashboard
 
-`/admin-dashboard` shows one section at a time (`frontend_shared/static/admin_tabs.js`):
+The top of `/admin-dashboard` counts what was imported from the college system and
+what was added by hand or CSV. Below it, the page shows one section at a time (`frontend_shared/static/admin_tabs.js`):
 
 | Tab | Address | Contents |
 |---|---|---|
@@ -215,9 +216,9 @@ with a button to undo each one if the admin is allowed to.
 | College system | `#lms` | The LMS connection and imported data |
 | Tutor applications | `#applications` | Applications for manually managed modules. The tab shows how many are waiting |
 
-The links to `admin_dashboard.css` and `academic_admin.js` have a version, `v`, so the
+The links to `admin_dashboard.css`, `academic_admin.js` and `lms_catalog.js` have a version, `v`, so the
 service worker does not serve an old copy with the new page. Change it when changing
-either file.
+one of them.
 
 ## Notices from admins
 

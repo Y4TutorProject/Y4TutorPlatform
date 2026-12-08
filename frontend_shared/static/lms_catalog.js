@@ -12,6 +12,9 @@ function setupLMSCatalog() {
   const previous = document.getElementById('lms-catalog-previous');
   const next = document.getElementById('lms-catalog-next');
   const pageStatus = document.getElementById('lms-catalog-page');
+  // The line at the top of the admin dashboard, so the import is visible from every tab.
+  const summary = document.getElementById('lms-summary');
+  const summaryText = document.getElementById('lms-summary-text');
   let catalog, page = 0, requestNumber = 0;
   const pageSize = 25;
   const columns = {
@@ -87,6 +90,10 @@ function setupLMSCatalog() {
       source.textContent = `${catalog.provider} · ${catalog.base_url} · Last imported: ${imported}`;
       status.textContent = `${catalog.courses.length} course(s)/category(s), ${catalog.modules.length} module(s), ${catalog.users.length} user(s), ${(catalog.enrolments || []).length} enrolment(s).`;
       if (catalog.enrolments_available === false) status.textContent += ' Enrolment data was not available in this import.';
+      const count = (number, one, many) => `${number.toLocaleString('en-IE')} ${number === 1 ? one : many}`;
+      summaryText.textContent = 'Imported from your college system: ' + [count(catalog.courses.length, 'course or category', 'courses and categories'),
+        count(catalog.modules.length, 'module', 'modules'), count(catalog.users.length, 'person', 'people')].join(' · ');
+      summary.hidden = false;
       browser.hidden = false;
       page = 0;
       render();
@@ -94,6 +101,7 @@ function setupLMSCatalog() {
       if (number !== requestNumber) return;
       catalog = null;
       browser.hidden = true;
+      summary.hidden = true;
       source.textContent = '';
       if (error.status === 401) window.location.replace('/login');
       status.textContent = error.status === 404

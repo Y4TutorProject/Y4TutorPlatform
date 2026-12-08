@@ -55,6 +55,8 @@ test('Owner catalogue requests carry CSRF and courses are paginated and searchab
   assert.equal(calls[1].options.headers['X-CSRFToken'], 'token');
   assert.equal(node('lms-catalog-browser').hidden, false);
   assert.match(node('lms-catalog-status').textContent, /27 course/);
+  assert.equal(node('lms-summary').hidden, false);
+  assert.equal(node('lms-summary-text').textContent, 'Imported from your college system: 27 courses and categories · 1 module · 1 person');
   assert.equal(node('lms-catalog-rows').children.length, 25);
   node('lms-catalog-next').events.click();
   assert.equal(node('lms-catalog-rows').children.length, 2);
@@ -98,6 +100,7 @@ test('Missing imports, denied access and expired sessions hide the catalogue', a
   for (const status of [404, 403, 401]) {
     const { node, redirects } = screen(Object.assign(new Error('Access denied'), { status }));
     await tick();
+    assert.equal(node('lms-summary').hidden, true);
     assert.equal(node('lms-catalog-browser').hidden, true);
     assert.equal(node('refresh-lms-data').disabled, false);
     assert.match(node('lms-catalog-status').textContent, status === 404 ? /No imported data yet/ : /Access denied/);

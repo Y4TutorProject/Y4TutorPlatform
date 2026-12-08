@@ -88,7 +88,7 @@ async function setupAcademicManagement() {
       row.append(details);
       catalog.append(row);
     }
-    if (!records.courses.length) catalog.append(node('li', 'No courses yet. Create one, or upload a CSV.', 'list-group-item'));
+    if (!records.courses.length) catalog.append(node('li', 'No courses added yet.', 'list-group-item'));
     people = {
       assignment: records.assignments.map(assignment => {
         const target = assignment.target_type === 'course' ? `${label(courses.get(assignment.target_id))} — Year ${assignment.year}` : moduleLabel(modules.get(assignment.target_id));
@@ -98,7 +98,7 @@ async function setupAcademicManagement() {
       directory: directory.map(user => ({ name: directoryNames.get(user.email), detail: user.user_id ? 'Linked account' : 'Awaiting registration' })),
     };
     renderPeople();
-    status.textContent = [plural(records.courses.length, 'course'), plural(records.modules.length, 'module'), plural(records.assignments.length, 'assignment')].join(' · ');
+    status.textContent = 'Added by hand or CSV: ' + [plural(records.courses.length, 'course'), plural(records.modules.length, 'module'), plural(records.assignments.length, 'assignment')].join(' · ');
   }
   function removeButton({ name, assignment }) {
     const remove = node('button', 'Remove', 'btn btn-sm btn-outline-danger');

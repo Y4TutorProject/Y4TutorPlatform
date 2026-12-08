@@ -69,6 +69,7 @@ test('Admin creates courses and modules with CSRF and sees the updated catalogue
   await tick();
   const summary = node('academic-catalog-list').children[0].children[0].children[0];
   assert.deepEqual(summary.children.map(child => child.textContent), ['Computing <script> (COMP)', '1 module']);
+  assert.equal(node('academic-status').textContent, 'Added by hand or CSV: 1 course · 1 module · 0 assignments');
   const course = node('create-course-form');
   course.elements.name.value = 'Engineering';
   course.elements.code.value = 'ENG';
