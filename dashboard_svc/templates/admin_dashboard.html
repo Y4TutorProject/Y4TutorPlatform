@@ -4,13 +4,17 @@
 {% block head %}
 {{ super() }}
 {# The service worker keeps old copies of these files. Change v when changing one of them. #}
-<link rel="stylesheet" href="{{ url_for('static', filename='admin_dashboard.css', v=3) }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='admin_dashboard.css', v=4) }}">
 {% endblock %}
 {% block dashboard_content %}
 <header class="dashboard-heading admin-heading">
   <div>
     <h1>Admin Dashboard</h1>
-    <p id="lms-summary" hidden><span id="lms-summary-text"></span> <a href="#lms">View imported data</a></p>
+    <ul class="admin-counts" aria-label="College totals">
+      {% for id, label in [('courses', 'Courses'), ('modules', 'Modules'), ('assignments', 'Assignments')] %}
+      <li class="dashboard-count">{{ label }} <strong id="count-{{ id }}">–</strong></li>
+      {% endfor %}
+    </ul>
     <p id="academic-status" role="status" aria-live="polite">Loading academic records…</p>
   </div>
   <button id="refresh-academics" type="button" class="btn btn-outline-secondary">Refresh courses and people</button>
@@ -45,7 +49,7 @@
   </section>
 </div>
 <script src="{{ url_for('static', filename='admin_tabs.js') }}" defer></script>
-<script src="{{ url_for('static', filename='academic_admin.js', v=3) }}" defer></script>
+<script src="{{ url_for('static', filename='academic_admin.js', v=4) }}" defer></script>
 <script src="{{ url_for('static', filename='csv_upload.js') }}" defer></script>
-<script src="{{ url_for('static', filename='lms_catalog.js', v=2) }}" defer></script>
+<script src="{{ url_for('static', filename='lms_catalog.js', v=3) }}" defer></script>
 {% endblock %}

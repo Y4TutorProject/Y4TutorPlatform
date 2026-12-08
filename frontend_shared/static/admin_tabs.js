@@ -1,5 +1,17 @@
 "use strict";
 
+// The badges at the top add up what was imported from the college system ("lms") and
+// what was added by hand or CSV ("manual"). They show a dash until both are known.
+const adminCounts = {};
+function showAdminCounts(source, counts) {
+  adminCounts[source] = counts;
+  const { lms, manual } = adminCounts;
+  for (const name of ["courses", "modules", "assignments"]) {
+    document.getElementById(`count-${name}`).textContent =
+      lms && manual ? (lms[name] + manual[name]).toLocaleString("en-IE") : "–";
+  }
+}
+
 // Shows one section of the college admin dashboard at a time. The address ends in
 // the section's name, so a refresh, a link or the Back button opens the right one.
 function setupAdminTabs() {

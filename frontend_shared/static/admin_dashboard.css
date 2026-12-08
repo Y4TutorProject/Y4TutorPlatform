@@ -1,6 +1,9 @@
 .admin-dashboard-page .admin-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
 .admin-heading > div > p { margin: 0; color: #68616d; font-size: 14px; line-height: 1.7; }
-.admin-heading a { color: #624c75; text-underline-offset: 3px; }
+.admin-counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.admin-counts strong { margin-left: 4px; color: #161616; }
+.admin-dashboard-page #academic-status { margin-top: 8px; }
+#academic-status:empty { display: none; }
 .admin-tabs { display: flex; gap: 4px; margin-bottom: 28px; overflow-x: auto; border-bottom: 1px solid #ded5e5; }
 .admin-tab { flex: none; min-height: 44px; padding: 10px 16px; border: 0; border-bottom: 3px solid transparent; background: none; color: #68616d; font-size: 14px; font-weight: 500; white-space: nowrap; }
 .admin-tab:hover { color: #161616; background: #f5eff9; }

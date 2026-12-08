@@ -38,7 +38,9 @@ function screen() {
   };
   const calls = [], redirects = [];
   let failure = null;
+  const counts = [];
   const context = vm.createContext({
+    showAdminCounts: (source, totals) => counts.push([source, { ...totals }]),
     document: { getElementById: node, createElement: tag => new Element(tag), addEventListener() {} },
     window: { location: { replace: url => redirects.push(url) } },
     errorMessage: error => error.message,
@@ -59,17 +61,18 @@ function screen() {
     },
   });
   vm.runInContext(fs.readFileSync('frontend_shared/static/academic_admin.js', 'utf8'), context);
-  return { node, records, calls, redirects, fail: error => { failure = error; } };
+  return { node, records, counts, calls, redirects, fail: error => { failure = error; } };
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const event = { preventDefault() {} };
 
 test('Admin creates courses and modules with CSRF and sees the updated catalogue', async () => {
-  const { node, calls } = screen();
+  const { node, calls, counts } = screen();
   await tick();
   const summary = node('academic-catalog-list').children[0].children[0].children[0];
   assert.deepEqual(summary.children.map(child => child.textContent), ['Computing <script> (COMP)', '1 module']);
-  assert.equal(node('academic-status').textContent, 'Added by hand or CSV: 1 course · 1 module · 0 assignments');
+  assert.deepEqual(counts, [['manual', { courses: 1, modules: 1, assignments: 0 }]]);
+  assert.equal(node('academic-status').textContent, '');
   const course = node('create-course-form');
   course.elements.name.value = 'Engineering';
   course.elements.code.value = 'ENG';

@@ -30,7 +30,9 @@ function screen(failure = null) {
   type.value = 'courses';
   type.options = ['courses', 'modules', 'users', 'enrolments'].map(text => ({ textContent: text }));
   Object.defineProperty(type, 'selectedIndex', { get: () => ['courses', 'modules', 'users', 'enrolments'].indexOf(type.value) });
+  const counts = [];
   const context = vm.createContext({
+    showAdminCounts: (source, totals) => counts.push([source, totals && { ...totals }]),
     document: { getElementById: node, createElement: () => new Element(),
       addEventListener: (name, handler) => { events[name] = handler; } },
     window: { location: { replace: url => redirects.push(url) } },
@@ -43,20 +45,19 @@ function screen(failure = null) {
     },
   });
   vm.runInContext(fs.readFileSync('frontend_shared/static/lms_catalog.js', 'utf8'), context);
-  return { node, calls, redirects, catalog, events, fail: error => { failure = error; } };
+  return { node, counts, calls, redirects, catalog, events, fail: error => { failure = error; } };
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const values = row => row.children.map(cell => cell.textContent);
 
 test('Owner catalogue requests carry CSRF and courses are paginated and searchable', async () => {
-  const { node, calls } = screen();
+  const { node, calls, counts } = screen();
   await tick();
   assert.equal(calls[1].url, '/api/lms/college/college/lms/catalog');
   assert.equal(calls[1].options.headers['X-CSRFToken'], 'token');
   assert.equal(node('lms-catalog-browser').hidden, false);
   assert.match(node('lms-catalog-status').textContent, /27 course/);
-  assert.equal(node('lms-summary').hidden, false);
-  assert.equal(node('lms-summary-text').textContent, 'Imported from your college system: 27 courses and categories · 1 module · 1 person');
+  assert.deepEqual(counts, [['lms', { courses: 27, modules: 1, assignments: 1 }]]);
   assert.equal(node('lms-catalog-rows').children.length, 25);
   node('lms-catalog-next').events.click();
   assert.equal(node('lms-catalog-rows').children.length, 2);
@@ -86,21 +87,23 @@ test('Modules, users and enrolments show resolved relationships and safe text', 
 });
 
 test('A successful sync refreshes the snapshot and empty enrolments are explained', async () => {
-  const { node, catalog, events } = screen();
+  const { node, catalog, events, counts } = screen();
   await tick();
+  catalog.courses.push({ id: 'y1', name: 'Y1', kind: 'category' }, { id: 'd', name: 'Computing', kind: 'department' });
   catalog.users = [];
   catalog.enrolments = [];
   catalog.enrolments_available = false;
   await events['lms-catalog-updated']();
   assert.match(node('lms-catalog-status').textContent, /0 user/);
+  assert.deepEqual(counts.at(-1), ['lms', { courses: 27, modules: 1, assignments: 0 }]);
   assert.match(node('lms-catalog-status').textContent, /Enrolment data was not available/);
 });
 
 test('Missing imports, denied access and expired sessions hide the catalogue', async () => {
   for (const status of [404, 403, 401]) {
-    const { node, redirects } = screen(Object.assign(new Error('Access denied'), { status }));
+    const { node, redirects, counts } = screen(Object.assign(new Error('Access denied'), { status }));
     await tick();
-    assert.equal(node('lms-summary').hidden, true);
+    assert.deepEqual(counts, [['lms', status === 404 ? { courses: 0, modules: 0, assignments: 0 } : null]]);
     assert.equal(node('lms-catalog-browser').hidden, true);
     assert.equal(node('refresh-lms-data').disabled, false);
     assert.match(node('lms-catalog-status').textContent, status === 404 ? /No imported data yet/ : /Access denied/);

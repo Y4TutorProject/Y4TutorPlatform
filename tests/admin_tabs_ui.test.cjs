@@ -48,3 +48,18 @@ test('arrow, Home and End keys move between tabs', () => {
     assert.equal(page.window.document.activeElement, page.tab(to));
   }
 });
+
+test('the badges add imported and manual totals once both are known', () => {
+  const { window } = load();
+  const names = ['courses', 'modules', 'assignments'];
+  window.document.body.insertAdjacentHTML('beforeend', names.map(name => `<strong id="count-${name}"></strong>`).join(''));
+  const badges = () => names.map(name => window.document.getElementById(`count-${name}`).textContent);
+  // Scripts run by jsdom's eval keep strict-mode functions to themselves, so call it in the same eval.
+  window.eval(`${fs.readFileSync('frontend_shared/static/admin_tabs.js', 'utf8')}; window.showAdminCounts = showAdminCounts;`);
+  window.showAdminCounts('manual', { courses: 1, modules: 2, assignments: 3 });
+  assert.deepEqual(badges(), ['–', '–', '–']);
+  window.showAdminCounts('lms', { courses: 100, modules: 954, assignments: 1926 });
+  assert.deepEqual(badges(), ['101', '956', '1,929']);
+  window.showAdminCounts('lms', null);
+  assert.deepEqual(badges(), ['–', '–', '–']);
+});

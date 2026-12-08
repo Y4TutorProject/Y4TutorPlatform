@@ -205,8 +205,11 @@ with a button to undo each one if the admin is allowed to.
 
 ## College admin dashboard
 
-The top of `/admin-dashboard` counts what was imported from the college system and
-what was added by hand or CSV. Below it, the page shows one section at a time (`frontend_shared/static/admin_tabs.js`):
+Badges at the top of `/admin-dashboard` show the total courses, modules and
+assignments, adding what was imported from the college system to what was added by
+hand or CSV. Imported enrolments count as assignments. Moodle departments and year
+categories do not count as courses. If either total cannot be loaded, the badges show
+a dash. Below them, the page shows one section at a time (`frontend_shared/static/admin_tabs.js`):
 
 | Tab | Address | Contents |
 |---|---|---|

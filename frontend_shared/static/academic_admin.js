@@ -98,7 +98,8 @@ async function setupAcademicManagement() {
       directory: directory.map(user => ({ name: directoryNames.get(user.email), detail: user.user_id ? 'Linked account' : 'Awaiting registration' })),
     };
     renderPeople();
-    status.textContent = 'Added by hand or CSV: ' + [plural(records.courses.length, 'course'), plural(records.modules.length, 'module'), plural(records.assignments.length, 'assignment')].join(' · ');
+    showAdminCounts('manual', { courses: records.courses.length, modules: records.modules.length, assignments: records.assignments.length });
+    status.textContent = '';
   }
   function removeButton({ name, assignment }) {
     const remove = node('button', 'Remove', 'btn btn-sm btn-outline-danger');
