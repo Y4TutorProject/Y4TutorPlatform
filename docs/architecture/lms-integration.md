@@ -2,7 +2,7 @@
 
 The LMS service imports college data from Moodle and updates it every night. It runs as an API (`lms_svc`), worker (`lms_worker`) and MongoDB database (`lms_db`). The college service stores courses and modules in `college_db`.
 
-Admins can browse the latest import under **Imported LMS data** on `/admin-dashboard`. The viewer shows courses, modules, users and enrolments, with search and 25 records per page. A successful sync refreshes the counts and import time.
+Admins can browse the latest import under **Imported LMS data** on the **College system** tab of `/admin-dashboard`. The viewer shows courses, modules, users and enrolments, with search and 25 records per page. A successful sync refreshes the counts and import time.
 
 ## Setup
 
