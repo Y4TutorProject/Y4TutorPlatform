@@ -135,6 +135,15 @@ function setupTutorReviews() {
   const status = document.getElementById("tutor-review-status");
   const list = document.getElementById("tutor-review-list");
   const base = panel.dataset.reviewPath || `/college/${encodeURIComponent(panel.dataset.collegeId)}/tutor-applications`;
+  // The number on the admin dashboard's tab. Other pages do not have one.
+  const count = document.getElementById("tutor-applications-count");
+  let pending = 0;
+  function showPending(number) {
+    pending = number;
+    if (!count) return;
+    count.textContent = String(pending);
+    count.hidden = !pending;
+  }
   async function load() {
     status.textContent = "Loading applications…";
     try {
@@ -157,6 +166,7 @@ function setupTutorReviews() {
             try {
               await moduleRequest(`${base}/${encodeURIComponent(application.id)}/review`, "POST", { decision });
               feedback.textContent = "Application " + decision + ".";
+              showPending(pending - 1);
             } catch (error) {
               moduleError(feedback, error);
               buttons.forEach(item => { item.disabled = false; });
@@ -167,6 +177,7 @@ function setupTutorReviews() {
         item.append(feedback);
         list.append(item);
       }
+      showPending(applications.length);
       status.textContent = applications.length ? `${applications.length} pending application(s).` : "No pending tutor applications.";
     } catch (error) { moduleError(status, error); }
   }

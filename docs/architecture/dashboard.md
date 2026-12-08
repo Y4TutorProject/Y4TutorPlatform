@@ -51,7 +51,7 @@ They are not rendered on their own.
 - `student_dashboard.html` - student home ("Find your tutor"): the module list, the tutor results area, and the "Apply to be a tutor" panel with module search.
 - `tutor_dashboard.html` - tutor home: teaching and learning preference cards, rating bars and edit actions. The cards sit side by side on desktop and stack on smaller screens.
 - `platform_dashboard.html` - platform admin home: system overview, service status, college cards, tickets and platform admins. See [Platform dashboard](#platform-dashboard).
-- `admin_dashboard.html` - college admin home: academic management, CSV upload, LMS connection settings, imported LMS data, tickets and the pending tutor applications review list.
+- `admin_dashboard.html` - college admin home, split into tabs. See [College admin dashboard](#college-admin-dashboard).
 - `lecturer_dashboard.html` - assigned teaching modules and tutor application reviews.
 - `lecturer_applications.html` - tutor application review page.
 - `account.html` - account details (username, email) and the preference set for the active role (teaching for an active tutor, otherwise learning), with availability and location and an edit link carrying the matching `type`.
@@ -65,7 +65,7 @@ They are not rendered on their own.
 
 - `_tutor_preferences.html` - teaching or learning preference card with accessible rating meters, an empty state and an edit link. Used by `tutor_dashboard.html`.
 - `_preferences_summary.html` - older preference summary partial; no current dashboard template includes it.
-- `_academic_management.html` - admin forms to create courses and modules and assign users, with lists of existing courses, modules, assignments and the CSV directory.
+- `_academic_management.html` - the **Courses and modules** and **People** tabs, each with its lists beside the forms that change them.
 - `_csv_upload.html` - admin CSV upload forms for modules and users, with a preview table.
 - `_lms_settings.html` - admin form to save the college's LMS connection and run a sync.
 - `_lms_imported_data.html` - admin table of the data imported from the LMS.
@@ -202,6 +202,26 @@ Below the tickets, **Muted users** lists everyone muted in the admin's college, 
 in every college for platform admins. Admins can open the ticket or unmute the
 person early. A second list shows suspended and banned people and removed tutors,
 with a button to undo each one if the admin is allowed to.
+
+## College admin dashboard
+
+Badges at the top of `/admin-dashboard` show the total courses, modules and
+assignments, adding what was imported from the college system to what was added by
+hand or CSV. Imported enrolments count as assignments. Moodle departments and year
+categories do not count as courses. If either total cannot be loaded, the badges show
+a dash. Below them, the page shows one section at a time (`frontend_shared/static/admin_tabs.js`):
+
+| Tab | Address | Contents |
+|---|---|---|
+| Courses and modules | `#courses` | Courses with their modules, and forms to create them |
+| People | `#people` | Assignments and people added by CSV, with a search and 25 shown at a time, and the form to assign a user |
+| CSV upload | `#csv` | Module and user uploads |
+| College system | `#lms` | The LMS connection and imported data |
+| Tutor applications | `#applications` | Applications for manually managed modules. The tab shows how many are waiting |
+
+The links to `admin_dashboard.css`, `academic_admin.js` and `lms_catalog.js` have a version, `v`, so the
+service worker does not serve an old copy with the new page. Change it when changing
+one of them.
 
 ## Notices from admins
 

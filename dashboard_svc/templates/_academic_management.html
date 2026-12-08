@@ -1,23 +1,26 @@
-<section id="academic-management" class="card mb-4" data-college-id="{{ user.college_id }}" aria-labelledby="academic-title">
-  <div class="card-body p-4">
-    <h2 id="academic-title" class="h4">Courses, modules and users</h2>
-    <p>Manual records are retained during LMS sync.</p>
-    <p id="academic-status" role="status" aria-live="polite">Loading academic records…</p>
-    <button id="refresh-academics" type="button" class="btn btn-outline-secondary mb-3">Refresh records</button>
-    <div class="row g-4">
-      <div class="col-lg-4">
-        <h3 class="h5">Create a course</h3>
+<div id="academic-management" data-college-id="{{ user.college_id }}">
+  <div id="panel-courses" class="admin-columns" role="tabpanel" aria-labelledby="tab-courses">
+    <section class="card" aria-labelledby="catalog-title">
+      <div class="card-body p-4">
+        <h2 id="catalog-title">Courses and modules you added</h2>
+        <p>These were added by hand or CSV, and are kept when your college system syncs. Imported ones are in the <a href="#lms">College system</a> tab.</p>
+        <ul id="academic-catalog-list" class="list-group"></ul>
+      </div>
+    </section>
+    <div class="admin-forms">
+      <section class="admin-form" aria-labelledby="create-course-title">
+        <h2 id="create-course-title">Create a course</h2>
         <form id="create-course-form">
           <label for="manual-course-name" class="form-label">Course name</label>
           <input id="manual-course-name" name="name" class="form-control mb-2" maxlength="200" required>
           <label for="manual-course-code" class="form-label">Course code (optional)</label>
           <input id="manual-course-code" name="code" class="form-control mb-3" maxlength="80">
           <button type="submit" class="btn btn-primary" disabled>Create course</button>
-          <p id="course-save-status" class="mt-2" role="status" aria-live="polite"></p>
+          <p id="course-save-status" class="admin-form-status" role="status" aria-live="polite"></p>
         </form>
-      </div>
-      <div class="col-lg-4">
-        <h3 class="h5">Create a module</h3>
+      </section>
+      <section class="admin-form" aria-labelledby="create-module-title">
+        <h2 id="create-module-title">Create a module</h2>
         <form id="create-module-form">
           <label for="manual-module-course" class="form-label">Course</label>
           <select id="manual-module-course" name="course_id" class="form-select mb-2" required></select>
@@ -28,11 +31,31 @@
           <label for="manual-module-code" class="form-label">Module code (optional)</label>
           <input id="manual-module-code" name="code" class="form-control mb-3" maxlength="80">
           <button type="submit" class="btn btn-primary" disabled>Create module</button>
-          <p id="module-save-status" class="mt-2" role="status" aria-live="polite"></p>
+          <p id="module-save-status" class="admin-form-status" role="status" aria-live="polite"></p>
         </form>
+      </section>
+    </div>
+  </div>
+  <div id="panel-people" class="admin-columns" role="tabpanel" aria-labelledby="tab-people" hidden>
+    <section class="card" aria-labelledby="people-title">
+      <div class="card-body p-4">
+        <h2 id="people-title">People</h2>
+        <label for="academic-people-search" class="form-label">Search people</label>
+        <input id="academic-people-search" type="search" class="form-control" placeholder="Name, email, role, course or module">
+        <h3>Assignments you added</h3>
+        <p id="academic-assignment-count" role="status" aria-live="polite"></p>
+        <ul id="academic-assignment-list" class="list-group"></ul>
+        <button id="academic-assignment-more" type="button" class="btn btn-outline-secondary mt-3" hidden>Show more assignments</button>
+        <h3>Added by CSV</h3>
+        <p>These people get their assignments once they register, verify their college email and open their dashboard.</p>
+        <p id="academic-directory-count" role="status" aria-live="polite"></p>
+        <ul id="academic-directory-list" class="list-group"></ul>
+        <button id="academic-directory-more" type="button" class="btn btn-outline-secondary mt-3" hidden>Show more people</button>
       </div>
-      <div class="col-lg-4">
-        <h3 class="h5">Assign a user</h3>
+    </section>
+    <div class="admin-forms">
+      <section class="admin-form" aria-labelledby="assign-title">
+        <h2 id="assign-title">Assign a user</h2>
         <form id="assign-academic-user-form">
           <label for="academic-user" class="form-label">User</label>
           <select id="academic-user" name="user_id" class="form-select mb-2" required></select>
@@ -44,18 +67,11 @@
           </select>
           <label for="academic-user-year" class="form-label">Current year (course assignments)</label>
           <input id="academic-user-year" name="year" type="number" min="1" max="20" step="1" value="1" class="form-control mb-2" required>
-          <p class="form-text">A course assignment enrols the student in all modules in their selected year, including modules added later. Tutors are assigned to individual modules.</p>
+          <p class="form-text">Assigning a course enrols the student in every module in that year, including ones added later. Tutors are assigned to single modules.</p>
           <button type="submit" class="btn btn-primary" disabled>Save assignment</button>
-          <p id="assignment-save-status" class="mt-2" role="status" aria-live="polite"></p>
+          <p id="assignment-save-status" class="admin-form-status" role="status" aria-live="polite"></p>
         </form>
-      </div>
+      </section>
     </div>
-    <h3 class="h5 mt-4">Your courses and modules</h3>
-    <ul id="academic-catalog-list" class="list-group"></ul>
-    <h3 class="h5 mt-4">User assignments</h3>
-    <ul id="academic-assignment-list" class="list-group"></ul>
-    <h3 class="h5 mt-4">CSV user directory</h3>
-    <p>Imported directory users link to their assignments after registering, verifying their college email, and opening their dashboard.</p>
-    <ul id="academic-directory-list" class="list-group"></ul>
   </div>
-</section>
+</div>

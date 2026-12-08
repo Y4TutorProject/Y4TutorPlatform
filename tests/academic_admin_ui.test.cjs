@@ -38,7 +38,9 @@ function screen() {
   };
   const calls = [], redirects = [];
   let failure = null;
+  const counts = [];
   const context = vm.createContext({
+    showAdminCounts: (source, totals) => counts.push([source, { ...totals }]),
     document: { getElementById: node, createElement: tag => new Element(tag), addEventListener() {} },
     window: { location: { replace: url => redirects.push(url) } },
     errorMessage: error => error.message,
@@ -59,15 +61,18 @@ function screen() {
     },
   });
   vm.runInContext(fs.readFileSync('frontend_shared/static/academic_admin.js', 'utf8'), context);
-  return { node, calls, redirects, fail: error => { failure = error; } };
+  return { node, records, counts, calls, redirects, fail: error => { failure = error; } };
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const event = { preventDefault() {} };
 
 test('Admin creates courses and modules with CSRF and sees the updated catalogue', async () => {
-  const { node, calls } = screen();
+  const { node, calls, counts } = screen();
   await tick();
-  assert.equal(node('academic-catalog-list').children[0].children[0].textContent, 'Computing <script> (COMP)');
+  const summary = node('academic-catalog-list').children[0].children[0].children[0];
+  assert.deepEqual(summary.children.map(child => child.textContent), ['Computing <script> (COMP)', '1 module']);
+  assert.deepEqual(counts, [['manual', { courses: 1, modules: 1, assignments: 0 }]]);
+  assert.equal(node('academic-status').textContent, '');
   const course = node('create-course-form');
   course.elements.name.value = 'Engineering';
   course.elements.code.value = 'ENG';
@@ -124,4 +129,36 @@ test('Failed writes preserve entered values and expired sessions return to login
   assert.equal(form.submit.disabled, false);
   assert.equal(node('course-save-status').textContent, 'Session expired');
   assert.deepEqual(redirects, ['/login']);
+});
+
+test('People are shown a page at a time and can be searched', async () => {
+  const { node, records } = screen();
+  records.assignments = Array.from({ length: 30 }, (_, i) => ({
+    id: `a${i}`, user_email: `person${i}@college.test`, role: i ? 'student' : 'tutor', target_type: 'module', target_id: 'module' }));
+  records.directory_users = [{ email: 'new@college.test', first_name: 'New', last_name: 'Person' }];
+  await tick();
+  await node('refresh-academics').events.click();
+  const list = node('academic-assignment-list');
+  assert.equal(list.children.length, 25);
+  assert.equal(node('academic-assignment-count').textContent, 'Showing 25 of 30');
+  assert.equal(node('academic-directory-more').hidden, true);
+  node('academic-assignment-more').events.click();
+  assert.equal(list.children.length, 30);
+  assert.equal(node('academic-assignment-more').hidden, true);
+  node('academic-people-search').value = ' TUTOR ';
+  node('academic-people-search').events.input();
+  assert.equal(list.children.length, 1);
+  assert.equal(list.children[0].children[0].children[0].textContent, 'person0@college.test');
+  assert.match(node('academic-directory-list').children[0].textContent, /Nobody matches/);
+});
+
+test('Opened courses stay open after a refresh', async () => {
+  const { node } = screen();
+  await tick();
+  const details = () => node('academic-catalog-list').children[0].children[0];
+  assert.equal(details().open, false);
+  details().open = true;
+  details().events.toggle();
+  await node('refresh-academics').events.click();
+  assert.equal(details().open, true);
 });
