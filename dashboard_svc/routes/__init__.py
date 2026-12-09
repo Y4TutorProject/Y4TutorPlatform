@@ -1,7 +1,7 @@
-from . import account, auth, dashboard, messaging, platform, pwa, sessions, student
+from . import account, auth, dashboard, help_tickets, messaging, platform, pwa, sessions, student
 
 
 def register_routes(app):
     """Register every dashboard blueprint on the app."""
-    for module in (auth, account, dashboard, student, messaging, sessions, platform, pwa):
+    for module in (auth, account, dashboard, student, messaging, sessions, platform, help_tickets, pwa):
         app.register_blueprint(module.bp)

@@ -148,6 +148,26 @@ def test_module_tutor_route_returns_only_tutors_for_student_programme(student):
     assert client.get('/students/me/modules/not-in-programme/tutors').status_code == 404
 
 
+def test_removed_tutors_are_not_listed_and_cannot_apply(programme):
+    client, users, _, college_id, _, _, account = programme
+    module = client.get('/students/me').json['modules'][0]
+    client.application.extensions['lms_database'].module_memberships.insert_many([
+        {'college_id': college_id, 'user_id': user_id, 'module_id': module['id'], 'roles': ['tutor']}
+        for user_id in ('kept-tutor', 'removed-tutor')])
+    collection = users.extensions['users_dao'].collection
+    collection.insert_one({'id': 'removed-tutor', 'username': 'r', 'email': 'r', 'college': college_id, 'tutor_removed': True})
+    path = f"/students/me/modules/{module['id']}"
+    client.application.config['COLLEGE_SYNC_TOKEN'] = 'test-service-token'
+    assert client.get(path + '/tutors').json == {'tutor_ids': ['kept-tutor']}
+    client.application.config['COLLEGE_SYNC_TOKEN'] = 'wrong'
+    assert client.get(path + '/tutors').status_code == 503
+
+    collection.update_one({'id': account['id']}, {'$set': {'tutor_removed': True}})
+    response = student_post(client, path + '/tutor-application', {'grade': 85})
+    assert response.status_code == 403
+    assert 'removed your tutor status' in response.json['error']
+
+
 def test_removing_enrolment_removes_student_membership(programme):
     client, _, importer, college_id, payload, catalog, _ = programme
     assert client.get('/students/me/modules').status_code == 200

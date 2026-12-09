@@ -19,6 +19,7 @@ function screen(admin = false, failure = false, eligible = true, applicationStat
     ['module-search-form', 'programme-modules', 'module-search-status', 'open-tutor-applications',
       'close-tutor-applications', 'tutor-application-panel', 'tutor-module-query',
       'student-dashboard-title', 'student-dashboard-intro'];
+  if (admin && !lecturer) ids.push('tutor-applications-count');
   for (const id of ids) nodes.set(id, new Element());
   if (admin) {
     nodes.get('tutor-applications').dataset.collegeId = 'college';
@@ -84,7 +85,10 @@ test('Admin can approve pending module tutor applications', async () => {
   const row = nodes.get('tutor-review-list').children[0];
   assert.equal(row.children[0].textContent, '<script> — Databases');
   assert.equal(row.children[1].textContent, 'Grade: 85/100');
+  const count = nodes.get('tutor-applications-count');
+  assert.deepEqual([count.textContent, count.hidden], ['1', false]);
   await row.children[2].events.click();
+  assert.equal(count.hidden, true);
   const call = calls.find(call => call.url.endsWith('/review'));
   assert.equal(call.url, '/api/lms/college/college/tutor-applications/application/review');
   assert.equal(JSON.parse(call.options.body).decision, 'approved');

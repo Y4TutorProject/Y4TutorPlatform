@@ -1,4 +1,3 @@
-#tickets { margin-top: 28px; }
 .tickets-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
 .tickets-filter { min-width: 200px; }
 .tickets-status { min-height: 1.2em; margin: 16px 0 0; color: #68616d; font-size: .9rem; }
@@ -17,19 +16,25 @@
 .ticket-badge-resolved { background: #dcfce7; color: #166534; }
 .ticket-badge-dismissed { background: #eee; color: #444; }
 .ticket-badge-escalated { background: #fee2e2; color: #991b1b; }
+.ticket-badge-college { background: #eee; color: #444; }
 .ticket-detail { padding: 20px; border: 1px solid #e5e5e5; border-radius: 12px; background: #fff; }
 .ticket-detail h3 { margin: 0; font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
 .ticket-detail h4 { margin: 20px 0 8px; font-size: .9rem; font-weight: 700; }
 .ticket-facts { margin: 6px 0 0; }
+.ticket-history { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .ticket-reports, .ticket-notes { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .ticket-report-meta { margin: 0 0 4px; }
 .ticket-report-details { margin: 0 0 6px; }
 .ticket-message { display: grid; gap: 4px; margin: 0; padding: 10px 12px; border: 1px solid #e5e5e5; border-radius: 8px; background: #f7f7f7; overflow-wrap: anywhere; }
+.ticket-messages { display: grid; gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }
+.ticket-messages li { padding: 10px 12px; border: 1px solid #e5e5e5; border-radius: 8px; background: #f7f7f7; }
+.ticket-messages li.from-admin { border-color: #ad97c1; background: #f5eff9; }
+.ticket-messages p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ticket-messages small { color: #68616d; font-size: .8rem; }
 .ticket-file { font-weight: 600; }
 .ticket-notes p { margin: 0; overflow-wrap: anywhere; }
 .ticket-outcome { margin: 20px 0 0; padding: 10px 12px; border-radius: 8px; background: #f5eff9; color: #302636; }
 .ticket-actions .form-label { font-size: .85rem; }
-.ticket-suspend { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: .85rem; }
 .ticket-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .ticket-action-status { min-height: 1.2em; margin: 8px 0 0; color: #991b1b; font-size: .85rem; }
 
@@ -39,3 +44,10 @@
 @media (max-width: 767px) {
   .tickets-heading { flex-direction: column; align-items: stretch; gap: 12px; }
 }
+
+.muted-users { margin-top: 40px; }
+.muted-users h2 { font-size: 1.25rem; font-weight: 700; }
+.muted-user { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid #e5e5e5; border-radius: 8px; background: #fff; }
+.muted-user-details { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.muted-user p { margin: 4px 0; }
+.muted-user .ticket-buttons { margin-top: 0; }

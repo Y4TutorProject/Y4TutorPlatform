@@ -10,7 +10,7 @@ Set these in `.env`, then run `docker compose up -d --build`:
 - `SECRET_KEY`: at least 32 random characters.
 - `SESSION_COOKIE_SECURE=false` for local HTTP; `true` with HTTPS.
 - `PUBLIC_BASE_URL=http://localhost:8080` for verification links.
-- `COLLEGE_SYNC_TOKEN`: the same service token used by the college and LMS services.
+- `COLLEGE_SYNC_TOKEN`: the same service token used by the college, LMS and sessions services.
 - `LMS_API_URL`: the internal LMS API base URL; Compose sets `http://lms_svc:5000`.
 
 Generate a secret with:
@@ -161,20 +161,39 @@ These routes require `platform_admin` and return HTTP 403 for other accounts:
   `password`, using the signup rules. Needs a users-session CSRF token. Returns
   201, 400 for invalid details or 409 for a taken email or username.
 
-### Suspending accounts
+### Restricting accounts
 
-`POST /users/<user_id>/suspend` sets an account's status to `suspended`. The
-moderation service calls it when an admin resolves a ticket and chooses to
-suspend the reported user. It needs a users-session CSRF token.
+The moderation service calls these when an admin resolves a ticket or undoes an
+action. Each `POST` needs a users-session CSRF token.
 
-| Signed-in account | Can suspend |
+| Route | Effect |
+|---|---|
+| `POST /users/<user_id>/suspend` | Sets the status to `suspended`. Returns 409 if the account is banned |
+| `POST /users/<user_id>/ban` | Sets the status to `banned`. Platform admins only |
+| `POST /users/<user_id>/reinstate` | Lifts a suspension or ban. Only platform admins can lift a ban |
+| `POST /users/<user_id>/remove-tutor` | Removes the tutor role and sets `tutor_removed`. Platform admins only |
+| `POST /users/<user_id>/restore-tutor` | Gives the tutor role back. Platform admins only |
+| `GET /users/<user_id>/can-moderate` | Checks the rules below without changing the account, before a warning or mute |
+| `GET /users/restricted` | Suspended, banned and removed-tutor accounts the admin can see, and what they can undo |
+
+| Signed-in account | Can act against |
 |---|---|
 | `platform_admin` | Any account except platform admins |
 | `college_admin` | Students and tutors in their own college. Other colleges' accounts return 404; admins return 403 |
 | Anyone else | Nobody (403) |
 
-Nobody can suspend their own account. A suspended account is signed out on its
-next request and cannot sign in again.
+Nobody can act against their own account. A suspended or banned account is signed
+out on its next request and cannot sign in. The account is kept, so its email
+address cannot be used to sign up again.
+
+While `tutor_removed` is set, [module approvals](#tutor-account-roles) do not give
+the role back. The LMS service leaves the person out of tutor lists and refuses
+new tutor applications. It reads the removed tutors from
+`/internal/college/<college_id>/removed-tutors` with `X-College-Sync-Token`.
+
+The sessions service uses the same token to read
+`/internal/users/<user_id>/restrictions` before
+[booking a session](sessions.md#suspended-banned-and-removed-people).
 
 ## Username selection
 

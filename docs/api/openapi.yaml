@@ -538,6 +538,44 @@ paths:
           $ref: '#/components/responses/Conflict'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /api/users/users/{user_id}/can-moderate:
+    get:
+      tags:
+      - Users
+      summary: Check whether an admin may act against an account
+      operationId: canModerateUser
+      description: Uses the same rules as suspending, without changing the account. Called by the moderation service before a warning or mute.
+      security:
+      - UsersSession: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The admin may act against this account.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      username:
+                        type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/users/users/{user_id}/suspend:
     post:
       tags:
@@ -579,6 +617,231 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: The account is banned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/users/users/{user_id}/ban:
+    post:
+      tags:
+      - Users
+      summary: Ban an account
+      operationId: banUser
+      description: Platform admins only. The account is kept, so its email address cannot sign up again.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The account is banned.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/users/users/{user_id}/reinstate:
+    post:
+      tags:
+      - Users
+      summary: Lift a suspension or ban
+      operationId: reinstateUser
+      description: College admins can lift suspensions in their own college. Only platform admins can lift a ban.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The account can sign in again.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The account is not suspended or banned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/users/users/{user_id}/remove-tutor:
+    post:
+      tags:
+      - Users
+      summary: Remove tutor status
+      operationId: removeTutor
+      description: Platform admins only. Module approvals do not give it back.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The account is no longer a tutor.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      roles:
+                        type: array
+                        items:
+                          type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The account is not a tutor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/users/users/{user_id}/restore-tutor:
+    post:
+      tags:
+      - Users
+      summary: Restore tutor status
+      operationId: restoreTutor
+      description: Platform admins only.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The account is a tutor again.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      roles:
+                        type: array
+                        items:
+                          type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The tutor status was not removed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/users/users/restricted:
+    get:
+      tags:
+      - Users
+      summary: List restricted accounts
+      operationId: listRestrictedUsers
+      description: Suspended, banned and removed-tutor accounts in the college admin's college, or every college for platform admins.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Restricted accounts by username.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        username:
+                          type: string
+                        status:
+                          type: string
+                        college_id:
+                          type: [string, 'null']
+                        tutor_removed:
+                          type: boolean
+                        can_reinstate:
+                          type: boolean
+                        can_restore_tutor:
+                          type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/colleges/college:
     get:
       tags:
@@ -740,6 +1003,71 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           description: Missing or invalid dashboard signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The student is suspended, banned or unknown.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The tutor is suspended, banned, removed or unknown.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The users service could not check the accounts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sessions/internal/cancel-upcoming:
+    post:
+      tags: [Sessions]
+      summary: Cancel someone's upcoming sessions
+      operationId: cancelUpcomingSessions
+      description: Called by moderation_svc after a ban or tutor removal. Safe to repeat for the same ticket.
+      security:
+      - ModerationSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, ticketId, tutorOnly]
+              properties:
+                userId:
+                  type: string
+                ticketId:
+                  type: string
+                tutorOnly:
+                  type: boolean
+                  description: Only cancel sessions they teach.
+      responses:
+        '200':
+          description: Every session cancelled for this ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Session'
+        '400':
+          description: A field is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid moderation signature.
           content:
             application/json:
               schema:
@@ -1523,8 +1851,8 @@ paths:
       - Moderation
       summary: List tickets for an admin
       operationId: listTickets
-      description: College admins get their college's tickets; platform admins get escalated tickets and
-        tickets with no college. Most recently updated first.
+      description: College admins get their college's tickets; platform admins get every college's
+        tickets. Most recently updated first.
       security:
       - UsersSession: []
       parameters:
@@ -1620,6 +1948,31 @@ paths:
                       type: array
                       items:
                         $ref: '#/components/schemas/Report'
+                    history:
+                      type: array
+                      description: Other tickets about the same reported user that this admin can open, newest first.
+                      items:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            format: uuid
+                          collegeId:
+                            type: [string, 'null']
+                          status:
+                            type: string
+                            enum: [open, in_progress, resolved, dismissed]
+                          reportCount:
+                            type: integer
+                          reasons:
+                            type: array
+                            items:
+                              type: string
+                          resolution:
+                            type: [object, 'null']
+                          createdAt:
+                            type: string
+                            format: date-time
                     canAct:
                       type: boolean
         '401':
@@ -1682,7 +2035,7 @@ paths:
       - Moderation
       summary: Change a ticket's status
       operationId: changeTicketStatus
-      description: Resolved and dismissed are final and close the ticket's reports. suspendUser asks the users API to suspend the reported user; if that fails the ticket is not changed (403, 404 or 502).
+      description: Resolved and dismissed are final and close the ticket's reports. Resolving can include an action against the reported user. The users API checks that the admin may take it; if that fails the ticket is not changed (403, 404 or 502).
       security:
       - UsersSession: []
         CsrfToken: []
@@ -1706,9 +2059,18 @@ paths:
                 note:
                   type: string
                   maxLength: 2000
-                suspendUser:
-                  type: boolean
-                  description: Only with status resolved.
+                action:
+                  type: string
+                  enum: [warn, mute, suspend, ban, remove_tutor]
+                  description: Only with status resolved. Leave out for no action. Only platform admins can use ban and remove_tutor.
+                userMessage:
+                  type: string
+                  maxLength: 1000
+                  description: Shown to the reported user. Required for warn, mute and remove_tutor.
+                muteDays:
+                  type: integer
+                  enum: [1, 7, 30]
+                  description: Required for mute.
               required:
               - status
       responses:
@@ -1766,6 +2128,571 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Ticket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The ticket is already resolved or dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/mutes:
+    get:
+      tags:
+      - Moderation
+      summary: List muted users
+      operationId: listMutes
+      description: College admins see people muted in their college. Platform admins see every college.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Everyone muted now, the mute that ends last first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mutes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId:
+                          type: string
+                        username:
+                          type: [string, 'null']
+                        collegeId:
+                          type: [string, 'null']
+                        ticketId:
+                          type: string
+                        message:
+                          type: string
+                        mutedAt:
+                          type: string
+                          format: date-time
+                        mutedUntil:
+                          type: string
+                          format: date-time
+                        mutedByUsername:
+                          type: [string, 'null']
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/moderation/mutes/{user_id}/end:
+    post:
+      tags:
+      - Moderation
+      summary: Unmute a user
+      operationId: endMute
+      description: Ends all of the user's mutes that the admin can see. Nobody can unmute themselves.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The user can send messages again.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  unmuted:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/moderation/restrictions:
+    get:
+      tags:
+      - Moderation
+      summary: List suspended and banned people and removed tutors
+      operationId: listRestrictions
+      description: College admins see their own college. Platform admins see every college.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Each restriction and the ticket behind it, if the admin can open one.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  restrictions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId:
+                          type: string
+                        username:
+                          type: string
+                        collegeId:
+                          type: [string, 'null']
+                        type:
+                          type: string
+                          enum: [suspended, banned, tutor_removed]
+                        canUndo:
+                          type: boolean
+                        ticketId:
+                          type: [string, 'null']
+                        byUsername:
+                          type: [string, 'null']
+                        at:
+                          type: [string, 'null']
+                          format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/moderation/restrictions/{user_id}/undo:
+    post:
+      tags:
+      - Moderation
+      summary: Lift a suspension or ban, or restore tutor status
+      operationId: undoRestriction
+      description: The users API decides whether the admin may undo it.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  enum: [suspended, banned, tutor_removed]
+              required:
+              - type
+      responses:
+        '200':
+          description: The restriction is undone.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  undone:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The restriction no longer applies.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/sanctions/me:
+    get:
+      tags:
+      - Moderation
+      summary: Get your unread warnings and current mute
+      operationId: getMySanctions
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Unread warnings, newest first, and the current mute if there is one.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  warnings:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        type:
+                          type: string
+                          enum: [warn, remove_tutor, session_cancelled]
+                        message:
+                          type: [string, 'null']
+                        session:
+                          type: object
+                          description: Only for session_cancelled.
+                          properties:
+                            startTime:
+                              type: string
+                            withUsername:
+                              type: [string, 'null']
+                        createdAt:
+                          type: string
+                          format: date-time
+                  mute:
+                    type: [object, 'null']
+                    properties:
+                      message:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
+                required: [warnings, mute]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/moderation/sanctions/me/{sanction_id}/acknowledge:
+    post:
+      tags:
+      - Moderation
+      summary: Mark your warning as read
+      operationId: acknowledgeWarning
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: sanction_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The warning is no longer shown.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  acknowledged:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/moderation/help-tickets:
+    get:
+      tags:
+      - Moderation
+      summary: List help tickets
+      operationId: listHelpTickets
+      description: Tickets the user raised, or with view=queue every one an admin can open. Messages and notes are left out.
+      security:
+      - UsersSession: []
+      parameters:
+      - name: view
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [mine, queue]
+          default: mine
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [open, in_progress, resolved, dismissed]
+      responses:
+        '200':
+          description: Help tickets, most recently updated first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tickets:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HelpTicket'
+                required:
+                - tickets
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+      - Moderation
+      summary: Open a help ticket
+      operationId: openHelpTicket
+      description: Goes to the college admins, or to platform admins when a college admin asks.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                subject:
+                  type: string
+                  maxLength: 120
+                message:
+                  type: string
+                  maxLength: 2000
+              required: [subject, message]
+      responses:
+        '201':
+          description: The new help ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Too many help tickets opened in the last hour.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/help-tickets/{ticket_id}:
+    get:
+      tags:
+      - Moderation
+      summary: Get a help ticket with its messages
+      operationId: getHelpTicket
+      description: Only the person who raised it and the admins who handle it.
+      security:
+      - UsersSession: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The help ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/moderation/help-tickets/{ticket_id}/replies:
+    post:
+      tags:
+      - Moderation
+      summary: Reply to a help ticket
+      operationId: replyToHelpTicket
+      description: Seen by the requester and the admins handling the ticket.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message:
+                  type: string
+                  maxLength: 2000
+              required: [message]
+      responses:
+        '201':
+          description: The updated help ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The help ticket is already resolved or dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/help-tickets/{ticket_id}/notes:
+    post:
+      tags:
+      - Moderation
+      summary: Add an internal note to a help ticket
+      operationId: addHelpTicketNote
+      description: Only admins who can act on the ticket.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '201':
+          description: The updated ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The ticket is already resolved or dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/help-tickets/{ticket_id}/status:
+    post:
+      tags:
+      - Moderation
+      summary: Change a help ticket's status
+      operationId: changeHelpTicketStatus
+      description: Only the admins handling the ticket. Resolved and dismissed are final.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [in_progress, resolved, dismissed]
+                note:
+                  type: string
+                  maxLength: 2000
+              required:
+              - status
+      responses:
+        '200':
+          description: The updated ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The ticket is already resolved or dismissed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/help-tickets/{ticket_id}/escalate:
+    post:
+      tags:
+      - Moderation
+      summary: Escalate a help ticket to platform admins
+      operationId: escalateHelpTicket
+      description: College admins only. The ticket becomes read-only for the college.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: The updated ticket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2166,6 +3093,29 @@ components:
               type: string
             byUsername:
               type: [string, 'null']
+            action:
+              type: [string, 'null']
+              enum: [warn, mute, suspend, ban, remove_tutor, null]
+            userMessage:
+              type: [string, 'null']
+            mutedUntil:
+              type: [string, 'null']
+              format: date-time
+            unmutedAt:
+              type: string
+              format: date-time
+              description: Only if an admin ended the mute early.
+            unmutedByUsername:
+              type: [string, 'null']
+            cancelledSessions:
+              type: integer
+              description: Upcoming sessions cancelled by a ban or tutor removal.
+            undoneAt:
+              type: string
+              format: date-time
+              description: Only if a suspension, ban or tutor removal was undone.
+            undoneByUsername:
+              type: [string, 'null']
             suspendedUser:
               type: boolean
             at:
@@ -2178,6 +3128,81 @@ components:
           type: string
           format: date-time
       required: [id, source, targetId, reportedUserId, level, status, reportIds, reportCount, reasons, notes, createdAt, updatedAt]
+    HelpTicket:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        requesterId:
+          type: string
+        requesterUsername:
+          type: [string, 'null']
+        collegeId:
+          type: string
+        level:
+          type: string
+          enum: [college, platform]
+        subject:
+          type: string
+        status:
+          type: string
+          enum: [open, in_progress, resolved, dismissed]
+        messages:
+          type: array
+          description: Left out of lists.
+          items:
+            type: object
+            properties:
+              authorId:
+                type: string
+              authorUsername:
+                type: [string, 'null']
+              fromAdmin:
+                type: boolean
+              text:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+        notes:
+          type: array
+          description: Left out of lists and for the requester.
+          items:
+            type: object
+            properties:
+              authorId:
+                type: string
+              authorUsername:
+                type: [string, 'null']
+              text:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+        escalatedAt:
+          type: [string, 'null']
+          format: date-time
+        resolution:
+          type: [object, 'null']
+          properties:
+            byId:
+              type: string
+            byUsername:
+              type: [string, 'null']
+            at:
+              type: string
+              format: date-time
+        canAct:
+          type: boolean
+          description: Whether this user can change the ticket. Left out of lists.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, requesterId, collegeId, level, subject, status, createdAt, updatedAt]
     Report:
       allOf:
       - $ref: '#/components/schemas/ReportCreate'

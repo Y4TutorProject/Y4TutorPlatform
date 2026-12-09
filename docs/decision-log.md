@@ -253,3 +253,63 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Keep the existing shape with potentially different keys for learning and teaching preferences.
 
 **Trade-off:** Requires migration of existing preference data to the new shape.
+
+## 022 - Help tickets share the report workflow but are stored separately
+
+**Date:** 2026-12-07
+
+**Decision:** Students raise help tickets with their college admins, and college admins raise them with platform admins. Admins work on them in the same list as reports, with the same statuses, notes and escalation, plus replies to the requester. They are stored in their own `help_tickets` collection in `moderation_svc`.
+
+**Why:** Admins should have one list and one way of working. A report ticket is about a reported user and is only read by admins, while a help ticket has no reported user and its requester reads the replies. Separate records and routes keep report evidence away from requesters.
+
+**Other options:** Store both as one ticket type, use messaging chats, or add another service.
+
+**Trade-off:** Two sets of similar routes, and the dashboard joins two lists. Nobody is notified of new tickets or replies yet.
+
+## 023 - Platform admins can read every ticket
+
+**Date:** 2026-12-07
+
+**Decision:** College and platform admins get a **Tickets** page in place of the dashboard sections. Platform admins see every college's tickets there, but can only change ones raised or escalated to them. This replaces the part of decision 020 that hid a college's tickets until they were escalated.
+
+**Why:** Platform admins need to see what is happening across colleges. Keeping a college's tickets read-only means each ticket still has one set of admins responsible for it.
+
+**Other options:** Keep tickets hidden until escalated, or let platform admins act on every ticket.
+
+**Trade-off:** Platform admins can read reported messages, help requests and notes from every college. The list is not split into pages yet.
+
+## 024 - Warnings and mutes are stored in the moderation service
+
+**Date:** 2026-12-07
+
+**Decision:** Resolving a ticket can warn, mute or suspend the reported user. Warnings and mutes are stored in `moderation_svc`, and messaging checks for a mute or suspension before each message. Mutes last 1, 7 or 30 days, and college or platform admins can end them early. If moderation cannot be reached, messages are still sent.
+
+**Why:** They come from tickets, so they belong with them, and a mute applies straight away even if the person already has a chat open. Ending by date means nobody has to remember to lift one.
+
+**Other options:** Store them on the user account, or copy mutes into messaging.
+
+**Trade-off:** Each message makes a request to moderation, and a muted user could send messages while it is down. A college admin can also end a mute that platform admins set on an escalated ticket.
+
+## 025 - Bans and tutor removal are platform admin actions
+
+**Date:** 2026-12-07
+
+**Decision:** Platform admins can ban an account or remove its tutor status from a ticket. College or platform admins can lift a suspension, but only platform admins can lift a ban or restore tutor status. Banned accounts are kept. Removed tutors are marked with `tutor_removed` on the account.
+
+**Why:** A suspension already blocks the whole platform, so a ban differs in who can lift it. Keeping the account stops its email address being used again. Tutor roles are granted from module approvals, so without a marker the role would return on the next sign-in.
+
+**Other options:** Delete banned accounts, or remove every module approval.
+
+**Trade-off:** A banned person can still sign up with a different email address. Loading a module's tutors makes one more request to the users service.
+
+## 026 - Cancel sessions after a ban or tutor removal, but not a suspension
+
+**Date:** 2026-12-07
+
+**Decision:** Suspended, banned and removed tutors cannot be booked. A ban cancels all the person's upcoming sessions and removing tutor status cancels the ones they teach. A suspension keeps them. The other person is told the session is cancelled, but not why. Booking is refused if the users API cannot be reached.
+
+**Why:** A suspension can be lifted before the session. The reason for an action is private to the person it is about. Checking in the sessions service covers the real booking flow when it is built.
+
+**Other options:** Check accounts in the dashboard, or leave the other person to cancel.
+
+**Trade-off:** Booking depends on the users API. A session booked at the same moment as a ban could be missed, and a session with a suspended person stays booked unless the other person cancels it.

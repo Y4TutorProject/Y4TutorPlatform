@@ -2,6 +2,22 @@
 
 Python tests cover service logic using mocked MongoDB, HTTP responses and email delivery. JavaScript tests cover browser-side logic. Check the running Compose stack separately for complete user flows.
 
+## Pull request checks
+
+`.github/workflows/tests.yml` runs the Python, matching service and JavaScript
+tests on every pull request and on pushes to `main`. A failing test fails the
+check.
+
+Tests that already failed when the workflow was added are skipped, so only new
+failures are reported. The Python ones are listed in
+`.github/known-test-failures.txt`; the others are named in the workflow. When you
+fix one, remove its line so it is checked from then on. Do not add new failures
+to the list. To run the Python tests the same way, use the setup below and:
+
+```sh
+PYTHONPATH=dashboard_svc .venv-auth/bin/python -m pytest tests -q @.github/known-test-failures.txt
+```
+
 ## Documentation checks
 
 ```sh
@@ -52,12 +68,15 @@ python3.12 -m venv .venv-matching
 | Signup, sessions and colleges | `test_auth.py`, `test_college_auth.py` |
 | LMS validation and imports | `test_lms_security.py`, `test_lms_import.py`, `test_lms_sync.py`, `test_lms_mapping.py` |
 | Academic records and CSV | `test_academic_catalog.py`, `test_manual_academics.py`, `test_csv_import.py` |
-| Student data and preferences | `test_student_moodle.py`, `test_account_page.py`, `test_learning_preferences.py`, `test_dashboard_preferences.py` |
+| Student data and preferences | `test_student_moodle.py`, `test_account_page.py`, `test_learning_preferences.py`, `test_stored_preferences.py`, `test_dashboard_preferences.py` |
 | Module tutor account roles | `test_module_account_roles.py` |
 | Admin roles and college scoping | `test_platform_admin.py`, `test_platform_dashboard.py` |
 | Tutor lookup and PWA | `test_dashboard_tutors.py`, `test_pwa.py` |
 | Messaging, files and message reports | `test_message_send.py`, `test_message_receipt.py`, `test_messaging_file_upload.py`, `test_messaging_file_download.py`, `test_messaging_file_encryption.py`, `test_message_report.py` |
 | Moderation reports, tickets and suspension | `test_moderation_svc.py`, `test_moderation_tickets.py`, `test_suspend_user.py` |
+| Warning, muting, banning, tutor removal and who can undo them | `test_moderation_actions.py`, `test_can_moderate.py`, `test_message_mute.py`, `moderation_actions_ui.test.cjs` |
+| College admin dashboard | `admin_tabs_ui.test.cjs`, `academic_admin_ui.test.cjs`, `csv_upload_ui.test.cjs`, `lms_catalog_ui.test.cjs` |
+| Help tickets | `test_help_tickets.py`, `test_help_page.py`, `help_ui.test.cjs` |
 | Sessions and session test controls | `test_sessions_svc.py`, `test_dashboard_sessions.py` |
 
 Tutor account-role tests cover existing approvals, login and authenticated-request

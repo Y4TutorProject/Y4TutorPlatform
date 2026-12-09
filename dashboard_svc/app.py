@@ -6,7 +6,7 @@ from flask import Flask, g
 from jinja2 import ChoiceLoader, FileSystemLoader
 
 from routes import register_routes
-from routes.account import is_platform_admin
+from routes.account import can_manage_college, is_platform_admin
 from routes.roles import resolve_active_role, switchable_roles
 from users_client import create_opener
 
@@ -45,7 +45,7 @@ def create_app(config=None):
         user = getattr(g, "user", None)
         if not user:
             return {"roles": [], "switchable_roles": [], "active_role": None, "can_switch": False,
-                    "is_platform_admin": False}
+                    "is_platform_admin": False, "sees_tickets": False}
         available = switchable_roles(user)
 
         return {
@@ -54,6 +54,7 @@ def create_app(config=None):
             "active_role": resolve_active_role(user),
             "can_switch": len(available) > 1,
             "is_platform_admin": is_platform_admin(user),
+            "sees_tickets": is_platform_admin(user) or can_manage_college(user),
         }
 
     register_routes(app)

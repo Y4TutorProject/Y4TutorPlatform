@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Documented the tabs on the college admin dashboard.
+- Documented the account check when booking, cancelling sessions after a ban or tutor removal, and decision log entry 026.
+- Documented bans, removing tutor status, undoing restrictions and decision log entry 025.
+- Documented warning and muting reported users, notices from admins, the mute check in messaging and decision log entry 024.
 - Added the messaging requirements to the Python test setup, and listed the messaging, moderation, ticket, suspension and sessions test files.
 - Documented moderation tickets, the Tickets section on both admin dashboards, account suspension and decision log entry 020.
 - Rewrote setup and service documentation.

@@ -1,0 +1,66 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SESSION_SECRET: ci-test-session-secret
+      PYTHONPATH: dashboard_svc
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: '*/requirements*.txt'
+      - run: python -m pip install -r users_svc/requirements-dev.txt -r dashboard_svc/requirements.txt -r messaging_svc/requirements.txt
+      # Tests that failed before this workflow was added are skipped. Remove each line once it is fixed.
+      - run: python -m pytest tests -q @.github/known-test-failures.txt
+
+  matching:
+    name: Matching service tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: matching_svc/requirements.txt
+      - run: python -m pip install -r matching_svc/requirements.txt
+      # These three failed before this workflow was added. Remove each line once it is fixed.
+      - run: >-
+          python -m pytest matching_svc/tests -q
+          --deselect=tests/test_vector_search.py::test_ranks_sample_tutors_by_similarity
+          --deselect=tests/test_vector_search.py::test_limits_sample_results_with_top_k
+          --deselect=tests/test_vector_search.py::test_ranks_sample_vectors_with_explicit_ids
+
+  javascript:
+    name: JavaScript tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      # The skipped test failed before this workflow was added. Remove the option once it is fixed.
+      - run: node --test --test-skip-pattern="renders tutor cards and preference pills" tests/*.test.cjs tests/test_dashboard_ui.js

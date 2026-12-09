@@ -10,7 +10,12 @@ async function setupAcademicManagement() {
   const assignmentForm = document.getElementById('assign-academic-user-form');
   const refresh = document.getElementById('refresh-academics');
   const forms = [courseForm, moduleForm, assignmentForm];
-  let records, users, busy = false;
+  const search = document.getElementById('academic-people-search');
+  const pageSize = 25;
+  const limits = { assignment: pageSize, directory: pageSize };
+  const openCourses = new Set();
+  let records, users, people, busy = false;
+  const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
   function node(tag, text, className = '') {
     const item = document.createElement(tag);
     item.textContent = text;
@@ -70,41 +75,67 @@ async function setupAcademicManagement() {
     const catalog = document.getElementById('academic-catalog-list');
     catalog.replaceChildren();
     for (const course of records.courses) {
-      const row = node('li', '', 'list-group-item');
-      row.append(node('h4', label(course), 'h6'));
-      const list = node('ul', '');
       const children = records.modules.filter(m => m.course_id === course.id).sort((a, b) => a.year - b.year || a.name.localeCompare(b.name));
+      const details = node('details', '');
+      details.open = openCourses.has(course.id);
+      details.addEventListener('toggle', () => { openCourses[details.open ? 'add' : 'delete'](course.id); });
+      const summary = node('summary', '');
+      summary.append(node('span', label(course)), node('span', plural(children.length, 'module'), 'admin-muted'));
+      const list = node('ul', '', 'admin-modules');
       for (const module of children) list.append(node('li', `Year ${module.year}: ${label(module)}`));
-      row.append(children.length ? list : node('p', 'No modules yet.', 'mb-0 text-muted'));
+      details.append(summary, children.length ? list : node('p', 'No modules yet.', 'mb-0'));
+      const row = node('li', '', 'list-group-item');
+      row.append(details);
       catalog.append(row);
     }
-    if (!records.courses.length) catalog.append(node('li', 'No courses yet. Create your first course above.', 'list-group-item'));
-    const assignments = document.getElementById('academic-assignment-list');
-    assignments.replaceChildren();
-    for (const assignment of records.assignments) {
-      const target = assignment.target_type === 'course' ? `${label(courses.get(assignment.target_id))} — Year ${assignment.year}` : moduleLabel(modules.get(assignment.target_id));
-      const row = node('li', '', 'list-group-item d-flex justify-content-between align-items-center gap-3');
-      row.append(node('span', `${names.get(assignment.user_id) || directoryNames.get(assignment.user_email) || assignment.user_email || 'Unavailable user'} · ${assignment.role} · ${target}`));
-      const remove = node('button', 'Remove assignment', 'btn btn-sm btn-outline-danger');
-      remove.type = 'button';
-      remove.addEventListener('click', async () => {
-        if (busy) return;
-        busy = true;
-        remove.disabled = true;
-        enableForms();
-        try { await call(`/assignments/${encodeURIComponent(assignment.id)}`, 'DELETE'); await load(); }
-        catch (error) { failed(status, error); remove.disabled = false; }
-        finally { busy = false; enableForms(); }
+    if (!records.courses.length) catalog.append(node('li', 'No courses added yet.', 'list-group-item'));
+    people = {
+      assignment: records.assignments.map(assignment => {
+        const target = assignment.target_type === 'course' ? `${label(courses.get(assignment.target_id))} — Year ${assignment.year}` : moduleLabel(modules.get(assignment.target_id));
+        const name = names.get(assignment.user_id) || directoryNames.get(assignment.user_email) || assignment.user_email || 'Unavailable user';
+        return { name, detail: `${assignment.role === 'tutor' ? 'Tutor' : 'Student'} · ${target}`, assignment };
+      }),
+      directory: directory.map(user => ({ name: directoryNames.get(user.email), detail: user.user_id ? 'Linked account' : 'Awaiting registration' })),
+    };
+    renderPeople();
+    showAdminCounts('manual', { courses: records.courses.length, modules: records.modules.length, assignments: records.assignments.length });
+    status.textContent = '';
+  }
+  function removeButton({ name, assignment }) {
+    const remove = node('button', 'Remove', 'btn btn-sm btn-outline-danger');
+    remove.type = 'button';
+    remove.ariaLabel = `Remove assignment: ${name}`;
+    remove.addEventListener('click', async () => {
+      if (busy) return;
+      busy = true;
+      remove.disabled = true;
+      enableForms();
+      try { await call(`/assignments/${encodeURIComponent(assignment.id)}`, 'DELETE'); await load(); }
+      catch (error) { failed(status, error); remove.disabled = false; }
+      finally { busy = false; enableForms(); }
+    });
+    return remove;
+  }
+  // Both lists of people, filtered by the search box and shown a page at a time.
+  function renderPeople() {
+    if (!people) return;
+    const query = search.value.trim().toLocaleLowerCase();
+    for (const [kind, empty] of [['assignment', 'No user assignments yet.'], ['directory', 'Nobody has been added by CSV yet.']]) {
+      const found = people[kind].filter(entry => `${entry.name} ${entry.detail}`.toLocaleLowerCase().includes(query));
+      const shown = found.slice(0, limits[kind]);
+      const rows = shown.map(entry => {
+        const row = node('li', '', 'list-group-item admin-person');
+        const text = node('div', '');
+        text.append(node('strong', entry.name), node('span', entry.detail, 'admin-muted'));
+        row.append(text);
+        if (entry.assignment) row.append(removeButton(entry));
+        return row;
       });
-      row.append(remove);
-      assignments.append(row);
+      if (!rows.length) rows.push(node('li', people[kind].length ? 'Nobody matches your search.' : empty, 'list-group-item'));
+      document.getElementById(`academic-${kind}-list`).replaceChildren(...rows);
+      document.getElementById(`academic-${kind}-count`).textContent = found.length ? `Showing ${shown.length} of ${found.length}` : '';
+      document.getElementById(`academic-${kind}-more`).hidden = shown.length === found.length;
     }
-    if (!records.assignments.length) assignments.append(node('li', 'No user assignments yet.', 'list-group-item'));
-    const directoryList = document.getElementById('academic-directory-list');
-    directoryList.replaceChildren(...directory.map(user => node('li',
-      `${directoryNames.get(user.email)} · ${user.user_id ? 'Linked account' : 'Awaiting registration'}`, 'list-group-item')));
-    if (!directory.length) directoryList.append(node('li', 'No CSV directory users yet.', 'list-group-item'));
-    status.textContent = `${records.courses.length} course(s), ${records.modules.length} module(s), ${records.assignments.length} assignment(s).`;
   }
   async function load() {
     const [catalog, directory] = await Promise.all([
@@ -139,6 +170,16 @@ async function setupAcademicManagement() {
       ...(target_type === 'course' ? { year: Number(f.year.value) } : {}) };
   });
   assignmentForm.elements.target.addEventListener('change', updateAssignmentFields);
+  search.addEventListener('input', () => {
+    limits.assignment = limits.directory = pageSize;
+    renderPeople();
+  });
+  for (const kind of ['assignment', 'directory']) {
+    document.getElementById(`academic-${kind}-more`).addEventListener('click', () => {
+      limits[kind] += pageSize;
+      renderPeople();
+    });
+  }
   refresh.addEventListener('click', async () => {
     if (busy) return;
     busy = true;

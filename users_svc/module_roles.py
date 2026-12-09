@@ -55,7 +55,7 @@ class ModuleRolesClient:
 
 
 def synchronize_tutor_role(app, user):
-    if user and user.is_active and Role.TUTOR not in user.roles:
+    if user and user.is_active and Role.TUTOR not in user.roles and not user.tutor_removed:
         if app.extensions['module_roles_client'].has_tutor_module(user):
             app.extensions['users_dao'].grant_tutor_role(user)
             user.roles.append(Role.TUTOR)

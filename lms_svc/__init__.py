@@ -164,11 +164,16 @@ def create_app(config=None, database=None, auth_client=None, college_client=None
         manual = colleges.get_manual_academic(user['college_id'])
         manual_tutors = {a['user_id'] for a in manual['assignments']
                          if a.get('user_id') and a['target_type'] == 'module' and a['target_id'] == module_id and a['role'] == 'tutor'}
-        return jsonify(tutor_ids=sorted(set(participation.tutors_for_module(user['college_id'], module_id)) | manual_tutors))
+        tutors = set(participation.tutors_for_module(user['college_id'], module_id)) | manual_tutors
+        if tutors:
+            tutors -= auth.removed_tutors(user['college_id'], app.config['COLLEGE_SYNC_TOKEN'])
+        return jsonify(tutor_ids=sorted(tutors))
 
     @app.post("/students/me/modules/<module_id>/tutor-application")
     def apply_to_tutor(module_id):
         user, _, catalog, profile, modules = student_context(write=True)
+        if user.get('tutor_removed'):
+            raise AuthenticationError("An admin removed your tutor status, so you cannot apply to be a tutor.", 403)
         available = programme_modules(catalog, modules)
         module = next((m for m in available if m['id'] == module_id), None)
         if module is None:

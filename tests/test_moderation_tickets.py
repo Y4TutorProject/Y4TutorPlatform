@@ -1,6 +1,7 @@
 import pytest
 
 from moderation_svc.app import create_app
+from moderation_svc.sessions_client import SessionsUnavailable
 from moderation_svc.users_auth import AuthenticationError
 from test_moderation_svc import MESSAGE_REPORT, SECRET, dao, file_report  # noqa: F401
 
@@ -14,12 +15,14 @@ CSRF = {"X-CSRFToken": "token"}
 
 
 class FakeAuth:
-    """Stands in for the users API. Writes need a CSRF token; suspensions are recorded."""
+    """Stands in for the users API. Writes need a CSRF token; account changes are recorded."""
 
     def __init__(self):
         self.user = COLLEGE_ADMIN
-        self.suspended = []
-        self.suspend_reply = (200, {"user": {"status": "suspended"}})
+        self.changes = []  # (user ID, change)
+        self.restricted_reply = (200, {"users": []})
+        self.change_reply = (200, {"user": {"status": "suspended"}})
+        self.check_reply = (200, {"user": {}})
 
     def authenticate(self, session_cookie, user_agent):
         if not session_cookie:
@@ -32,9 +35,35 @@ class FakeAuth:
             raise AuthenticationError("Missing, invalid, or expired CSRF token.", 400)
         return user
 
-    def suspend_user(self, session_cookie, user_agent, csrf_token, user_id):
-        self.suspended.append(user_id)
-        return self.suspend_reply
+    def check_can_moderate(self, session_cookie, user_agent, user_id):
+        return self.check_reply
+
+    def list_restricted(self, session_cookie, user_agent):
+        return self.restricted_reply
+
+    def change_account(self, session_cookie, user_agent, csrf_token, user_id, change):
+        self.changes.append((user_id, change))
+        return self.change_reply
+
+
+class FakeSessions:
+    """Stands in for the sessions service. Records (user ID, ticket ID, tutor only)."""
+
+    def __init__(self):
+        self.calls = []
+        self.cancelled = []
+        self.down = False
+
+    def cancel_upcoming(self, user_id, ticket_id, tutor_only):
+        self.calls.append((user_id, ticket_id, tutor_only))
+        if self.down:
+            raise SessionsUnavailable("down")
+        return self.cancelled
+
+
+@pytest.fixture
+def sessions():
+    return FakeSessions()
 
 
 @pytest.fixture
@@ -43,9 +72,10 @@ def auth():
 
 
 @pytest.fixture
-def client(dao, auth):
+def client(dao, auth, sessions):
     dao.setup_database()
-    app = create_app({"TESTING": True, "MODERATION_SHARED_SECRET": SECRET}, dao=dao, auth_client=auth)
+    app = create_app({"TESTING": True, "MODERATION_SHARED_SECRET": SECRET}, dao=dao, auth_client=auth,
+                     sessions_client=sessions)
     client = app.test_client()
     client.set_cookie("tutor_session", "signed-session")
     return client
@@ -141,15 +171,20 @@ def test_college_admin_sees_only_their_college(client, auth):
     assert listed(client) == ["theirs"]
 
 
-def test_platform_admin_sees_escalated_and_no_college_tickets(client, auth):
-    report(client, targetId="college-ticket")
+def test_platform_admin_sees_every_ticket_but_only_changes_platform_ones(client, auth):
+    with_college = report(client, targetId="college-ticket")
     escalated = report(client, targetId="escalated")
     report(client, targetId="nobody", collegeId=None)
     post(client, f"/tickets/{escalated['ticketId']}/escalate")
 
     auth.user = PLATFORM_ADMIN
-    assert sorted(listed(client)) == ["escalated", "nobody"]
-    assert client.get(f"/tickets/{report(client, targetId='x')['ticketId']}").status_code == 404
+    assert sorted(listed(client)) == ["college-ticket", "escalated", "nobody"]
+    path = f"/tickets/{with_college['ticketId']}"
+    assert client.get(path).json["canAct"] is False
+    for action in ("notes", "status", "escalate"):
+        response = post(client, f"{path}/{action}", {"note": "x", "status": "resolved"})
+        assert response.status_code == 403
+        assert "with the college's admins" in response.json["error"]
 
 
 def test_list_can_filter_by_status(client):
@@ -167,6 +202,39 @@ def test_ticket_detail_has_reports_with_message_copies(client):
     detail = ticket(client, filed["ticketId"])
     assert detail["reports"][0]["content"] == MESSAGE_REPORT["content"]
     assert detail["canAct"] is True
+
+
+# The reported user's history (YGPT-112)
+
+def test_ticket_shows_other_tickets_about_the_same_user(client):
+    old = report(client, targetId="old", reason="spam")
+    post(client, f"/tickets/{old['ticketId']}/status", {"status": "resolved", "action": "suspend", "note": "private"})
+    report(client, targetId="someone-else", reportedUserId="tutor-2")
+    current = report(client, targetId="new")
+
+    history = ticket(client, current["ticketId"])["history"]
+    assert [entry["id"] for entry in history] == [old["ticketId"]]
+    assert (history[0]["status"], history[0]["reasons"], history[0]["reportCount"]) == ("resolved", ["spam"], 1)
+    assert history[0]["resolution"]["suspendedUser"] is True
+    assert "notes" not in history[0] and "reports" not in history[0]
+    # It works both ways, newest first.
+    newest = report(client, targetId="newest")
+    assert [entry["id"] for entry in ticket(client, old["ticketId"])["history"]] == [newest["ticketId"], current["ticketId"]]
+
+
+def test_history_is_empty_for_a_first_ticket(client):
+    filed = report(client)
+    report(client, reporterId="student-2")  # joins the same ticket
+    assert ticket(client, filed["ticketId"])["history"] == []
+
+
+def test_college_admins_only_see_history_from_their_college(client, auth):
+    mine = report(client, targetId="mine")
+    theirs = report(client, targetId="theirs", collegeId="college-2")
+    nobody = report(client, targetId="nobody", collegeId=None)
+    assert ticket(client, mine["ticketId"])["history"] == []
+    auth.user = PLATFORM_ADMIN
+    assert {entry["id"] for entry in ticket(client, mine["ticketId"])["history"]} == {theirs["ticketId"], nobody["ticketId"]}
 
 
 def test_other_colleges_tickets_are_hidden(client, auth):
@@ -280,26 +348,26 @@ def test_invalid_status_changes_are_rejected(client, body):
 
 def test_resolving_can_suspend_the_reported_user(client, auth):
     filed = report(client)
-    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", "suspendUser": True})
+    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", "action": "suspend"})
     assert response.status_code == 200
     assert response.json["resolution"]["suspendedUser"] is True
-    assert auth.suspended == ["tutor-1"]
+    assert auth.changes == [("tutor-1", "suspend")]
 
 
 def test_only_resolving_can_suspend(client, auth):
     filed = report(client)
-    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "dismissed", "suspendUser": True})
+    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "dismissed", "action": "suspend"})
     assert response.status_code == 400
-    assert auth.suspended == []
+    assert auth.changes == []
 
 
 @pytest.mark.parametrize("reply, status", [((403, {"error": "College administrators cannot be suspended here."}), 403),
                                            ((404, {"error": "User not found."}), 404),
                                            ((503, {}), 502)])
 def test_failed_suspension_leaves_the_ticket_open(client, auth, reply, status):
-    auth.suspend_reply = reply
+    auth.change_reply = reply
     filed = report(client)
-    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", "suspendUser": True})
+    response = post(client, f"/tickets/{filed['ticketId']}/status", {"status": "resolved", "action": "suspend"})
     assert response.status_code == status
     assert response.json["error"].startswith("Ticket not changed")
     assert ticket(client, filed["ticketId"])["status"] == "open"

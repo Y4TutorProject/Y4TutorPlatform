@@ -6,11 +6,13 @@ import mongomock
 import pytest
 import requests
 
-from sessions_svc import events_client
+from sessions_svc import accounts_client, events_client
+from sessions_svc.accounts_client import AccountsUnavailable, get_restrictions
 from sessions_svc.app import create_app
 from sessions_svc.sessions_dao.MongoSessionsDAO import MongoSessionsDAO
 
 SECRET = "dashboard-secret"
+MODERATION_SECRET = "moderation-secret"
 
 NEW_SESSION = {
     "tutorId": "tutor-1",
@@ -28,6 +30,21 @@ def dao(monkeypatch):
         "sessions_svc.sessions_dao.MongoSessionsDAO.MongoClient", mongomock.MongoClient,
     )
     return MongoSessionsDAO(uri="mongodb://localhost")
+
+
+@pytest.fixture(autouse=True)
+def accounts(monkeypatch):
+    """What the users service says about people. Anyone not listed has no restrictions."""
+    people = {}
+
+    def lookup(config, user_id):
+        answer = people.get(user_id, {"suspended": False, "tutorRemoved": False})
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr("sessions_svc.app.get_restrictions", lookup)
+    return people
 
 
 @pytest.fixture
@@ -48,7 +65,8 @@ def sent(monkeypatch):
 
 
 def make_client(dao, **config):
-    return create_app({"TESTING": True, "DASHBOARD_SHARED_SECRET": SECRET, **config}, dao=dao).test_client()
+    return create_app({"TESTING": True, "DASHBOARD_SHARED_SECRET": SECRET,
+                       "MODERATION_SHARED_SECRET": MODERATION_SECRET, **config}, dao=dao).test_client()
 
 
 @pytest.fixture
@@ -201,3 +219,93 @@ def test_failed_event_does_not_stop_the_update(dao, monkeypatch):
     response = signed_post(client, f"/sessions/{created['id']}/cancel")
     assert response.status_code == 200
     assert response.json["status"] == "cancelled"
+
+
+# Suspended, banned and removed people (YGPT-116)
+
+@pytest.mark.parametrize("person, answer, status", [
+    ("tutor-1", {"suspended": True, "tutorRemoved": False}, 409),
+    ("tutor-1", {"suspended": False, "tutorRemoved": True}, 409),
+    ("tutor-1", None, 409),
+    ("student-1", {"suspended": True, "tutorRemoved": False}, 403),
+    ("student-1", None, 403),
+    ("tutor-1", AccountsUnavailable("down"), 503),
+])
+def test_restricted_people_cannot_be_booked(client, dao, accounts, person, answer, status):
+    accounts[person] = answer
+    response = signed_post(client, "/sessions", NEW_SESSION)
+    assert response.status_code == status
+    assert dao.sessions.count_documents({}) == 0
+
+
+def test_removed_tutor_can_still_book_as_a_student(client, accounts):
+    accounts["student-1"] = {"suspended": False, "tutorRemoved": True}
+    book(client)
+
+
+def test_account_lookup(monkeypatch):
+    config = {"USERS_API_URL": "http://users/", "COLLEGE_SYNC_TOKEN": "token"}
+    reply = requests.Response()
+
+    def fake_get(url, headers, timeout):
+        assert (url, headers) == ("http://users/internal/users/a%2Fb/restrictions", {"X-College-Sync-Token": "token"})
+        return reply
+
+    monkeypatch.setattr(accounts_client.requests, "get", fake_get)
+    reply.status_code, reply._content = 200, b'{"suspended": true, "tutor_removed": false}'
+    assert get_restrictions(config, "a/b") == {"suspended": True, "tutorRemoved": False}
+    reply.status_code = 404
+    assert get_restrictions(config, "a/b") is None
+    for reply.status_code, reply._content in ((401, b"{}"), (200, b"{}"), (200, b"oops")):
+        with pytest.raises(AccountsUnavailable):
+            get_restrictions(config, "a/b")
+    with pytest.raises(AccountsUnavailable):
+        get_restrictions({}, "a/b")
+
+
+def cancel_upcoming(client, secret=MODERATION_SECRET, **changes):
+    body = json.dumps({"userId": "tutor-1", "ticketId": "t1", "tutorOnly": False, **changes}).encode()
+    signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return client.post("/internal/cancel-upcoming", data=body, headers={
+        "Content-Type": "application/json", "X-Moderation-Signature": signature})
+
+
+def book_at(client, start="2999-01-01T10:00:00+00:00", **changes):
+    response = signed_post(client, "/sessions", {**NEW_SESSION, "startTime": start, **changes})
+    assert response.status_code == 201
+    return response.json["id"]
+
+
+def test_only_upcoming_sessions_are_cancelled(dao, sent):
+    client = make_client(dao, EVENTS_SHARED_SECRET="events-secret", PAYMENTS_API_URL="http://payments")
+    teaching = book_at(client)
+    learning = book_at(client, tutorId="tutor-2", studentId="tutor-1")
+    kept = [book_at(client, "2020-01-01T10:00:00+00:00"), book_at(client, tutorId="tutor-2")]
+    finished = book_at(client)
+    signed_post(client, f"/sessions/{finished}/complete")
+    sent.clear()
+
+    response = cancel_upcoming(client)
+    assert {s["id"] for s in response.json["sessions"]} == {teaching, learning}
+    assert {s["status"] for s in response.json["sessions"]} == {"cancelled"}
+    assert [dao.get_session(i).status.value for i in (*kept, finished)] == ["booked", "booked", "completed"]
+    assert [body["event"] for _, body, _ in sent] == ["session.cancelled"] * 2
+
+    # Asking again gives the same answer without sending events twice.
+    assert cancel_upcoming(client).json == response.json
+    assert len(sent) == 2
+    assert cancel_upcoming(client, ticketId="t2").json == {"sessions": []}
+
+
+def test_tutor_only_keeps_sessions_they_attend_as_a_student(client, dao):
+    teaching = book_at(client)
+    learning = book_at(client, tutorId="tutor-2", studentId="tutor-1")
+    assert [s["id"] for s in cancel_upcoming(client, tutorOnly=True).json["sessions"]] == [teaching]
+    assert dao.get_session(learning).status.value == "booked"
+
+
+def test_cancelling_upcoming_sessions_is_checked(client):
+    assert cancel_upcoming(client, secret=SECRET).status_code == 401
+    assert signed_post(client, "/internal/cancel-upcoming", {}).status_code == 401
+    for changes in ({"userId": ""}, {"ticketId": None}, {"tutorOnly": "yes"}):
+        assert cancel_upcoming(client, **changes).status_code == 400

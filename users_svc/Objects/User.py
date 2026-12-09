@@ -42,7 +42,7 @@ class User(UserMixin):
                  status=UserStatus.ACTIVE, roles=None, learning_preferences=None,
                  learning_preferences_completed=False,
                  teaching_preferences=None, teaching_preferences_completed=False,
-                username_completed=True, email_verified=True):
+                username_completed=True, email_verified=True, tutor_removed=False):
         """Build a user with UUID identifiers and enum values, defaulting to an active
         student.
 
@@ -70,6 +70,8 @@ class User(UserMixin):
                 describing the user's teaching preferences.
             teaching_preferences_completed (bool): Whether the user has set their
                 teaching preferences, so unset differs from all-zero scores.
+            tutor_removed (bool): Whether a platform admin removed tutor status, so
+                module approvals must not grant it again.
 
         Raises:
             ValueError: An identifier or enum value is invalid.
@@ -89,6 +91,7 @@ class User(UserMixin):
         self.learning_preferences_completed = learning_preferences_completed
         self.teaching_preferences_completed = teaching_preferences_completed
         self.username_completed = username_completed
+        self.tutor_removed = tutor_removed
 
     def set_availability(self, type, availability):
         """
@@ -216,4 +219,5 @@ class User(UserMixin):
             "learning_preferences_completed": self.learning_preferences_completed,
             "teaching_preferences_completed": self.teaching_preferences_completed,
             "username_completed": self.username_completed,
+            "tutor_removed": self.tutor_removed,
         }

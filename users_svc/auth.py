@@ -1,3 +1,4 @@
+import hmac
 from multiprocessing import AuthenticationError
 
 from flask import Blueprint, current_app, jsonify, request, session
@@ -212,38 +213,213 @@ def create_platform_admin():
                           if key in ("id", "username", "email", "status")}), 201
 
 
+def moderation_target(user_id):
+    """Find an account the signed-in admin may act against.
+
+    Platform admins can act against anyone except other platform admins. College
+    admins can act against students and tutors in their own college. Nobody can
+    act against themselves.
+
+    Returns:
+        tuple[User | None, tuple[Response, int] | None]: The account, or the 403
+            or 404 response to send instead.
+    """
+    roles = current_user.roles
+    if Role.PLATFORM_ADMIN not in roles and Role.COLLEGE_ADMIN not in roles:
+        return None, (jsonify(error="Administrator access required."), 403)
+    target = current_app.extensions["users_dao"].get_user(user_id)
+    if target is None:
+        return None, (jsonify(error="User not found."), 404)
+    if target.id == current_user.id:
+        return None, (jsonify(error="You cannot take action against your own account."), 403)
+    if Role.PLATFORM_ADMIN in target.roles:
+        return None, (jsonify(error="You cannot take action against platform administrators here."), 403)
+    if Role.PLATFORM_ADMIN not in roles:
+        # College admins: only students and tutors in the college they manage.
+        if current_user.college is None or target.college != current_user.college:
+            return None, (jsonify(error="User not found."), 404)
+        if Role.COLLEGE_ADMIN in target.roles:
+            return None, (jsonify(error="You cannot take action against college administrators here."), 403)
+    return target, None
+
+
+@auth.get("/users/<user_id>/can-moderate")
+@login_required
+def can_moderate(user_id):
+    """Say whether the signed-in admin may warn or mute an account.
+
+    Returns:
+        Response | tuple[Response, int]: The account's ID and username, 403 if not
+            allowed, or 404 for an unknown account.
+    """
+    target, denied = moderation_target(user_id)
+    return denied or jsonify(user={"id": str(target.id), "username": target.username})
+
+
+def change_status(target, status):
+    """Save an account's new status and return its ID and status."""
+    user = current_app.extensions["users_service"].change_status(str(target.id), status)
+    return jsonify(user={"id": str(user.id), "status": user.status.value})
+
+
 @auth.post("/users/<user_id>/suspend")
 @login_required
 def suspend_user(user_id):
     """Suspend an account after a moderation ticket is resolved.
 
-    Platform admins can suspend anyone except other platform admins. College
-    admins can suspend students and tutors in their own college. Nobody can
-    suspend themselves. A suspended account is signed out on its next request.
+    A suspended account is signed out on its next request.
 
     Returns:
         Response | tuple[Response, int]: The suspended account's ID and status,
-            403 if not allowed, or 404 for an unknown account.
+            403 if not allowed, 404 for an unknown account or 409 if it is banned.
     """
-    roles = current_user.roles
-    if Role.PLATFORM_ADMIN not in roles and Role.COLLEGE_ADMIN not in roles:
-        return jsonify(error="Administrator access required."), 403
+    target, denied = moderation_target(user_id)
+    if denied:
+        return denied
+    if target.status == UserStatus.BANNED:
+        # Otherwise a college admin could turn a ban into a suspension and lift it.
+        return jsonify(error="This account is already banned."), 409
+    return change_status(target, UserStatus.SUSPENDED)
+
+
+@auth.post("/users/<user_id>/ban")
+@login_required
+def ban_user(user_id):
+    """Ban an account from the platform. Platform admins only.
+
+    The account is kept, so its email address cannot be used to sign up again.
+
+    Returns:
+        Response | tuple[Response, int]: The banned account's ID and status, 403
+            if not allowed, or 404 for an unknown account.
+    """
+    target, denied = moderation_target(user_id)
+    denied = platform_admin_only() or denied
+    return denied or change_status(target, UserStatus.BANNED)
+
+
+def can_reinstate(target):
+    """Whether the signed-in admin, who may already act against this account, can let it back in."""
+    return target.status != UserStatus.BANNED or Role.PLATFORM_ADMIN in current_user.roles
+
+
+@auth.post("/users/<user_id>/reinstate")
+@login_required
+def reinstate_user(user_id):
+    """Lift a suspension or ban. Only platform admins can lift a ban.
+
+    Returns:
+        Response | tuple[Response, int]: The account's ID and status, 403 if not
+            allowed, 404 for an unknown account, or 409 if it is not suspended or
+            banned.
+    """
+    target, denied = moderation_target(user_id)
+    if denied:
+        return denied
+    if target.status not in (UserStatus.SUSPENDED, UserStatus.BANNED):
+        return jsonify(error="This account is not suspended or banned."), 409
+    if not can_reinstate(target):
+        return jsonify(error="Only platform administrators can lift a ban."), 403
+    return change_status(target, UserStatus.ACTIVE if target.email_verified else UserStatus.PENDING_VERIFICATION)
+
+
+def set_tutor_removed(user_id, removed):
+    """Remove or restore an account's tutor status for a platform admin."""
+    target, denied = moderation_target(user_id)
+    denied = platform_admin_only() or denied
+    if denied:
+        return denied
+    # Removing it again is allowed, so an admin can retry a ticket that failed partway.
+    if removed and Role.TUTOR not in target.roles and not target.tutor_removed:
+        return jsonify(error="This person is not a tutor."), 409
+    if not removed and not target.tutor_removed:
+        return jsonify(error="This person's tutor status was not removed."), 409
     dao = current_app.extensions["users_dao"]
-    target = dao.get_user(user_id)
-    if target is None:
+    dao.set_tutor_removed(target, removed)
+    return jsonify(user={"id": str(target.id), "roles": [role.value for role in dao.get_user(target.id).roles]})
+
+
+@auth.post("/users/<user_id>/remove-tutor")
+@login_required
+def remove_tutor(user_id):
+    """Remove tutor status until a platform admin restores it. Platform admins only.
+
+    Returns:
+        Response | tuple[Response, int]: The account's ID and roles, 403 if not
+            allowed, 404 for an unknown account, or 409 if they are not a tutor.
+    """
+    return set_tutor_removed(user_id, True)
+
+
+@auth.post("/users/<user_id>/restore-tutor")
+@login_required
+def restore_tutor(user_id):
+    """Give back tutor status that was removed. Platform admins only.
+
+    Returns:
+        Response | tuple[Response, int]: The account's ID and roles, 403 if not
+            allowed, 404 for an unknown account, or 409 if it was not removed.
+    """
+    return set_tutor_removed(user_id, False)
+
+
+@auth.get("/users/restricted")
+@login_required
+def restricted_users():
+    """List suspended and banned accounts and removed tutors for an admin.
+
+    Returns:
+        Response | tuple[Response, int]: Accounts in the college admin's college,
+            or every college for platform admins, and what the admin can undo.
+            403 for anyone else.
+    """
+    is_platform = Role.PLATFORM_ADMIN in current_user.roles
+    if not is_platform and (Role.COLLEGE_ADMIN not in current_user.roles or current_user.college is None):
+        return jsonify(error="Administrator access required."), 403
+    users = current_app.extensions["users_dao"].list_restricted_users(None if is_platform else str(current_user.college))
+    return jsonify(users=[{
+        "id": str(user.id), "username": user.username, "status": user.status.value,
+        "college_id": str(user.college) if user.college else None,
+        "tutor_removed": user.tutor_removed,
+        "can_reinstate": can_reinstate(user) and (is_platform or Role.COLLEGE_ADMIN not in user.roles),
+        "can_restore_tutor": is_platform,
+    } for user in users])
+
+
+def service_token_is_valid():
+    """Whether another service sent the shared service token."""
+    token = current_app.config["COLLEGE_SYNC_TOKEN"]
+    return bool(token) and hmac.compare_digest(token.encode(), request.headers.get("X-College-Sync-Token", "").encode())
+
+
+@auth.get("/internal/users/<user_id>/restrictions")
+def user_restrictions(user_id):
+    """Tell the sessions service what should stop someone being booked.
+
+    Returns:
+        Response | tuple[Response, int]: Whether the account is suspended or
+            banned and whether its tutor status was removed, 401 without the
+            service token, or 404 for an unknown account.
+    """
+    if not service_token_is_valid():
+        return jsonify(error="Service authentication required."), 401
+    user = current_app.extensions["users_dao"].get_user(user_id)
+    if user is None:
         return jsonify(error="User not found."), 404
-    if target.id == current_user.id:
-        return jsonify(error="You cannot suspend your own account."), 403
-    if Role.PLATFORM_ADMIN in target.roles:
-        return jsonify(error="Platform administrators cannot be suspended here."), 403
-    if Role.PLATFORM_ADMIN not in roles:
-        # College admins: only students and tutors in the college they manage.
-        if current_user.college is None or target.college != current_user.college:
-            return jsonify(error="User not found."), 404
-        if Role.COLLEGE_ADMIN in target.roles:
-            return jsonify(error="College administrators cannot be suspended here."), 403
-    user = current_app.extensions["users_service"].change_status(str(target.id), UserStatus.SUSPENDED)
-    return jsonify(user={"id": str(user.id), "status": user.status.value})
+    return jsonify(suspended=user.status in (UserStatus.SUSPENDED, UserStatus.BANNED), tutor_removed=user.tutor_removed)
+
+
+@auth.get("/internal/college/<college_id>/removed-tutors")
+def removed_tutors(college_id):
+    """Tell the LMS service which tutors to leave out of a college's tutor lists.
+
+    Returns:
+        Response | tuple[Response, int]: Account IDs, or 401 without the service
+            token.
+    """
+    if not service_token_is_valid():
+        return jsonify(error="Service authentication required."), 401
+    return jsonify(user_ids=current_app.extensions["users_dao"].list_removed_tutors(college_id))
 
 
 @auth.post("/users/me/updaterole")

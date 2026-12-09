@@ -12,6 +12,8 @@ function setupLMSCatalog() {
   const previous = document.getElementById('lms-catalog-previous');
   const next = document.getElementById('lms-catalog-next');
   const pageStatus = document.getElementById('lms-catalog-page');
+  // Moodle's departments and year folders are imported as courses too, but are not courses.
+  const isCourse = record => !['category', 'department'].includes(record.kind);
   let catalog, page = 0, requestNumber = 0;
   const pageSize = 25;
   const columns = {
@@ -87,6 +89,8 @@ function setupLMSCatalog() {
       source.textContent = `${catalog.provider} · ${catalog.base_url} · Last imported: ${imported}`;
       status.textContent = `${catalog.courses.length} course(s)/category(s), ${catalog.modules.length} module(s), ${catalog.users.length} user(s), ${(catalog.enrolments || []).length} enrolment(s).`;
       if (catalog.enrolments_available === false) status.textContent += ' Enrolment data was not available in this import.';
+      showAdminCounts('lms', { courses: catalog.courses.filter(isCourse).length, modules: catalog.modules.length,
+        assignments: (catalog.enrolments || []).length });
       browser.hidden = false;
       page = 0;
       render();
@@ -94,6 +98,8 @@ function setupLMSCatalog() {
       if (number !== requestNumber) return;
       catalog = null;
       browser.hidden = true;
+      // 404 means nothing has been imported. After any other error the total is not known.
+      showAdminCounts('lms', error.status === 404 ? { courses: 0, modules: 0, assignments: 0 } : null);
       source.textContent = '';
       if (error.status === 401) window.location.replace('/login');
       status.textContent = error.status === 404

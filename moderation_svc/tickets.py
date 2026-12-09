@@ -7,9 +7,21 @@ from pymongo.errors import DuplicateKeyError
 from moderation_svc.models.Ticket import Ticket
 from moderation_svc.objects.TicketLevel import TicketLevel
 from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES, TicketStatus
-from moderation_svc.users_auth import AuthenticationError
+from moderation_svc.sanctions import (
+    ACCOUNT_CHANGES,
+    CANCELS_SESSIONS,
+    MESSAGE_ACTIONS,
+    action_from_request,
+    find_username,
+    save_sanction,
+    save_session_notices,
+)
+from moderation_svc.sessions_client import SessionsUnavailable
+from moderation_svc.users_auth import admin_college
 
 MAX_NOTE_LENGTH = 2000
+# What a ticket shows about the reported user's other tickets.
+HISTORY_FIELDS = ("id", "collegeId", "status", "reportCount", "reasons", "resolution", "createdAt")
 # The statuses an admin can move an active ticket to.
 NEXT_STATUSES = {TicketStatus.IN_PROGRESS, TicketStatus.RESOLVED, TicketStatus.DISMISSED}
 
@@ -52,7 +64,7 @@ def add_report_to_ticket(dao, report):
     return ticket.id
 
 
-def register_ticket_routes(app, dao, auth):
+def register_ticket_routes(app, dao, auth, sessions):
     """Admin routes for viewing and working on tickets (YGPT-106 to YGPT-108)."""
 
     def _session():
@@ -63,21 +75,14 @@ def register_ticket_routes(app, dao, auth):
         cookie, user_agent = _session()
         user = (auth.verify(cookie, user_agent, request.headers.get("X-CSRFToken")) if write
                 else auth.authenticate(cookie, user_agent))
-        roles = user.get("roles") or []
-        if "platform_admin" in roles:
-            return user, None
-        if "college_admin" in roles and user.get("college_id"):
-            return user, user["college_id"]
-        raise AuthenticationError("Administrator access required.", 403)
+        return user, admin_college(user)
 
     def _can_view(college, ticket):
-        """College admins see all their college's tickets; platform admins see platform-level ones."""
-        if college is None:
-            return ticket.level == TicketLevel.PLATFORM
-        return ticket.collegeId == college
+        """College admins see all their college's tickets; platform admins see every ticket."""
+        return college is None or ticket.collegeId == college
 
     def _can_act(college, ticket):
-        """Only whoever the ticket is with can change it. Escalated tickets are read-only for colleges."""
+        """Only whoever the ticket is with can change it: the college's admins, or platform admins once escalated."""
         if college is None:
             return ticket.level == TicketLevel.PLATFORM
         return ticket.collegeId == college and ticket.level == TicketLevel.COLLEGE
@@ -89,7 +94,8 @@ def register_ticket_routes(app, dao, auth):
         if ticket is None or not _can_view(college, ticket):
             return user, None, (jsonify({"error": "Ticket not found"}), 404)
         if not _can_act(college, ticket):
-            return user, None, (jsonify({"error": "This ticket has been escalated to platform admins"}), 403)
+            holder = "the college's admins" if college is None else "platform admins"
+            return user, None, (jsonify({"error": f"This ticket is with {holder}"}), 403)
         if ticket.status not in ACTIVE_STATUSES:
             return user, None, (jsonify({"error": f"Ticket is already {ticket.status.value}"}), 409)
         return user, ticket, None
@@ -108,17 +114,22 @@ def register_ticket_routes(app, dao, auth):
             return None, f"note must be {MAX_NOTE_LENGTH} characters or fewer"
         return text, None
 
+    def _add_missing_names(tickets):
+        """Reports do not always include the reported person's name, so look up any that are missing."""
+        names = {user_id: find_username(dao, auth, user_id)
+                 for user_id in {ticket.reportedUserId for ticket in tickets if not ticket.reportedUsername}}
+        for ticket in tickets:
+            ticket.reportedUsername = ticket.reportedUsername or names[ticket.reportedUserId]
+
     @app.route('/tickets', methods=['GET'])
     def list_tickets():
-        """Tickets for the admin: their college's, or platform-level ones for platform admins."""
+        """Tickets for the admin: their college's, or every college's for platform admins."""
         _, college = _admin()
         status = request.args.get("status")
         if status is not None and status not in {s.value for s in TicketStatus}:
             return jsonify({"error": f"status must be one of: {', '.join(s.value for s in TicketStatus)}"}), 400
-        if college is None:
-            tickets = dao.list_tickets(level=TicketLevel.PLATFORM.value, status=status)
-        else:
-            tickets = dao.list_tickets(college_id=college, status=status)
+        tickets = dao.list_tickets(college_id=college, status=status)
+        _add_missing_names(tickets)
         return jsonify({"tickets": [ticket.to_dict() for ticket in tickets]}), 200
 
     @app.route('/tickets/summary', methods=['GET'])
@@ -133,13 +144,19 @@ def register_ticket_routes(app, dao, auth):
 
     @app.route('/tickets/<ticket_id>', methods=['GET'])
     def get_ticket(ticket_id):
-        """One ticket with its reports and their message copies."""
+        """One ticket with its reports, their message copies, and the reported user's other tickets.
+
+        The history only holds tickets this admin can open (YGPT-112).
+        """
         _, college = _admin()
         ticket = dao.get_ticket(ticket_id)
         if ticket is None or not _can_view(college, ticket):
             return jsonify({"error": "Ticket not found"}), 404
+        _add_missing_names([ticket])
         reports = [report.to_dict() for report in dao.list_reports_by_ids(ticket.reportIds)]
-        return jsonify({**ticket.to_dict(), "reports": reports, "canAct": _can_act(college, ticket)}), 200
+        history = [{field: other.to_dict()[field] for field in HISTORY_FIELDS}
+                   for other in dao.list_tickets_about(ticket.reportedUserId, college) if other.id != ticket.id]
+        return jsonify({**ticket.to_dict(), "reports": reports, "history": history, "canAct": _can_act(college, ticket)}), 200
 
     @app.route('/tickets/<ticket_id>/notes', methods=['POST'])
     def add_note(ticket_id):
@@ -159,7 +176,7 @@ def register_ticket_routes(app, dao, auth):
     def change_status(ticket_id):
         """Move a ticket on: in_progress, resolved or dismissed (YGPT-107).
 
-        Resolving can also suspend the reported user. Resolved and dismissed are
+        Resolving can also act against the reported user (YGPT-113, YGPT-115). Resolved and dismissed are
         final, and close the ticket's reports so they can be reported again.
         """
         user, ticket, error = _ticket_to_change(ticket_id)
@@ -174,21 +191,41 @@ def register_ticket_routes(app, dao, auth):
             status = None
         if status not in NEXT_STATUSES or status == ticket.status:
             return jsonify({"error": "status must be in_progress, resolved or dismissed"}), 400
-        suspend = data.get("suspendUser") is True
-        if suspend and status != TicketStatus.RESOLVED:
-            return jsonify({"error": "Only resolving a ticket can suspend the user"}), 400
+        action, message = action_from_request(data)
+        if message:
+            return jsonify({"error": message}), 400
+        if action and status != TicketStatus.RESOLVED:
+            return jsonify({"error": "Only resolving a ticket can take action against the user"}), 400
         text, message = _note_text(data, required=False)
         if message:
             return jsonify({"error": message}), 400
 
-        if suspend:
-            # The users service decides whether this admin may suspend the account.
+        muted_until, cancelled = None, []
+        if action:
+            # The users service decides whether this admin may act against the account.
             cookie, user_agent = _session()
-            code, body = auth.suspend_user(cookie, user_agent, request.headers.get("X-CSRFToken"),
-                                           ticket.reportedUserId)
+            if action["type"] in ACCOUNT_CHANGES:
+                code, body = auth.change_account(cookie, user_agent, request.headers.get("X-CSRFToken"),
+                                                 ticket.reportedUserId, ACCOUNT_CHANGES[action["type"]])
+            else:
+                code, body = auth.check_can_moderate(cookie, user_agent, ticket.reportedUserId)
             if code != 200:
-                reason = body.get("error") or "The user could not be suspended"
-                return jsonify({"error": f"Ticket not changed: {reason}"}), code if code in (403, 404) else 502
+                reason = body.get("error") or "The action could not be completed"
+                return jsonify({"error": f"Ticket not changed: {reason}"}), code if code in (403, 404, 409) else 502
+            if action["type"] in CANCELS_SESSIONS:
+                try:
+                    cancelled = sessions.cancel_upcoming(ticket.reportedUserId, ticket.id,
+                                                         tutor_only=action["type"] == "remove_tutor")
+                except SessionsUnavailable as error:
+                    # Leave the ticket open. Resolving it again repeats the same steps safely.
+                    app.logger.warning("Could not cancel sessions for ticket %s: %s", ticket.id, error)
+                    return jsonify({"error": "The account was changed, but their upcoming sessions could not be "
+                                             "cancelled. Resolve the ticket again to finish."}), 502
+                if cancelled:
+                    ticket.reportedUsername = ticket.reportedUsername or find_username(dao, auth, ticket.reportedUserId)
+                    save_session_notices(dao, ticket, cancelled)
+            if action["type"] in MESSAGE_ACTIONS:
+                muted_until = save_sanction(dao, ticket, action)
 
         now = _now()
         ticket.status = status
@@ -197,7 +234,12 @@ def register_ticket_routes(app, dao, auth):
             ticket.notes.append(_note(user, text))
         if status in (TicketStatus.RESOLVED, TicketStatus.DISMISSED):
             ticket.resolution = {"byId": user["id"], "byUsername": user.get("username"),
-                                 "suspendedUser": suspend, "at": now}
+                                 "action": action["type"] if action else None,
+                                 "userMessage": action["message"] if action else None,
+                                 "mutedUntil": muted_until,
+                                 "cancelledSessions": len(cancelled),
+                                 # Tickets resolved before warnings and mutes only have this.
+                                 "suspendedUser": bool(action) and action["type"] == "suspend", "at": now}
             dao.close_reports(ticket.reportIds)
         dao.update_ticket(ticket)
         return jsonify(ticket.to_dict()), 200

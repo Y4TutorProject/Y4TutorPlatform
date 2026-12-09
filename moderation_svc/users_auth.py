@@ -11,6 +11,21 @@ class AuthenticationError(Exception):
         self.status = status
 
 
+def admin_college(user):
+    """The college an admin is limited to, or None for platform admins, who see every college.
+
+    A college admin's college_id is only set once the college service has
+    confirmed they own that college, so it can be used here. Raises
+    AuthenticationError with 403 for anyone else.
+    """
+    roles = user.get("roles") or []
+    if "platform_admin" in roles:
+        return None
+    if "college_admin" in roles and user.get("college_id"):
+        return user["college_id"]
+    raise AuthenticationError("Administrator access required.", 403)
+
+
 class NoRedirect(HTTPRedirectHandler):
     """Never follow redirects, so the session cookie is not sent anywhere else."""
 
@@ -80,10 +95,21 @@ class UsersAuthClient:
         self.authenticate(session_cookie, user_agent)
         return self._user(*self._request("POST", "/auth/verify", session_cookie, user_agent, csrf_token))
 
-    def suspend_user(self, session_cookie, user_agent, csrf_token, user_id):
-        """Ask the users API to suspend an account as the signed-in admin.
+    def check_can_moderate(self, session_cookie, user_agent, user_id):
+        """Ask the users API whether the signed-in admin may act against an account.
 
-        The users API decides whether this admin may suspend that account.
-        Returns (status, body).
+        The rules are the same as for suspending. Returns (status, body).
         """
-        return self._request("POST", f"/users/{quote(str(user_id), safe='')}/suspend", session_cookie, user_agent, csrf_token)
+        return self._request("GET", f"/users/{quote(str(user_id), safe='')}/can-moderate", session_cookie, user_agent)
+
+    def list_restricted(self, session_cookie, user_agent):
+        """Ask the users API for the restricted accounts the signed-in admin can see. Returns (status, body)."""
+        return self._request("GET", "/users/restricted", session_cookie, user_agent)
+
+    def change_account(self, session_cookie, user_agent, csrf_token, user_id, change):
+        """Ask the users API to change an account as the signed-in admin.
+
+        change is suspend, ban, reinstate, remove-tutor or restore-tutor. The
+        users API decides whether this admin may do it. Returns (status, body).
+        """
+        return self._request("POST", f"/users/{quote(str(user_id), safe='')}/{change}", session_cookie, user_agent, csrf_token)

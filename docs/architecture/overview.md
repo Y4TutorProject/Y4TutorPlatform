@@ -36,6 +36,8 @@ flowchart LR
     moderation --> moderationdb[(Moderation database)]
     messaging -->|Signed reports| moderation
     moderation -->|Admin session checks| gateway
+    moderation -->|Signed cancellations| sessions
+    sessions -->|Account checks| users
 ```
 
 The diagram omits individual route prefixes for readability. See the API overview and the gateway configuration for these routes.
@@ -92,4 +94,4 @@ The dashboard signs backend requests to messaging with `DASHBOARD_SHARED_SECRET`
 
 The sessions service also requires requests signed with `DASHBOARD_SHARED_SECRET`. It signs the events it sends to reviews and payments with a separate `EVENTS_SHARED_SECRET`.
 
-Services that file reports with the moderation service sign them with `MODERATION_SHARED_SECRET`.
+Services that file reports with the moderation service sign them with `MODERATION_SHARED_SECRET`. Moderation uses the same secret to ask the sessions service to cancel sessions.
