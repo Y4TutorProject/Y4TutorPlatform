@@ -28,7 +28,7 @@ jobs:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: '*/requirements*.txt'
-      - run: python -m pip install -r users_svc/requirements-dev.txt -r dashboard_svc/requirements.txt -r messaging_svc/requirements.txt
+      - run: python -m pip install -r users_svc/requirements-dev.txt -r dashboard_svc/requirements.txt -r messaging_svc/requirements.txt -r payments_svc/requirements.txt
       # Tests that failed before this workflow was added are skipped. Remove each line once it is fixed.
       - run: python -m pytest tests -q @.github/known-test-failures.txt
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the payments service guide, API reference, setup values and decision log entry 027.
 - Documented the tabs on the college admin dashboard.
 - Documented the account check when booking, cancelling sessions after a ban or tutor removal, and decision log entry 026.
 - Documented bans, removing tutor status, undoing restrictions and decision log entry 025.

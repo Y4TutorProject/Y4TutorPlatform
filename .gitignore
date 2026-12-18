@@ -11,6 +11,7 @@ messaging_svc/messaging_db_data/
 notification_svc/notification_db_data/
 sessions_svc/sessions_db_data/
 moderation_svc/moderation_db_data/
+payments_svc/payments_db_data/
 /Moodle/moodle
 /Moodle/moodledb
 /Moodle/assets

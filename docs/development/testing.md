@@ -32,7 +32,7 @@ Set up a Python 3.12 environment:
 
 ```sh
 python3.12 -m venv .venv-auth
-.venv-auth/bin/python -m pip install -r users_svc/requirements-dev.txt -r dashboard_svc/requirements.txt -r messaging_svc/requirements.txt
+.venv-auth/bin/python -m pip install -r users_svc/requirements-dev.txt -r dashboard_svc/requirements.txt -r messaging_svc/requirements.txt -r payments_svc/requirements.txt
 export SESSION_SECRET=local-test-session-secret
 PYTHONPATH=dashboard_svc .venv-auth/bin/python -m pytest tests -q
 ```
@@ -78,6 +78,7 @@ python3.12 -m venv .venv-matching
 | College admin dashboard | `admin_tabs_ui.test.cjs`, `academic_admin_ui.test.cjs`, `csv_upload_ui.test.cjs`, `lms_catalog_ui.test.cjs` |
 | Help tickets | `test_help_tickets.py`, `test_help_page.py`, `help_ui.test.cjs` |
 | Sessions and session test controls | `test_sessions_svc.py`, `test_dashboard_sessions.py` |
+| Payments, session events and webhooks | `test_payments_svc.py` |
 
 Tutor account-role tests cover existing approvals, login and authenticated-request
 promotion, preservation of student access, college boundaries, service-token
