@@ -48,10 +48,10 @@ class MongoSessionsDAO:
     def get_proposal(self, proposal_id):
         return self.proposals.find_one({"id": proposal_id}, {"_id": 0})
 
-    def move_proposal(self, proposal_id, new_status, allowed=("open",)):
-        """Change a proposal's status if it is still one of `allowed`. Returns whether it changed or already matched."""
+    def move_proposal(self, proposal_id, new_status, allowed, **details):
+        """Change a proposal's status if it is one of `allowed`. Returns whether it was."""
         return self.proposals.update_one(
-            {"id": proposal_id, "status": {"$in": list(allowed)}}, {"$set": {"status": new_status}},
+            {"id": proposal_id, "status": {"$in": list(allowed)}}, {"$set": {"status": new_status, **details}},
         ).matched_count == 1
 
     def list_proposals(self, user_id):

@@ -17,14 +17,13 @@ MODERATION_SECRET = "moderation-secret"
 
 EVENTS_SECRET = "events-secret"
 
-OFFER = {
+REQUEST = {
     "tutorId": "tutor-1",
     "studentId": "student-1",
     "moduleId": "module-1",
     "moduleName": "Databases",
     "startTime": "2999-12-01T10:00:00+00:00",
     "endTime": "2999-12-01T11:00:00+00:00",
-    "price": 2500,
 }
 
 
@@ -92,9 +91,22 @@ def signed_get(client, path):
     return client.get(path, headers={"X-Dashboard-Signature": signature})
 
 
-def offer(client, **changes):
-    response = signed_post(client, "/proposals", {**OFFER, **changes})
+def ask(client, **changes):
+    """A student's request, before the tutor answers."""
+    response = signed_post(client, "/proposals", {**REQUEST, **changes})
     assert response.status_code == 201, response.json
+    return response.json
+
+
+def accept(client, proposal, user_id=None, price=2500):
+    return signed_post(client, f"/proposals/{proposal['id']}/accept",
+                       {"userId": user_id or proposal["tutorId"], "price": price})
+
+
+def offer(client, **changes):
+    """A request the tutor has accepted, ready to pay for."""
+    response = accept(client, ask(client, **changes))
+    assert response.status_code == 200, response.json
     return response.json
 
 
@@ -129,8 +141,8 @@ def test_health_needs_no_signature(client):
 
 
 def test_requests_without_a_valid_signature_are_rejected(client):
-    assert client.post("/proposals", json=OFFER).status_code == 401
-    assert client.post("/proposals", json=OFFER, headers={"X-Dashboard-Signature": "wrong"}).status_code == 401
+    assert client.post("/proposals", json=REQUEST).status_code == 401
+    assert client.post("/proposals", json=REQUEST, headers={"X-Dashboard-Signature": "wrong"}).status_code == 401
     assert client.get("/sessions/any").status_code == 401
 
 
@@ -141,17 +153,40 @@ def test_only_payments_can_confirm_an_offer(client, dao):
     assert dao.sessions.count_documents({}) == 0
 
 
-# Offers
+# Requests and offers
 
-def test_an_offer_does_not_book_a_session(client, dao):
-    created = offer(client)
-    assert created["status"] == "open"
-    assert signed_get(client, f"/proposals/{created['id']}").json == created
+def test_a_request_is_priced_by_the_tutor_and_books_nothing(client, dao):
+    asked = ask(client, price=1)
+    assert (asked["status"], asked["price"]) == ("requested", None)
+    assert confirm(client, asked["id"]).status_code == 409
+    accepted = accept(client, asked).json
+    assert (accepted["status"], accepted["price"]) == ("open", 2500)
+    assert signed_get(client, f"/proposals/{asked['id']}").json == accepted
+    assert accept(client, asked, price=9999).status_code == 409  # the agreed price cannot change
+    assert dao.get_proposal(asked["id"])["price"] == 2500
     assert dao.sessions.count_documents({}) == 0
 
 
-def test_offer_times_are_saved_in_utc(client):
-    created = offer(client, startTime="2999-07-01T10:00:00.123+01:00", endTime="2999-07-01T11:00:00Z")
+@pytest.mark.parametrize("user_id", ["student-1", "someone-else"])
+def test_only_the_tutor_can_accept(client, user_id):
+    assert accept(client, ask(client), user_id=user_id).status_code == 403
+
+
+@pytest.mark.parametrize("price", [49, 100_001, 1250.5, True, None, "2500"])
+def test_bad_prices_are_refused(client, dao, price):
+    asked = ask(client)
+    assert accept(client, asked, price=price).status_code == 400
+    assert dao.get_proposal(asked["id"])["status"] == "requested"
+
+
+def test_a_request_for_a_time_that_has_passed_cannot_be_accepted(client, dao):
+    asked = ask(client)
+    start_in_the_past(dao, asked["id"])
+    assert accept(client, asked).status_code == 409
+
+
+def test_times_are_saved_in_utc(client):
+    created = ask(client, startTime="2999-07-01T10:00:00.123+01:00", endTime="2999-07-01T11:00:00Z")
     assert created["startTime"] == "2999-07-01T09:00:00+00:00"
     assert created["endTime"] == "2999-07-01T11:00:00+00:00"
 
@@ -160,35 +195,35 @@ def test_offer_times_are_saved_in_utc(client):
     {"tutorId": None},
     {"moduleName": " "},
     {"studentId": "tutor-1"},
-    {"price": 49},
-    {"price": 100_001},
-    {"price": 1250.5},
-    {"price": True},
     {"startTime": "2999-12-01T10:00:00"},
     {"startTime": "2020-12-01T10:00:00+00:00"},
     {"startTime": "soon"},
-    {"endTime": OFFER["startTime"]},
+    {"endTime": REQUEST["startTime"]},
     {"endTime": "2999-12-02T10:00:00+00:00"},
 ])
-def test_bad_offers_are_refused(client, dao, changes):
-    assert signed_post(client, "/proposals", {**OFFER, **changes}).status_code == 400
+def test_bad_requests_are_refused(client, dao, changes):
+    assert signed_post(client, "/proposals", {**REQUEST, **changes}).status_code == 400
     assert dao.proposals.count_documents({}) == 0
 
 
-@pytest.mark.parametrize("user_id, status", [("student-1", "declined"), ("tutor-1", "withdrawn")])
-def test_either_person_can_close_an_offer(client, user_id, status):
-    proposal_id = offer(client)["id"]
-    path = f"/proposals/{proposal_id}/close"
+@pytest.mark.parametrize("start", [ask, offer])
+@pytest.mark.parametrize("user_id, who", [("student-1", "student"), ("tutor-1", "tutor")])
+def test_either_person_can_close_it_before_payment(client, start, user_id, who):
+    proposal = start(client)
+    path = f"/proposals/{proposal['id']}/close"
     assert signed_post(client, path, {"userId": "someone-else"}).status_code == 403
-    assert signed_post(client, path, {"userId": user_id}).json["status"] == status
+    closed = signed_post(client, path, {"userId": user_id}).json
+    assert (closed["status"], closed["closedBy"]) == ("closed", who)
     assert signed_post(client, path, {"userId": user_id}).status_code == 409
+    assert accept(client, proposal).status_code == 409
     # Someone who paid at the same moment is refunded by payments.
-    assert confirm(client, proposal_id).status_code == 409
+    assert confirm(client, proposal["id"]).status_code == 409
 
 
 def test_missing_offers_are_404(client):
     assert signed_get(client, "/proposals/missing").status_code == 404
     assert signed_post(client, "/proposals/missing/close", {"userId": "tutor-1"}).status_code == 404
+    assert accept(client, {"id": "missing", "tutorId": "tutor-1"}).status_code == 404
     assert confirm(client, "missing").status_code == 404
 
 
@@ -218,7 +253,7 @@ def test_confirming_books_the_session_once(client, dao):
 
 def test_confirming_finishes_an_attempt_that_stopped_halfway(client, dao):
     proposal_id = offer(client)["id"]
-    dao.move_proposal(proposal_id, "confirmed")
+    dao.move_proposal(proposal_id, "confirmed", allowed=("open",))
     assert confirm(client, proposal_id).status_code == 201
 
 
@@ -345,18 +380,21 @@ RESTRICTED = [
 
 
 @pytest.mark.parametrize("person, answer", RESTRICTED)
-def test_restricted_people_cannot_be_offered_or_booked(client, dao, accounts, person, answer):
-    proposal_id = offer(client)["id"]
+def test_restricted_people_cannot_request_accept_or_book(client, dao, accounts, person, answer):
+    asked, proposal_id = ask(client), offer(client)["id"]
     accounts[person] = answer
-    assert signed_post(client, "/proposals", OFFER).status_code == (403 if person == "tutor-1" else 409)
+    student = person == "student-1"
+    assert signed_post(client, "/proposals", REQUEST).status_code == (403 if student else 409)
+    assert accept(client, asked).status_code == (409 if student else 403)
     assert confirm(client, proposal_id).status_code == 409
     assert dao.sessions.count_documents({}) == 0
 
 
 def test_booking_waits_while_accounts_cannot_be_checked(client, accounts):
-    proposal_id = offer(client)["id"]
+    asked, proposal_id = ask(client), offer(client)["id"]
     accounts["tutor-1"] = AccountsUnavailable("down")
-    assert signed_post(client, "/proposals", OFFER).status_code == 503
+    assert signed_post(client, "/proposals", REQUEST).status_code == 503
+    assert accept(client, asked).status_code == 503
     assert confirm(client, proposal_id).status_code == 503
     del accounts["tutor-1"]
     assert confirm(client, proposal_id).status_code == 201

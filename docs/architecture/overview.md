@@ -61,7 +61,7 @@ The diagram omits individual route prefixes for readability. See the API overvie
 | LMS API and worker | Connections, imports, scheduled syncs and module participation | LMS database, college API and Moodle |
 | Messaging | Stored chats, messages, read state, message reports and [Socket.IO](http://Socket.IO) delivery | Messaging database and moderation API |
 | Matching | Standalone preference-vector ranking endpoint | Supplied vectors |
-| Sessions and worker | Session offers, booked sessions and signed session events for reviews and payments | Sessions database |
+| Sessions and worker | Session requests, booked sessions and signed session events for reviews and payments | Sessions database |
 | Payments and worker | Checkout, held payments, refunds and provider webhooks | Payments database and Stripe |
 | Moderation | Reports about messages and reviews, and admin tickets | Moderation database |
 

@@ -1,6 +1,6 @@
 "use strict";
 
-// Session offers, payment and cancelling on /sessions. A simple page until scheduling (YGPT-34) is built.
+// The list of requests and sessions on the student and tutor dashboards. data-role says which side to show.
 document.addEventListener("DOMContentLoaded", () => {
   const list = document.getElementById("sessions-list");
   const pageStatus = document.getElementById("sessions-status");
@@ -31,7 +31,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // What to show for an offer or session: [label, badge style, explanation, buttons].
+  // What to show for a request or session: [label, badge style, explanation, buttons].
   function describe(item) {
     const tutor = item.role === "tutor";
     const payment = item.payment ? item.payment.status : "awaiting_payment";
@@ -66,15 +66,20 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (refund) return [refund[0], refund[1], `This session could not be booked. ${refund[2]}`, []];
     if (payment !== "awaiting_payment") return ["Confirming", "waiting", "Payment received. The session is being booked.", []];
-    if (item.status === "withdrawn") return ["Withdrawn", "", "The tutor withdrew this offer.", []];
-    if (item.status === "declined") return ["Declined", "", "The student declined this offer.", []];
-    if (item.status !== "open" || started) return ["Expired", "", "This offer was not paid for in time.", []];
-    const close = { label: tutor ? "Withdraw offer" : "Decline", run: () => send(`/proposals/${path}/close`) };
-    if (tutor) return ["Offered", "waiting", "Waiting for the student to pay.", [close]];
-    return ["Offered", "waiting", "The session is booked once you pay.", [{
-      label: `Accept and pay ${euro(item.price)}`, primary: true, leaves: true,
+    if (item.status === "closed") return ["Closed", "", `The ${item.closedBy} turned this down or cancelled it.`, []];
+    if (!["requested", "open"].includes(item.status) || started) return ["Expired", "", "This was not booked in time.", []];
+    const close = label => ({ label, run: () => send(`/proposals/${path}/close`) });
+    if (item.status === "requested") {
+      if (!tutor) return ["Requested", "waiting", "Waiting for the tutor to accept and set a price.", [close("Cancel request")]];
+      return ["Requested", "waiting", "Set your price to accept. The session is booked when the student pays.", [
+        { label: "Accept", primary: true, asksPrice: true, run: price => send(`/proposals/${path}/accept`, { price }) },
+        close("Decline")]];
+    }
+    if (tutor) return ["Accepted", "waiting", "Waiting for the student to pay.", [close("Withdraw")]];
+    return ["Accepted", "waiting", "Your tutor accepted. The session is booked once you pay.", [{
+      label: `Pay ${euro(item.price)}`, primary: true, leaves: true,
       run: async () => window.location.assign((await send(`/proposals/${path}/pay`)).url),
-    }, close]];
+    }, close("Decline")]];
   }
 
   function card(item) {
@@ -82,20 +87,29 @@ document.addEventListener("DOMContentLoaded", () => {
     const row = node("li", "", "session-item");
     const top = node("div", "", "session-item-top");
     top.append(node("h3", item.moduleName), node("span", label, `session-badge session-badge-${style || "closed"}`));
-    row.append(top, node("p", `${item.role === "tutor" ? "Student" : "Tutor"}: ${item.displayName} · ${when(item.startTime)} to ${when(item.endTime)} · ${euro(item.price)}`, "session-facts"));
+    row.append(top, node("p", `${item.role === "tutor" ? "Student" : "Tutor"}: ${item.displayName} · ${when(item.startTime)} to ${when(item.endTime)}${item.price ? ` · ${euro(item.price)}` : ""}`, "session-facts"));
     if (text) row.append(node("p", text));
     const error = node("p", "", "session-error");
     error.setAttribute("role", "alert");
     const buttons = node("div", "", "session-buttons");
+    let price = null;
+    if (actions.some(action => action.asksPrice)) {
+      const label = node("label", "Price (€)", "session-price");
+      price = node("input", "", "form-control");
+      Object.assign(price, { type: "number", min: "0.5", max: "1000", step: "0.01", required: true });
+      label.append(price);
+      buttons.append(label);
+    }
     for (const action of actions) {
       const button = node("button", action.label, action.primary ? "btn btn-dark" : "btn btn-outline-secondary");
       button.type = "button";
       button.addEventListener("click", async () => {
         if (action.question && !window.confirm(action.question)) return;
+        if (action.asksPrice && !price.reportValidity()) return;
         buttons.querySelectorAll("button").forEach(other => { other.disabled = true; });
         error.textContent = "";
         try {
-          await action.run();
+          await action.run(price && Math.round(Number(price.value) * 100));
           refreshes = 0;
           if (!action.leaves) await load();
         } catch (problem) {
@@ -113,7 +127,8 @@ document.addEventListener("DOMContentLoaded", () => {
   async function load() {
     clearTimeout(timer);
     try {
-      const { sessions } = await requestJSON("/api/dashboard/sessions/mine");
+      const sessions = (await requestJSON("/api/dashboard/sessions/mine")).sessions
+        .filter(item => item.role === list.dataset.role);
       list.replaceChildren(...sessions.map(card));
       const busy = sessions.some(item => {
         const payment = item.payment && item.payment.status;
@@ -130,34 +145,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  const form = document.getElementById("offer-form");
-  if (form) {
-    const status = document.getElementById("offer-status");
-    form.addEventListener("submit", async event => {
-      event.preventDefault();
-      const button = form.querySelector("button[type=submit]");
-      const field = name => form.elements.namedItem(name).value;
-      const start = new Date(field("start"));
-      button.disabled = true;
-      status.textContent = "";
-      try {
-        await send("/proposals", {
-          studentId: field("studentId"),
-          moduleId: field("moduleId"),
-          startTime: start.toISOString(),
-          endTime: new Date(start.getTime() + Number(field("minutes")) * 60000).toISOString(),
-          price: Math.round(Number(field("price")) * 100),
-        });
-        form.reset();
-        status.textContent = "Offer sent.";
-        await load();
-      } catch (error) {
-        status.textContent = errorMessage(error);
-      } finally {
-        button.disabled = false;
-      }
-    });
-  }
-
+  document.addEventListener("session-requested", load);
   load();
 });

@@ -5,9 +5,11 @@
 {% block head %}
 {{ super() }}
 <link rel="stylesheet" href="{{ url_for('static', filename='messages.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='sessions.css') }}">
 {% endblock %}
 {% block main %}
-<script src="{{ url_for('static', filename='messaging.js') }}" defer></script>
+{% if active_role == "student" %}{% include "_request_session.html" %}{% endif %}
+<script src="{{ url_for('static', filename='messaging.js') }}?v=2" defer></script>
 <div id="chat-app" data-user-id="{{ user }}" data-open-chat-id="{{ openChat or '' }}"></div>
 <main class="messages-shell">
   <header class="messages-heading">
@@ -23,7 +25,7 @@
       <div id="chat-list">
         {% for chat in chats %}
         <button type="button" class="chat-item" id="chat-{{ chat.chatId }}"
-                data-chat-id="{{ chat.chatId }}" data-display-name="{{ chat.displayName }}">
+                data-chat-id="{{ chat.chatId }}" data-display-name="{{ chat.displayName }}" data-other-user-id="{{ chat.otherUserId }}">
           <span class="messages-chat-meta">
             <span class="messages-chat-name">{{ chat.displayName }}</span>
             <small class="last-time" data-timestamp="{{ chat.timestamp }}">{{ chat.timestamp }}</small>
@@ -45,6 +47,12 @@
           <h2 id="chat-header">Select a conversation</h2>
           <small id="typing-indicator" class="d-none" aria-live="polite">Typing...</small>
         </div>
+        {% if active_role == "student" %}
+        <div id="chat-session" class="chat-session" hidden>
+          <span id="chat-session-status" role="status"></span>
+          <button type="button" id="chat-request-session" class="messages-upload" hidden>Request session</button>
+        </div>
+        {% endif %}
       </header>
       <div id="conversation-area" aria-live="polite" aria-relevant="additions">
         <ul id="conversation-messages" class="list-unstyled mb-0"></ul>

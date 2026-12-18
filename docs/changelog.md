@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Documented session offers, paying for a session, refunds, the platform fee, the Sessions page and decision log entry 028. Removed the session test controls.
+- Documented requesting, accepting and paying for a session, refunds, the platform fee and decision log entry 028. Removed the session test controls.
 - Added the payments service guide, API reference, setup values and decision log entry 027.
 - Documented the tabs on the college admin dashboard.
 - Documented the account check when booking, cancelling sessions after a ban or tutor removal, and decision log entry 026.

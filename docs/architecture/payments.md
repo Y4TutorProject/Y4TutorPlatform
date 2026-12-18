@@ -9,8 +9,8 @@ From Docker containers use `http://payments_svc:5000`. From the host machine use
 
 ## How a payment works
 
-1. A tutor [offers a session](sessions.md#offers). The student accepts by paying, and the
-   dashboard calls `/checkouts` for the address of Stripe's payment page.
+1. A student [requests a session](sessions.md#requests) and the tutor accepts at a price.
+   When the student pays, the dashboard calls `/checkouts` for the address of Stripe's page.
 2. Stripe's webhook marks the payment as paid. The page the student returns to is not
    proof of payment.
 3. `payments_worker` asks the sessions service to book the session, then holds the money.
@@ -100,8 +100,8 @@ docker compose up -d --build payments_svc payments_worker gateway
 stripe trigger payment_intent.succeeded
 ```
 
-Each event should return `200`. To test a whole payment, accept an offer on the
-[Sessions page](dashboard.md#sessions-page) and pay with card `4242 4242 4242 4242`, any
+Each event should return `200`. To test a whole payment, request a
+session from the student dashboard, accept it as the tutor, then pay with card `4242 4242 4242 4242`, any
 future expiry date and any CVC. Keep `stripe listen` running, or the payment is not seen.
 
 ## Environment

@@ -5,7 +5,8 @@
 {% block head %}
 {{ super() }}
 <link rel="stylesheet" href="{{ url_for('static', filename='student_dashboard.css') }}">
-<script src="{{ url_for('static', filename='dashboard.js') }}?v=2" defer></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='sessions.css') }}">
+<script src="{{ url_for('static', filename='dashboard.js') }}?v=3" defer></script>
 {% endblock %}
 {% block main %}
 <script src="{{ url_for('static', filename='modules.js') }}" defer></script>
@@ -73,5 +74,7 @@
       </div>
     </section>
   </div>
+  {% with session_role = "student" %}{% include "_sessions.html" %}{% endwith %}
+  {% include "_request_session.html" %}
 </main>
 {% endblock %}

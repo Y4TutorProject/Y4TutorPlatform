@@ -1,40 +1,42 @@
 # Sessions Service
 
-`sessions_svc` stores the sessions tutors offer and the ones that are booked, and
+`sessions_svc` stores the sessions students request and the ones that are booked, and
 tells the reviews and payments services when a session is booked, completed or
 cancelled. Scheduling and calendar features build on it under YGPT-34 and YGPT-33.
-Until then, people use the [Sessions page](dashboard.md#sessions-page).
+People use it from the [dashboards and Messages](dashboard.md#sessions).
 
 From Docker containers use `http://sessions_svc:5000`. From the host machine use
 `http://localhost:5056`. Through the gateway the API is at `/api/sessions/`.
 
-## Offers
+## Requests
 
-A tutor and student agree a time and price, then the tutor sends an offer. It
-becomes a session only when the student pays:
+A request becomes a session only when the student pays:
 
-1. The dashboard saves the offer with `POST /proposals`.
-2. The student pays through the [payments service](payments.md).
-3. Payments calls `/internal/payments/confirm`, which creates the session with the
-   same ID as the offer.
+1. The student asks a tutor for a time, with `POST /proposals`.
+2. The tutor accepts and sets the price. It cannot change after that.
+3. The student pays through the [payments service](payments.md).
+4. Payments calls `/internal/payments/confirm`, which creates the session with the
+   same ID as the request.
 
 Confirming checks both accounts again and that the session has not started. If it
 can no longer be booked the answer is `409`, and payments refunds the student.
 
-| Offer status | Meaning |
+| Status | Meaning |
 |---|---|
-| `open` | Waiting for the student to pay |
+| `requested` | Waiting for the tutor. It has no price yet |
+| `open` | Accepted, and waiting for the student to pay |
 | `confirmed` | Paid for and booked |
-| `declined`, `withdrawn` | Closed by the student or the tutor |
+| `closed` | Turned down or cancelled before payment. `closedBy` is `tutor` or `student` |
 | `failed` | Paid for, but it could no longer be booked |
 
-An offer must start in the future, last at most 8 hours and cost from €0.50 to €1,000.
+A request must start in the future and last at most 8 hours. The price must be from €0.50
+to €1,000.
 
 ## Session record
 
 | Field | Notes |
 |---|---|
-| `id` | UUID, the same as the offer |
+| `id` | UUID, the same as the request |
 | `tutorId`, `studentId` | Must be different users |
 | `moduleId` | Module the session is for |
 | `startTime`, `endTime` | UTC timestamps as strings |
@@ -55,32 +57,33 @@ body is empty.
 
 | Method | Path | Result |
 |---|---|---|
-| `POST` | `/proposals` | `201` with the new offer, `400` if a field is invalid, or `403`, `409` or `503` from the [account check](#suspended-banned-and-removed-people) |
+| `POST` | `/proposals` | `201` with the new request, `400` if a field is invalid, or `403`, `409` or `503` from the [account check](#suspended-banned-and-removed-people) |
 | `GET` | `/proposals/<id>` | `200`, or `404` |
-| `POST` | `/proposals/<id>/close` | `200`, `403`, `404`, or `409` if not open |
-| `GET` | `/users/<id>/sessions` | `200` with their offers, each with its session if it was booked |
+| `POST` | `/proposals/<id>/accept` | `200` with the price set, `400`, `403`, `404`, `409` or `503` |
+| `POST` | `/proposals/<id>/close` | `200`, `403`, `404`, or `409` if it is booked or closed |
+| `GET` | `/users/<id>/sessions` | `200` with their requests, each with its session if it was booked |
 | `GET` | `/sessions/<id>` | `200`, or `404` |
 | `POST` | `/sessions/<id>/cancel` | `200`, `403`, `404`, or `409` if it started or is not booked |
 | `POST` | `/internal/payments/confirm` | `201` with the session, `200` if it already exists, `404`, `409` or `503` |
 | `POST` | `/internal/cancel-upcoming` | `200` with the sessions cancelled for a moderation ticket |
 | `GET` | `/health` | `200` |
 
-The body of a close or cancel request has the `userId` of the person asking. Payments
+The body of an accept, close or cancel request has the `userId` of the person asking. Payments
 signs `/internal/payments/confirm` with `EVENTS_SHARED_SECRET` in
 `X-Payments-Signature`.
 
 ## Suspended, banned and removed people
 
-Before saving an offer, and again before booking it, the service asks the users API about both people at
+When a student sends a request, when the tutor accepts it and before it is booked, the service asks the users API about both people at
 `/internal/users/<user_id>/restrictions`, with `X-College-Sync-Token`.
 
-| Response to an offer | When |
+| Response | When |
 |---|---|
-| `403` | The tutor is suspended, banned, unknown or had their tutor status removed |
-| `409` | The student is suspended, banned or unknown. The message does not say which |
+| `403` | The person asking is suspended, banned, unknown, or a tutor whose status was removed |
+| `409` | The other person is. The message does not say which |
 | `503` | The users API cannot answer, so nothing is saved |
 
-Booking a paid offer returns `409` for either person.
+Booking a paid request returns `409` for either person.
 
 Someone whose tutor status was removed can still book as a student.
 

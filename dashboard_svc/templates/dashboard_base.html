@@ -16,9 +16,6 @@
       {% if sees_tickets %}
       <a class="platform-nav-link" href="/tickets" {% if request.path == '/tickets' %}aria-current="page"{% endif %}><svg class="platform-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z"/><path d="M14 6v12"/></svg><span>Tickets</span></a>
       {% endif %}
-      {% if switchable_roles %}
-      <a class="platform-nav-link" href="/sessions" {% if request.path == '/sessions' %}aria-current="page"{% endif %}><svg class="platform-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Sessions</span></a>
-      {% endif %}
       <a class="platform-nav-link" href="/messages" {% if request.path == '/messages' %}aria-current="page"{% endif %}><svg class="platform-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2v-9.5A8.5 8.5 0 1 1 21 11.5Z"/><path d="M7 10h9M7 14h6"/></svg><span>Messages</span></a>
       {% if not is_platform_admin %}
       <a class="platform-nav-link" href="/help" {% if request.path == '/help' %}aria-current="page"{% endif %}><svg class="platform-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01"/></svg><span>Help</span></a>
@@ -49,7 +46,7 @@
 {% block main %}
 <main class="container py-5">
   <script src="{{ url_for('static', filename='modules.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='dashboard.js') }}?v=2" defer></script>
+  <script src="{{ url_for('static', filename='dashboard.js') }}?v=3" defer></script>
   <p id="form-status" class="alert alert-info" role="status" aria-live="polite" tabindex="-1" hidden></p>
   {% block dashboard_content %}{% endblock %}
 </main>

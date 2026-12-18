@@ -29,7 +29,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     // Create a card element for a tutor with their details and messaging option
-    function tutorCard(tutor) {
+    function tutorCard(tutor, module) {
         const card = element("article", "tutor-card");
         const header = element("div", "tutor-card-header");
         const name = tutor.username || "Tutor";
@@ -72,7 +72,11 @@ document.addEventListener("DOMContentLoaded", function () {
         message.title = "";
 
         const actions = element("div", "tutor-card-actions");
-        actions.append(message);
+        const request = element("button", "message-link", "Request session");
+        request.type = "button";
+        request.addEventListener("click", () => openSessionRequest(
+            { id: tutor.id, name }, [{ id: module.id, name: module.name }]));
+        actions.append(message, request);
         card.append(header, preferences, actions);
         return card;
     }
@@ -98,7 +102,10 @@ document.addEventListener("DOMContentLoaded", function () {
                     showState("No tutors found", "There are no tutors available for this module yet.");
                 } else {
                     const grid = element("div", "tutor-grid");
-                    tutors.forEach(tutor => grid.append(tutorCard(tutor)));
+                    tutors.forEach(tutor => grid.append(tutorCard(tutor, {
+                        id: button.dataset.module,
+                        name: button.querySelector(".module-name").textContent.trim()
+                    })));
                     results.replaceChildren(grid);
                 }
             } catch (error) {

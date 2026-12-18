@@ -123,7 +123,7 @@ def create_app(config=None, dao=None, provider=None):
         if payment["status"] != "awaiting_payment":
             return jsonify({"error": "This session has already been paid for."}), 409
         if not payment.get("checkoutUrl"):
-            page = app.config["PUBLIC_BASE_URL"].rstrip("/") + "/sessions"
+            page = app.config["PUBLIC_BASE_URL"].rstrip("/") + "/dashboard"
             try:
                 payment["checkoutUrl"] = provider.create_checkout(payment, f"{page}?paid={payment['sessionId']}", page)
             except ProviderError as error:

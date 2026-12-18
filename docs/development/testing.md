@@ -77,7 +77,7 @@ python3.12 -m venv .venv-matching
 | Warning, muting, banning, tutor removal and who can undo them | `test_moderation_actions.py`, `test_can_moderate.py`, `test_message_mute.py`, `moderation_actions_ui.test.cjs` |
 | College admin dashboard | `admin_tabs_ui.test.cjs`, `academic_admin_ui.test.cjs`, `csv_upload_ui.test.cjs`, `lms_catalog_ui.test.cjs` |
 | Help tickets | `test_help_tickets.py`, `test_help_page.py`, `help_ui.test.cjs` |
-| Session offers, sessions and the Sessions page | `test_sessions_svc.py`, `test_dashboard_sessions.py`, `sessions_ui.test.cjs` |
+| Session requests, sessions, and where they appear | `test_sessions_svc.py`, `test_dashboard_sessions.py`, `sessions_ui.test.cjs` |
 | Payments, refunds and webhooks | `test_payments_svc.py` |
 
 Tutor account-role tests cover existing approvals, login and authenticated-request

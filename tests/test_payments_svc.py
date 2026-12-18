@@ -137,7 +137,7 @@ def test_checkout_uses_the_agreed_price(client, dao, provider):
     response = checkout(client)
     assert (response.status_code, response.json) == (200, {"url": "https://pay.test/1"})
     assert provider.checkouts == [
-        ("session-1", 1, 2500, "http://site.test/sessions?paid=session-1", "http://site.test/sessions")]
+        ("session-1", 1, 2500, "http://site.test/dashboard?paid=session-1", "http://site.test/dashboard")]
     saved = payment(dao)
     assert (saved["status"], saved["amount"], saved["platformFee"]) == ("awaiting_payment", 2500, 375)
 

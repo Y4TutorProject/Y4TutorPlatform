@@ -12,8 +12,8 @@ TUTOR = {"id": "tutor-1", "username": "tutor", "roles": ["tutor", "student"], "e
 PROPOSAL = {"id": "p1", "tutorId": "tutor-1", "studentId": "student-1", "moduleId": "m1", "moduleName": "Databases",
             "startTime": "2999-12-01T10:00:00+00:00", "endTime": "2999-12-01T11:00:00+00:00",
             "price": 2500, "status": "open"}
-MODULES = [{"id": "m1", "display_name": "Databases", "roles": ["student", "tutor"]},
-           {"id": "m2", "display_name": "Networks", "roles": ["student"]}]
+MODULES = [{"id": "m1", "display_name": "Databases"}, {"id": "m2", "display_name": "Networks"}]
+TUTORS = {"m1": ["tutor-1"], "m2": []}
 
 
 class FakeResponse:
@@ -29,12 +29,16 @@ class FakeResponse:
             raise requests.HTTPError(str(self.status_code))
 
 
+class ChatReply(FakeResponse):
+    ok = True
+
+
 class Services:
     """Stands in for the other services. `calls` records requests to sessions and payments."""
 
     def __init__(self):
         self.user, self.calls, self.replies = STUDENT, [], {}
-        self.chats, self.lms_down = [{"otherUserId": "student-1"}], False
+        self.lms_down = False
 
     def sessions(self, method, path, payload=None):
         return self._answer(method, path, payload)
@@ -53,10 +57,11 @@ class Services:
         path = upstream.full_url.split(".test", 1)[1]
         if path == "/users/me":
             data = {"user": self.user}
-        elif path == "/students/me/modules":
+        elif path.startswith("/students/me"):
             if self.lms_down:
                 raise HTTPError(upstream.full_url, 503, "down", {}, BytesIO())
-            data = {"modules": MODULES}
+            data = ({"tutor_ids": TUTORS[path.split("/")[4]]} if path.endswith("/tutors")
+                    else {"student": {}, "modules": MODULES})
         else:
             user_id = path.rsplit("/", 1)[1]
             data = {"user": {"id": user_id, "username": f"name-{user_id}"}}
@@ -68,8 +73,8 @@ def services(monkeypatch):
     services = Services()
     monkeypatch.setattr("routes.sessions.sessions_request", services.sessions)
     monkeypatch.setattr("routes.sessions.payments_request", services.payments)
-    monkeypatch.setattr("routes.sessions.messaging_post",
-                        lambda client, path, payload: FakeResponse(200, {"chats": [dict(chat) for chat in services.chats]}))
+    monkeypatch.setattr("routes.messaging.messaging_post", lambda client, path, payload: ChatReply(
+        200, {"chats": [{"chatId": "c1", "otherUserId": "tutor-1", "timestamp": ""}]}))
     return services
 
 
@@ -89,39 +94,30 @@ def frontend(monkeypatch, services):
     return client
 
 
-# Page
+# Where sessions appear
 
-def test_tutor_chooses_from_their_chats_and_modules(frontend, services):
-    services.user = TUTOR
-    html = frontend.get("/sessions").get_data(as_text=True)
-    assert '<option value="student-1">name-student-1</option>' in html
-    assert '<option value="m1">Databases</option>' in html
-    assert "Networks" not in html
-
-
-def test_student_has_no_offer_form(frontend):
-    html = frontend.get("/sessions").get_data(as_text=True)
-    assert 'id="sessions-list"' in html
-    assert "offer-form" not in html
+def test_student_dashboard_lists_sessions_after_the_tutors(frontend):
+    html = frontend.get("/dashboard").get_data(as_text=True)
+    assert html.index('id="tutor-results"') < html.index('id="sessions-list"')
+    assert 'data-role="student"' in html
+    assert 'id="request-dialog"' in html
 
 
-@pytest.mark.parametrize("problem, message", [
-    ({"lms_down": True}, "could not be loaded"),
-    ({"chats": []}, "once you have a chat with them"),
-])
-def test_page_still_opens_without_choices(frontend, services, problem, message):
-    services.user = TUTOR
-    vars(services).update(problem)
-    response = frontend.get("/sessions")
-    assert response.status_code == 200
-    html = response.get_data(as_text=True)
-    assert message in html
-    assert "offer-form" not in html
+def test_tutor_dashboard_is_marked_as_a_placeholder(frontend, services):
+    services.user = {**TUTOR, "teaching_preferences_completed": True}
+    html = frontend.get("/dashboard").get_data(as_text=True)
+    assert "Placeholder for testing" in html
+    assert 'data-role="tutor"' in html
+    assert "request-dialog" not in html
 
 
-def test_people_who_are_not_students_or_tutors_are_sent_away(frontend, services):
-    services.user = {**STUDENT, "roles": ["college_admin"]}
-    assert frontend.get("/sessions").headers["Location"] == "/dashboard"
+@pytest.mark.parametrize("user, can_request", [(STUDENT, True), (TUTOR, False)])
+def test_only_students_can_request_from_messages(frontend, services, user, can_request):
+    services.user = user
+    html = frontend.get("/messages").get_data(as_text=True)
+    assert 'data-other-user-id="tutor-1"' in html
+    assert ('id="chat-request-session"' in html) is can_request
+    assert ('id="request-dialog"' in html) is can_request
 
 
 def test_list_joins_sessions_payments_and_names(frontend, services):
@@ -138,32 +134,39 @@ def test_empty_list_does_not_ask_payments(frontend, services):
     assert len(services.calls) == 1
 
 
-# Offers
+# Requests
 
-OFFER = {"studentId": "student-1", "moduleId": "m1", "price": 2500,
-         "startTime": PROPOSAL["startTime"], "endTime": PROPOSAL["endTime"]}
+REQUEST = {"tutorId": "tutor-1", "moduleId": "m1",
+           "startTime": PROPOSAL["startTime"], "endTime": PROPOSAL["endTime"]}
 
 
-def test_tutor_offers_a_session(frontend, services):
-    services.user = TUTOR
+def test_student_requests_a_session(frontend, services):
     services.replies[("POST", "/proposals")] = FakeResponse(201, PROPOSAL)
-    assert frontend.post("/proposals", json={**OFFER, "tutorId": "someone-else"}).status_code == 201
-    assert services.calls == [("POST", "/proposals", {**OFFER, "tutorId": "tutor-1", "moduleName": "Databases"})]
+    response = frontend.post("/proposals", json={**REQUEST, "studentId": "someone-else", "moduleName": "Fake", "price": 1})
+    assert response.status_code == 201
+    assert services.calls == [("POST", "/proposals", {**REQUEST, "studentId": "student-1", "moduleName": "Databases"})]
 
 
 @pytest.mark.parametrize("changes", [
-    {"studentId": "stranger"}, {"studentId": ["student-1"]}, {"moduleId": "m2"}, {"moduleId": None},
+    {"tutorId": "not-a-tutor"}, {"tutorId": None}, {"moduleId": "m2"}, {"moduleId": "not-mine"}, {"moduleId": ["m1"]},
 ])
-def test_offer_is_limited_to_their_chats_and_modules(frontend, services, changes):
-    services.user = TUTOR
-    assert frontend.post("/proposals", json={**OFFER, **changes}).status_code == 400
+def test_request_is_limited_to_tutors_of_their_modules(frontend, services, changes):
+    assert frontend.post("/proposals", json={**REQUEST, **changes}).status_code == 400
     assert services.calls == []
 
 
-def test_student_cannot_offer_a_session(frontend, services):
+def test_modules_shared_with_a_tutor(frontend, services):
+    assert frontend.get("/sessions/tutors/tutor-1/modules").json == {"modules": [{"id": "m1", "name": "Databases"}]}
+    assert frontend.get("/sessions/tutors/other/modules").json == {"modules": []}
     services.lms_down = True
-    assert frontend.post("/proposals", json=OFFER).status_code == 502
-    assert services.calls == []
+    assert frontend.get("/sessions/tutors/tutor-1/modules").status_code == 502
+    assert frontend.post("/proposals", json=REQUEST).status_code == 502
+
+
+def test_tutor_accepts_at_a_price(frontend, services):
+    services.user = TUTOR
+    frontend.post("/proposals/p1/accept", json={"price": 2000, "userId": "someone-else"})
+    assert services.calls == [("POST", "/proposals/p1/accept", {"userId": "tutor-1", "price": 2000})]
 
 
 def test_student_pays_the_saved_price(frontend, services):

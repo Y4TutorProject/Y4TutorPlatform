@@ -3,14 +3,16 @@ const fs = require('node:fs');
 const test = require('node:test');
 const { JSDOM } = require('jsdom');
 
-const PAGE = `<form id="offer-form"><select name="studentId"><option value="s1">student</option></select>
-  <select name="moduleId"><option value="m1">Databases</option></select><input name="start" type="datetime-local">
-  <select name="minutes"><option value="90" selected>1.5 hours</option></select><input name="price" type="number">
-  <button type="submit">Send offer</button><p id="offer-status"></p></form>
-  <p id="sessions-status"></p><ul id="sessions-list" data-csrf="token"></ul>`;
+const list = role => `<p id="sessions-status"></p><ul id="sessions-list" data-role="${role}" data-csrf="token"></ul>`;
+const DIALOG = `<dialog id="request-dialog"><form id="request-form" data-csrf="token"><h2 id="request-title"></h2>
+  <select id="request-module" name="moduleId"></select><input name="start" type="datetime-local">
+  <select name="minutes"><option value="90" selected>1.5 hours</option></select><p id="request-status"></p>
+  <button type="button" id="request-cancel">Cancel</button><button type="submit">Send request</button></form></dialog>`;
+const CHAT = `<button id="chat-c1" data-other-user-id="t1" data-display-name="tutor"></button>
+  <div id="chat-session" hidden><span id="chat-session-status"></span><button id="chat-request-session" hidden>Request session</button></div>`;
 const hours = count => new Date(Date.now() + count * 3600000).toISOString();
 const item = (changes = {}) => ({
-  id: 'p1', role: 'student', displayName: '<b>tutor</b>', moduleName: '<img src=x>', price: 2500, status: 'open',
+  id: 'p1', role: 'student', otherUserId: 't1', displayName: '<b>tutor</b>', moduleName: '<img src=x>', price: 2500, status: 'open',
   startTime: hours(72), endTime: hours(73), session: null, payment: null, ...changes,
 });
 const booked = (changes = {}) => item({
@@ -19,20 +21,23 @@ const cancelled = (payment, changes = {}) => item({
   status: 'confirmed', session: { status: 'cancelled', cancelledBy: 'student' }, payment, ...changes });
 const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 
-async function load(sessions, { confirm = true, fail = false, search = '' } = {}) {
+async function load(sessions, { confirm = true, fail = false, search = '', role = sessions[0]?.role || 'student', chat = false, modules = [] } = {}) {
   const posts = [], questions = [], timers = [];
-  const { window } = new JSDOM(`<body>${PAGE}</body>`, { runScripts: 'outside-only', url: `http://localhost/sessions${search}` });
+  const { window } = new JSDOM(`<body>${chat ? CHAT : list(role)}${DIALOG}</body>`, { runScripts: 'outside-only', url: `http://localhost/dashboard${search}` });
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  window.Element.prototype.scrollIntoView = () => {};
   window.confirm = question => { questions.push(question); return confirm; };
   window.setTimeout = callback => { timers.push(callback); return timers.length; };
   window.fetch = async (url, options = {}) => {
     if (options.method === 'POST') {
       posts.push({ url, token: options.headers['X-CSRFToken'], body: JSON.parse(options.body) });
       if (fail) return { ok: false, status: 409, json: async () => ({ error: 'Too late' }) };
-      return { ok: true, json: async () => ({ url: 'http://localhost/sessions#pay' }) };
+      return { ok: true, json: async () => ({ url: 'http://localhost/dashboard#pay' }) };
     }
-    return { ok: true, json: async () => ({ sessions }) };
+    return { ok: true, json: async () => url.endsWith('/modules') ? { modules } : { sessions } };
   };
-  window.eval(['auth.js', 'sessions.js'].map(file =>
+  window.eval(['auth.js', 'sessions.js', 'session_request.js'].map(file =>
     fs.readFileSync(`frontend_shared/static/${file}`, 'utf8').replace('"use strict";', '')).join('\n'));
   if (window.document.readyState !== 'loading') window.document.dispatchEvent(new window.Event('DOMContentLoaded'));
   await settle();
@@ -46,35 +51,108 @@ async function load(sessions, { confirm = true, fail = false, search = '' } = {}
   };
 }
 
-test('a student can pay for or decline an offer', async () => {
+test('a student can pay for or decline an accepted request', async () => {
   const page = await load([item()]);
   assert.equal(page.document.querySelector('#sessions-list img, #sessions-list b'), null);
-  assert.deepEqual(page.labels(), ['Accept and pay €25.00', 'Decline']);
-  await page.click('Accept and pay €25.00');
+  assert.deepEqual(page.labels(), ['Pay €25.00', 'Decline']);
+  await page.click('Pay €25.00');
   assert.deepEqual(page.posts, [{ url: '/api/dashboard/proposals/p1/pay', token: 'token', body: {} }]);
   assert.equal(page.window.location.hash, '#pay');
 });
 
 test('a tutor can only withdraw an open offer', async () => {
   const page = await load([item({ role: 'tutor' })]);
-  assert.deepEqual(page.labels(), ['Withdraw offer']);
-  await page.click('Withdraw offer');
+  assert.deepEqual(page.labels(), ['Withdraw']);
+  await page.click('Withdraw');
   assert.equal(page.posts[0].url, '/api/dashboard/proposals/p1/close');
 });
 
-test('a new offer is sent in cents with UTC times', async () => {
-  const page = await load([]);
-  const form = page.document.getElementById('offer-form');
+test('a tutor accepts a request by setting a price', async () => {
+  const page = await load([item({ role: 'tutor', status: 'requested', price: null })]);
+  assert.deepEqual(page.labels(), ['Accept', 'Decline']);
+  assert.doesNotMatch(page.text(), /€0/);
+  await page.click('Accept');
+  assert.equal(page.posts.length, 0); // no price yet
+  page.document.querySelector('.session-price input').value = '19.99';
+  await page.click('Accept');
+  assert.deepEqual(page.posts[0], { url: '/api/dashboard/proposals/p1/accept', token: 'token', body: { price: 1999 } });
+});
+
+test('a student waits for the tutor and can cancel the request', async () => {
+  const page = await load([item({ status: 'requested', price: null })]);
+  assert.match(page.text(), /Waiting for the tutor/);
+  assert.deepEqual(page.labels(), ['Cancel request']);
+});
+
+test('each dashboard shows only its own side', async () => {
+  const page = await load([item(), item({ id: 'p2', role: 'tutor' })], { role: 'tutor' });
+  assert.deepEqual(page.labels(), ['Withdraw']);
+});
+
+async function sendRequest(page) {
+  const form = page.document.getElementById('request-form');
   form.elements.namedItem('start').value = '2999-12-01T10:00';
-  form.elements.namedItem('price').value = '19.99';
   form.dispatchEvent(new page.window.Event('submit', { cancelable: true }));
   await settle();
+}
+
+test('a request from a tutor card is sent with UTC times', async () => {
+  const page = await load([]);
+  page.window.openSessionRequest({ id: 't1', name: '<b>tutor</b>' }, [{ id: 'm1', name: '<i>Databases</i>' }]);
+  assert.equal(page.document.getElementById('request-dialog').open, true);
+  assert.equal(page.document.querySelector('#request-dialog b, #request-dialog i'), null);
+  await sendRequest(page);
   const start = new Date('2999-12-01T10:00');
-  assert.deepEqual(page.posts[0].body, {
-    studentId: 's1', moduleId: 'm1', price: 1999,
-    startTime: start.toISOString(), endTime: new Date(start.getTime() + 90 * 60000).toISOString(),
-  });
-  assert.equal(page.document.getElementById('offer-status').textContent, 'Offer sent.');
+  assert.deepEqual(page.posts, [{ url: '/api/dashboard/proposals', token: 'token', body: {
+    tutorId: 't1', moduleId: 'm1', startTime: start.toISOString(),
+    endTime: new Date(start.getTime() + 90 * 60000).toISOString(),
+  } }]);
+  assert.equal(page.document.getElementById('request-dialog').open, false);
+});
+
+test('a refused request keeps the dialog open with the reason', async () => {
+  const page = await load([], { fail: true });
+  page.window.openSessionRequest({ id: 't1', name: 'tutor' }, [{ id: 'm1', name: 'Databases' }]);
+  await sendRequest(page);
+  assert.equal(page.document.getElementById('request-dialog').open, true);
+  assert.equal(page.document.getElementById('request-status').textContent, 'Too late');
+});
+
+async function openChat(sessions, options) {
+  const page = await load(sessions, { chat: true, ...options });
+  page.document.dispatchEvent(new page.window.CustomEvent('chat-opened', { detail: { chatId: 'c1' } }));
+  await settle();
+  return { ...page, button: page.document.getElementById('chat-request-session'),
+    status: () => page.document.getElementById('chat-session-status').textContent };
+}
+
+test('a chat shows the current session instead of the request button', async () => {
+  for (const [session, expected] of [
+    [booked(), /^Session booked/],
+    [item(), /^Ready to pay/],
+    [item({ status: 'requested' }), /^Session requested/],
+  ]) {
+    const page = await openChat([session]);
+    assert.equal(page.button.hidden, true);
+    assert.match(page.status(), expected);
+  }
+});
+
+test('a chat offers a request when nothing is booked with that person', async () => {
+  for (const session of [
+    booked({ otherUserId: 't2' }), booked({ role: 'tutor' }), booked({ startTime: hours(-1) }),
+    cancelled({ status: 'refunded' }), item({ status: 'closed' }),
+  ]) assert.equal((await openChat([session])).button.hidden, false);
+
+  const page = await openChat([], { modules: [{ id: 'm1', name: 'Databases' }] });
+  page.button.click();
+  await settle();
+  assert.equal(page.document.getElementById('request-dialog').open, true);
+
+  const notTutor = await openChat([]);
+  notTutor.button.click();
+  await settle();
+  assert.match(notTutor.status(), /does not tutor any of your modules/);
 });
 
 test('cancelling explains the refund first', async () => {
@@ -109,8 +187,8 @@ test('each state is explained', async () => {
     [item({ status: 'failed', payment: { status: 'refunded' } }), /could not be booked\. Your payment was refunded/],
     [cancelled({ status: 'refunded' }), /Cancelled by the student\. Your payment was refunded/],
     [cancelled({ status: 'disputed' }), /on hold until an admin decides/],
-    [item({ status: 'declined' }), /declined this offer/],
-    [item({ startTime: hours(-1) }), /not paid for in time/],
+    [item({ status: 'closed', closedBy: 'tutor' }), /The tutor turned this down or cancelled it/],
+    [item({ startTime: hours(-1) }), /not booked in time/],
     [booked({ session: { status: 'completed' } }), /Completed/],
   ]) {
     const page = await load([session]);

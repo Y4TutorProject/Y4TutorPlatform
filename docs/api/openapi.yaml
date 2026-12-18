@@ -978,9 +978,9 @@ paths:
   /api/sessions/proposals:
     post:
       tags: [Sessions]
-      summary: Offer a session
+      summary: Request a session
       operationId: createSessionProposal
-      description: Called by dashboard_svc, not by browsers. Nothing is booked until the student pays.
+      description: Called by dashboard_svc for a student. It has no price until the tutor accepts.
       security:
       - DashboardSignature: []
       requestBody:
@@ -991,7 +991,7 @@ paths:
               $ref: '#/components/schemas/SessionProposalCreate'
       responses:
         '201':
-          description: Offer saved.
+          description: Request saved.
           content:
             application/json:
               schema:
@@ -1009,13 +1009,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The tutor cannot offer sessions.
+          description: The student cannot book sessions.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: The student is not available for booking.
+          description: The tutor is not available for booking.
           content:
             application/json:
               schema:
@@ -1029,7 +1029,7 @@ paths:
   /api/sessions/proposals/{session_id}:
     get:
       tags: [Sessions]
-      summary: Get a session offer
+      summary: Get a session request
       operationId: getSessionProposal
       description: Called by dashboard_svc. Sign the empty request body with the shared dashboard secret.
       security:
@@ -1038,7 +1038,7 @@ paths:
       - $ref: '#/components/parameters/SessionId'
       responses:
         '200':
-          description: The offer.
+          description: The request.
           content:
             application/json:
               schema:
@@ -1050,7 +1050,72 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: Offer not found.
+          description: Request not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sessions/proposals/{session_id}/accept:
+    post:
+      tags: [Sessions]
+      summary: Accept a session request
+      operationId: acceptSessionProposal
+      description: Called by dashboard_svc for the tutor. Sets the price, which cannot change afterwards.
+      security:
+      - DashboardSignature: []
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, price]
+              properties:
+                userId:
+                  type: string
+                price:
+                  $ref: '#/components/schemas/SessionPrice'
+      responses:
+        '200':
+          description: Accepted. The student can now pay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionProposal'
+        '400':
+          description: The price is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid dashboard signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: This person is not the tutor, or cannot take sessions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The request was already answered, its start has passed, or the student is not available.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The users service could not check the accounts.
           content:
             application/json:
               schema:
@@ -1058,9 +1123,9 @@ paths:
   /api/sessions/proposals/{session_id}/close:
     post:
       tags: [Sessions]
-      summary: Decline or withdraw a session offer
+      summary: Turn down or cancel a session request
       operationId: closeSessionProposal
-      description: Called by dashboard_svc. The student declines an offer and the tutor withdraws it.
+      description: Called by dashboard_svc. Either person can do this until it is paid for.
       security:
       - DashboardSignature: []
       parameters:
@@ -1077,7 +1142,7 @@ paths:
                   type: string
       responses:
         '200':
-          description: Offer closed.
+          description: Request closed.
           content:
             application/json:
               schema:
@@ -1089,19 +1154,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: This person is not part of the offer.
+          description: This person is not part of the request.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: Offer not found.
+          description: Request not found.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: The offer is no longer open.
+          description: The request is already booked or closed.
           content:
             application/json:
               schema:
@@ -1109,7 +1174,7 @@ paths:
   /api/sessions/users/{user_id}/sessions:
     get:
       tags: [Sessions]
-      summary: List someone's session offers and sessions
+      summary: List someone's session requests and sessions
       operationId: listUserSessions
       description: Called by dashboard_svc. Sign the empty request body with the shared dashboard secret.
       security:
@@ -1123,7 +1188,7 @@ paths:
           type: string
       responses:
         '200':
-          description: Their offers, latest session first. Each has its session, or null if it was not booked.
+          description: Their requests, latest session first. Each has its session, or null if it was not booked.
           content:
             application/json:
               schema:
@@ -1190,7 +1255,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: Offer not found.
+          description: Request not found.
           content:
             application/json:
               schema:
@@ -3428,15 +3493,14 @@ components:
         - id
         - status
         - createdAt
+    SessionPrice:
+      type: integer
+      minimum: 50
+      maximum: 100000
+      description: Price in cents. 2500 is €25.00.
     SessionDetails:
       type: object
-      required:
-      - tutorId
-      - studentId
-      - moduleId
-      - startTime
-      - endTime
-      - price
+      required: [tutorId, studentId, moduleId, startTime, endTime]
       properties:
         tutorId:
           type: string
@@ -3451,11 +3515,6 @@ components:
         endTime:
           type: string
           example: '2026-12-01T11:00:00+00:00'
-        price:
-          type: integer
-          minimum: 50
-          maximum: 100000
-          description: Price in cents. 2500 is €25.00.
     SessionProposalCreate:
       allOf:
       - $ref: '#/components/schemas/SessionDetails'
@@ -3468,23 +3527,27 @@ components:
       allOf:
       - $ref: '#/components/schemas/SessionProposalCreate'
       - type: object
-        required: [id, status, createdAt]
+        required: [id, status, price, createdAt]
         properties:
           id:
             type: string
             format: uuid
           status:
             type: string
-            enum: [open, confirmed, declined, withdrawn, failed]
+            enum: [requested, open, confirmed, closed, failed]
+          price:
+            type: [integer, 'null']
+            description: Cents. Null until the tutor accepts.
+          closedBy:
+            type: [string, 'null']
+            enum: [tutor, student, null]
           createdAt:
             type: string
     Session:
       allOf:
       - $ref: '#/components/schemas/SessionDetails'
       - type: object
-        required:
-        - id
-        - status
+        required: [id, status, price]
         properties:
           id:
             type: string
@@ -3492,6 +3555,8 @@ components:
           status:
             type: string
             enum: [booked, completed, cancelled]
+          price:
+            $ref: '#/components/schemas/SessionPrice'
           cancelledBy:
             type: [string, 'null']
             enum: [student, tutor, admin, null]

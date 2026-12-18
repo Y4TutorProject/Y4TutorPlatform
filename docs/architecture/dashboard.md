@@ -90,7 +90,7 @@ the route blueprints on the app. Dashboard routes use `@login_required` from
 - `help_tickets.py` - `/help` and, for admins, `/tickets`. See [Help page](#help-page) and [Tickets](#tickets).
 - `pwa.py` - public manifest, service worker and PWA assets. See the [PWA guide](../setup/pwa.md).
 - `messaging.py` - `/messages` (chat list) and `/getmessages` (opens or creates a chat with another user).
-- `sessions.py` - the Sessions page, session offers, paying and cancelling. See [Sessions page](#sessions-page).
+- `sessions.py` - requesting, accepting, paying for and cancelling sessions. See [Sessions](#sessions).
 
 ## Role switching and preferences
 
@@ -241,16 +241,22 @@ Its script, `frontend_shared/static/help.js`, calls the
 status changes appear when the page loads or a ticket is opened; there are no
 notifications yet.
 
-## Sessions page
+## Sessions
 
-`/sessions` is for students and tutors. A tutor offers a session to someone they have a
-chat with, for a module they tutor. The student accepts by paying, or declines. Both can
-cancel before the start, and the tutor can accept or dispute a late refund.
+Students and tutors work with sessions inside the pages they already use:
 
-`dashboard_svc/routes/sessions.py` checks who is asking, then calls the
-[sessions](sessions.md) and [payments](payments.md) services. The price always comes from
-the saved offer, not the browser. `frontend_shared/static/sessions.js` shows the list and
-refreshes while a booking or refund is in progress.
+- **Student dashboard:** each tutor card has **Request session** beside **Message tutor**.
+  The student's sessions are listed below the tutors, where they pay or cancel.
+- **Messages:** a student sees **Request session** in the chat heading. If they already have
+  a request or an upcoming session with that person, its status is shown instead.
+- **Tutor dashboard:** a list where the tutor sets a price to accept a request, or declines.
+  This is a placeholder for testing, and the page says so. Replace it when the tutor
+  dashboard is designed.
 
-This is a simple page until session scheduling (YGPT-34) is built. Scheduling can keep
-the same routes and replace the form.
+`dashboard_svc/routes/sessions.py` checks who is asking, and that the tutor is approved for
+the student's module, then calls the [sessions](sessions.md) and [payments](payments.md)
+services. The price always comes from the saved request, not the student's browser.
+
+`_sessions.html` and `sessions.js` show the list, and refresh it while a booking or refund is
+in progress. `_request_session.html` and `session_request.js` are the request form and the
+button in Messages. Scheduling (YGPT-34) can reuse the same routes.
