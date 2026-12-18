@@ -32,6 +32,7 @@ nav:
       - Messaging: architecture/messaging.md
       - Moderation: architecture/moderation.md
       - Notifications: architecture/notifications.md
+      - Payments: architecture/payments.md
       - Sessions: architecture/sessions.md
   - API and services:
       - API overview: api/README.md

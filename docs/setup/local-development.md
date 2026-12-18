@@ -39,6 +39,8 @@ python3 -c 'import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_
 
 Set that value as `LMS_ENCRYPTION_KEY`. Keep this stable if you wish to keep using the saved LMS credentials
 
+Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` as described in [Payments](../architecture/payments.md#test-webhooks-locally). The payments service does not start without them; the other services do.
+
 Generate the moderation key the same way as `MESSAGING_KEY`, and set it as `MODERATION_KEY`. The moderation service does not start without it:
 
 ```sh
