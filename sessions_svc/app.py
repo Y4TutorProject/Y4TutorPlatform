@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Flask, jsonify, request
 
 from sessions_svc.accounts_client import AccountsUnavailable, get_restrictions
-from sessions_svc.events_client import SESSION_BOOKED, SESSION_CANCELLED, events_to_send
+from sessions_svc.events_client import SESSION_BOOKED, SESSION_CANCELLED, SESSION_COMPLETED, events_to_send
 from sessions_svc.models.Session import Session
 from sessions_svc.objects.SessionStatus import SessionStatus
 
@@ -47,6 +47,8 @@ def create_app(config=None, dao=None):
         EVENTS_SHARED_SECRET=os.environ.get("EVENTS_SHARED_SECRET"),
         REVIEWS_API_URL=os.environ.get("REVIEWS_API_URL"),
         PAYMENTS_API_URL=os.environ.get("PAYMENTS_API_URL"),
+        # Turns on the routes behind the test buttons. Keep it off in deployment.
+        DEV_MODE=os.environ.get("DEV_MODE", "false").lower() == "true",
     )
     if config:
         app.config.update(config)
@@ -267,6 +269,22 @@ def create_app(config=None, dao=None):
         if not cancelled:
             return jsonify({"error": f"Session is already {session.status.value}"}), 409
         return jsonify(session.to_dict()), 200
+
+    @app.route('/test/sessions/<session_id>/complete', methods=['POST'])
+    def complete_early(session_id):
+        """Test button: complete a booked session before its end time. Only in development."""
+        if not app.config["DEV_MODE"]:
+            return jsonify({"error": "Not found"}), 404
+        data = request.get_json(silent=True)
+        user_id = data.get("userId") if isinstance(data, dict) else None
+        session = dao.get_session(session_id)
+        if session is None:
+            return jsonify({"error": "Session not found"}), 404
+        if not user_id or user_id not in (session.tutorId, session.studentId):
+            return jsonify({"error": "You are not part of this session"}), 403
+        if not dao.finish_session(session_id, SessionStatus.COMPLETED, events_to_send(app.config, SESSION_COMPLETED)):
+            return jsonify({"error": "Only a booked session can be completed."}), 409
+        return jsonify(dao.get_session(session_id).to_dict()), 200
 
     @app.route('/internal/cancel-upcoming', methods=['POST'])
     def cancel_upcoming():

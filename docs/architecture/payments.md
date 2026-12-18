@@ -21,6 +21,7 @@ stateDiagram-v2
     awaiting_payment --> confirming: Paid
     confirming --> held: Session booked
     confirming --> refund_pending: Could not be booked
+    held --> payout_due: Dispute period over
     held --> refund_pending: Cancelled
     held --> refund_review: Student cancelled late
     refund_review --> refund_pending: Tutor accepts or does not answer
@@ -45,6 +46,12 @@ A disputed refund is paused for an admin. The rule is in `refund_policy.py`.
 A checkout stays open for 60 minutes and only one is open at a time. If a student still
 manages to pay twice, the second payment is refunded.
 
+## Dispute period
+
+When a session is completed, the payment stays held until 24 hours after the scheduled end
+time, saved as `disputeEndsAt`. The worker then marks it `payout_due`. Raising a dispute
+(YGPT-93) and sending the payout (YGPT-91, YGPT-142) are not built yet.
+
 ## Platform fee
 
 `PLATFORM_FEE_PERCENT` is saved on each payment as `platformFee` in cents, so changing it
@@ -58,6 +65,7 @@ refunded, so each refund costs the platform that fee.
 | `POST` | `/checkouts` | Dashboard | `200` with the payment page address, `409` if already paid, or `502` if Stripe is unavailable |
 | `POST` | `/payments/lookup` | Dashboard | `200` with the payments for `sessionIds` |
 | `POST` | `/refund-reviews` | Dashboard | `200`, or `409` if this tutor has no refund to answer |
+| `POST` | `/test/skip-dispute-period` | Dashboard, when `DEV_MODE` is on | `200`, or `409` if there is nothing to skip |
 | `POST` | `/events/sessions` | `sessions_worker` | `200`, or `400` if the event is invalid |
 | `POST` | `/webhooks/stripe` | Stripe, through `/api/payments/webhooks/stripe` | `200`, or `400` if the webhook is invalid |
 | `GET` | `/health` | Anyone | `200` |
@@ -116,6 +124,9 @@ Checks requests from the dashboard.
 
 EVENTS_SHARED_SECRET, SESSIONS_API_URL
 For checking session events and booking paid sessions.
+
+DEV_MODE
+Turns on the [test buttons](dashboard.md#session-test-buttons). Keep it off in deployment.
 
 PUBLIC_BASE_URL
 Where Stripe sends the student back to.

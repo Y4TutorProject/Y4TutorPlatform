@@ -8,6 +8,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const DAY = 24 * 60 * 60 * 1000;
   // Booking and refunds finish in the background, so look again a few times.
   const MAX_REFRESHES = 20;
+  const testButtons = list.hasAttribute("data-test-buttons"); // only when DEV_MODE is on
   let refreshes = 0;
   let timer = null;
   // Set when Stripe sends the student back after paying.
@@ -48,10 +49,19 @@ document.addEventListener("DOMContentLoaded", () => {
       const question = tutor ? "Cancel this session? The student gets a full refund."
         : late ? "Cancel this session? It starts in less than 24 hours, so your tutor can dispute the refund."
         : "Cancel this session? You will get a full refund.";
-      return ["Booked", "booked", "Paid in full.", started ? [] : [
-        { label: "Cancel session", question, run: () => send(`/sessions/${path}/cancel`) }]];
+      return ["Booked", "booked", "Paid in full.", [
+        ...(started ? [] : [{ label: "Cancel session", question, run: () => send(`/sessions/${path}/cancel`) }]),
+        ...(testButtons ? [{ label: "Test: complete now", run: () => send(`/sessions/${path}/test-complete`) }] : [])]];
     }
-    if (item.session && item.session.status === "completed") return ["Completed", "", "", []];
+    if (item.session && item.session.status === "completed") {
+      if (payment === "payout_due") {
+        return ["Completed", "booked", tutor ? `The dispute period is over. ${euro(item.payment.amount - item.payment.platformFee)} is due to you after the platform fee.` : "", []];
+      }
+      const ends = payment === "held" && item.payment.disputeEndsAt;
+      if (!ends) return ["Completed", "", "", []];
+      return ["Completed", "", `The payment is held until the dispute period ends on ${when(ends)}.`,
+        testButtons ? [{ label: "Test: skip dispute period", run: () => send(`/sessions/${path}/test-skip-dispute`) }] : []];
+    }
     if (item.session && payment === "refund_review") {
       const until = when(item.payment.refundReviewEndsAt);
       if (!tutor) return ["Cancelled", "refund", `You cancelled less than 24 hours before the start. You will be refunded unless your tutor disputes it by ${until}.`, []];
@@ -133,7 +143,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const busy = sessions.some(item => {
         const payment = item.payment && item.payment.status;
         return payment === "confirming" || payment === "refund_pending"
-          || (payment === "held" && (!item.session || item.session.status === "cancelled"));
+          || (payment === "held" && (!item.session || item.session.status === "cancelled"
+            || (item.session.status === "completed" && !item.payment.disputeEndsAt)));
       });
       const waiting = sessions.some(item => item.id === paidId && item.payment && item.payment.status === "awaiting_payment");
       pageStatus.textContent = waiting ? "Checking your payment…" : sessions.length ? "" : "No sessions yet.";

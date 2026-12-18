@@ -157,3 +157,17 @@ def answer_refund(session_id):
         return {"error": "accept must be true or false"}, 400
     return _call(payments_request, "/refund-reviews",
                  {"sessionId": session_id, "tutorId": g.user["id"], "accept": accept})
+
+
+# Test buttons. The services refuse these unless DEV_MODE is on.
+
+@bp.post("/sessions/<session_id>/test-complete")
+@login_required
+def complete_early(session_id):
+    return _call(sessions_request, "POST", _path("test", "sessions", session_id, "complete"), {"userId": g.user["id"]})
+
+
+@bp.post("/sessions/<session_id>/test-skip-dispute")
+@login_required
+def skip_dispute_period(session_id):
+    return _call(payments_request, "/test/skip-dispute-period", {"sessionId": session_id, "userId": g.user["id"]})

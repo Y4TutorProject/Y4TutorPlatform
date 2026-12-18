@@ -464,3 +464,21 @@ def test_cancelling_upcoming_sessions_is_checked(client):
     assert signed_post(client, "/internal/cancel-upcoming", {}).status_code == 401
     for changes in ({"userId": ""}, {"ticketId": None}, {"tutorOnly": "yes"}):
         assert cancel_upcoming(client, **changes).status_code == 400
+
+
+# Test button
+
+def test_completing_early_is_only_for_development(client, dao):
+    session_id = book(client)["id"]
+    assert signed_post(client, f"/test/sessions/{session_id}/complete", {"userId": "student-1"}).status_code == 404
+    assert dao.get_session(session_id).status.value == "booked"
+
+
+def test_completing_early(dao):
+    client = make_client(dao, DEV_MODE=True, PAYMENTS_API_URL="http://payments")
+    path = f"/test/sessions/{book(client)['id']}/complete"
+    assert signed_post(client, path, {"userId": "someone-else"}).status_code == 403
+    assert signed_post(client, path, {"userId": "student-1"}).json["status"] == "completed"
+    assert signed_post(client, path, {"userId": "student-1"}).status_code == 409
+    assert waiting_events(dao)[-1] == ("PAYMENTS_API_URL", "session.completed")
+    assert signed_post(client, "/test/sessions/missing/complete", {"userId": "student-1"}).status_code == 404

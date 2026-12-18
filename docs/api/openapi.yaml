@@ -1211,6 +1211,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/sessions/test/sessions/{session_id}/complete:
+    post:
+      tags: [Sessions]
+      summary: Complete a session early, for testing
+      operationId: completeSessionEarly
+      description: Called by dashboard_svc. Returns 404 unless DEV_MODE is on.
+      security:
+      - DashboardSignature: []
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId:
+                  type: string
+      responses:
+        '200':
+          description: Session completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: Missing or invalid dashboard signature.
+        '403':
+          description: This person is not part of the session.
+        '404':
+          description: Session not found, or DEV_MODE is off.
+        '409':
+          description: The session is not booked.
   /api/sessions/internal/payments/confirm:
     post:
       tags: [Sessions]

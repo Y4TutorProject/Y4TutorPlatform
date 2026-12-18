@@ -61,8 +61,10 @@ def main():
     while not stopping.is_set():
         all_done = False
         try:
+            now = datetime.now(timezone.utc)
             booked = book_paid_sessions(dao, sessions)
-            refunded = make_refunds(dao, provider, datetime.now(timezone.utc))
+            refunded = make_refunds(dao, provider, now)
+            dao.end_dispute_periods(now)
             all_done = booked and refunded
         except Exception as error:
             logger.error("Payments worker could not finish (%s).", type(error).__name__)

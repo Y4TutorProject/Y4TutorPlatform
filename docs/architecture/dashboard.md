@@ -260,3 +260,13 @@ services. The price always comes from the saved request, not the student's brows
 `_sessions.html` and `sessions.js` show the list, and refresh it while a booking or refund is
 in progress. `_request_session.html` and `session_request.js` are the request form and the
 button in Messages. Scheduling (YGPT-34) can reuse the same routes.
+
+### Session test buttons
+
+With `DEV_MODE=true` in `.env`, the student or tutor also sees:
+
+- **Test: complete now** on a booked session, instead of waiting for its end time.
+- **Test: skip dispute period** on a completed one, instead of waiting 24 hours.
+
+The sessions and payments services refuse both when `DEV_MODE` is off. Restart the
+dashboard, sessions and payments containers after changing it.

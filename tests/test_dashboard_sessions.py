@@ -206,3 +206,17 @@ def test_service_down_is_502(frontend, services):
 def test_changes_need_a_csrf_token(frontend):
     frontend.application.config["WTF_CSRF_ENABLED"] = True
     assert frontend.post("/proposals/p1/pay").status_code == 400
+
+
+@pytest.mark.parametrize("dev_mode", [True, False])
+def test_test_buttons_need_development_mode(frontend, dev_mode):
+    frontend.application.config["DEV_MODE"] = dev_mode
+    assert ("data-test-buttons" in frontend.get("/dashboard").get_data(as_text=True)) is dev_mode
+
+
+def test_test_buttons_act_as_the_signed_in_user(frontend, services):
+    frontend.post("/sessions/p1/test-complete", json={"userId": "someone-else"})
+    frontend.post("/sessions/p1/test-skip-dispute", json={"userId": "someone-else"})
+    assert services.calls == [
+        ("POST", "/test/sessions/p1/complete", {"userId": "student-1"}),
+        ("POST", "/test/skip-dispute-period", {"sessionId": "p1", "userId": "student-1"})]

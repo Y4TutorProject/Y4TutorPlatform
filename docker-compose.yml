@@ -181,6 +181,7 @@ services:
       - LMS_API_URL=http://lms_svc:5000
       - MATCHING_API_URL=http://matching_svc:5000
       - SESSIONS_API_URL=http://sessions_svc:5000
+      - DEV_MODE=${DEV_MODE:-false}
       - PAYMENTS_API_URL=http://payments_svc:5000
       - MODERATION_API_URL=http://moderation_svc:5000
       - SESSION_SECRET=${SESSION_SECRET}
@@ -221,6 +222,7 @@ services:
     ports:
       - "5056:5000"
     environment: &sessions_environment
+      - DEV_MODE=${DEV_MODE:-false}
       - FLASK_ENV=development
       - MONGO_URI=mongodb://admin:password@sessions_db:27017/?authSource=admin
       - MONGO_DB_NAME=sessions_db
@@ -276,6 +278,7 @@ services:
     ports:
       - "5058:5000"
     environment: &payments_environment
+      - DEV_MODE=${DEV_MODE:-false}
       - FLASK_ENV=development
       - PAYMENT_PROVIDER=${PAYMENT_PROVIDER:-stripe}
       - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY:-}

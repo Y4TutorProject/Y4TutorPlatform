@@ -3,7 +3,7 @@
   <div class="card-body p-4">
     <h2 id="sessions-title">{{ "Sessions" if session_role == "tutor" else "Your sessions" }}</h2>
     <p id="sessions-status" role="status" aria-live="polite"></p>
-    <ul id="sessions-list" class="sessions-list" data-role="{{ session_role }}" data-csrf="{{ csrf_token() }}"></ul>
+    <ul id="sessions-list" class="sessions-list" data-role="{{ session_role }}" {% if config.DEV_MODE %}data-test-buttons {% endif %}data-csrf="{{ csrf_token() }}"></ul>
   </div>
 </section>
 <script src="{{ url_for('static', filename='sessions.js') }}" defer></script>

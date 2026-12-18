@@ -32,6 +32,7 @@ def create_app(config=None):
     app.config["SESSIONS_API_URL"] = os.getenv("SESSIONS_API_URL", "http://gateway/api/sessions")
     app.config["PAYMENTS_API_URL"] = os.getenv("PAYMENTS_API_URL", "http://payments_svc:5000")
     app.config["MODERATION_API_URL"] = os.getenv("MODERATION_API_URL", "http://gateway/api/moderation")
+    app.config["DEV_MODE"] = os.getenv("DEV_MODE", "false").lower() == "true"  # shows the test buttons
     app.config["DASHBOARD_SHARED_SECRET"] = os.getenv("DASHBOARD_SHARED_SECRET")
     app.config["SECRET_KEY"] = os.getenv("SESSION_SECRET")
     if config:

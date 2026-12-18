@@ -375,7 +375,7 @@ def test_lookup_hides_provider_details(client, dao):
     held_payment(client, dao)
     found = dashboard_post(client, "/payments/lookup", {"sessionIds": ["session-1", "other"]}).json["payments"]
     assert found == {"session-1": {"sessionId": "session-1", "status": "held", "amount": 2500, "platformFee": 375,
-                                   "refundReason": None, "refundReviewEndsAt": None}}
+                                   "refundReason": None, "refundReviewEndsAt": None, "disputeEndsAt": None}}
 
 
 # Providers and settings
@@ -461,3 +461,44 @@ def test_bad_settings_stop_the_service_starting(dao, settings, message):
               "STRIPE_WEBHOOK_SECRET": WEBHOOK_SECRET, **settings}
     with pytest.raises(RuntimeError, match=message):
         create_app(config, dao=dao)
+
+
+# Dispute period
+
+END = datetime(2999, 1, 1, 12, tzinfo=timezone.utc)
+
+
+def test_payment_is_held_for_24_hours_after_the_scheduled_end(client, dao):
+    held_payment(client, dao)
+    dao.end_dispute_periods(END + timedelta(days=9))
+    assert payment(dao)["status"] == "held"  # not completed yet
+    send_session_event(client, "session.completed", endTime=END.isoformat())
+    send_session_event(client, "session.completed", endTime=(END + timedelta(days=1)).isoformat())  # repeated
+    assert payment(dao)["disputeEndsAt"] == "2999-01-02T12:00:00+00:00"
+    dao.end_dispute_periods(END + timedelta(hours=23, minutes=59))
+    assert payment(dao)["status"] == "held"
+    dao.end_dispute_periods(END + timedelta(hours=24))
+    assert payment(dao)["status"] == "payout_due"
+
+
+def skip(client, user_id="student-1"):
+    return dashboard_post(client, "/test/skip-dispute-period", {"sessionId": "session-1", "userId": user_id})
+
+
+def test_skipping_the_dispute_period_is_only_for_development(client, dao):
+    held_payment(client, dao)
+    send_session_event(client, "session.completed", endTime=END.isoformat())
+    assert skip(client).status_code == 404
+    assert payment(dao)["status"] == "held"
+
+
+def test_skipping_the_dispute_period(client, dao):
+    client.application.config["DEV_MODE"] = True
+    held_payment(client, dao)
+    assert skip(client).status_code == 409  # not completed yet
+    send_session_event(client, "session.completed", endTime=END.isoformat())
+    assert skip(client, "someone-else").status_code == 409
+    assert skip(client).json == {"status": "payout_due"}
+    assert skip(client).status_code == 409
+    assert dashboard_post(client, "/test/skip-dispute-period", {}, secret="wrong").status_code == 401
+    assert dashboard_post(client, "/test/skip-dispute-period", {}).status_code == 400

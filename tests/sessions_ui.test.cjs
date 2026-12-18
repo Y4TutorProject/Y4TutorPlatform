@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const test = require('node:test');
 const { JSDOM } = require('jsdom');
 
-const list = role => `<p id="sessions-status"></p><ul id="sessions-list" data-role="${role}" data-csrf="token"></ul>`;
+const list = (role, testButtons) => `<p id="sessions-status"></p><ul id="sessions-list" ${testButtons ? 'data-test-buttons' : ''} data-role="${role}" data-csrf="token"></ul>`;
 const DIALOG = `<dialog id="request-dialog"><form id="request-form" data-csrf="token"><h2 id="request-title"></h2>
   <select id="request-module" name="moduleId"></select><input name="start" type="datetime-local">
   <select name="minutes"><option value="90" selected>1.5 hours</option></select><p id="request-status"></p>
@@ -21,9 +21,9 @@ const cancelled = (payment, changes = {}) => item({
   status: 'confirmed', session: { status: 'cancelled', cancelledBy: 'student' }, payment, ...changes });
 const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 
-async function load(sessions, { confirm = true, fail = false, search = '', role = sessions[0]?.role || 'student', chat = false, modules = [] } = {}) {
+async function load(sessions, { confirm = true, fail = false, search = '', role = sessions[0]?.role || 'student', chat = false, modules = [], testButtons = false } = {}) {
   const posts = [], questions = [], timers = [];
-  const { window } = new JSDOM(`<body>${chat ? CHAT : list(role)}${DIALOG}</body>`, { runScripts: 'outside-only', url: `http://localhost/dashboard${search}` });
+  const { window } = new JSDOM(`<body>${chat ? CHAT : list(role, testButtons)}${DIALOG}</body>`, { runScripts: 'outside-only', url: `http://localhost/dashboard${search}` });
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
   window.Element.prototype.scrollIntoView = () => {};
@@ -212,4 +212,25 @@ test('a refused change shows the reason and can be tried again', async () => {
   await page.click('Cancel session');
   assert.equal(page.document.querySelector('.session-error').textContent, 'Too late');
   assert.equal(page.document.querySelector('#sessions-list button').disabled, false);
+});
+
+test('test buttons complete a session and skip the dispute period in development only', async () => {
+  const completed = booked({ session: { status: 'completed' }, payment: { status: 'held', disputeEndsAt: hours(20) } });
+  for (const [session, label, url] of [
+    [booked({ startTime: hours(-1) }), 'Test: complete now', '/api/dashboard/sessions/p1/test-complete'],
+    [completed, 'Test: skip dispute period', '/api/dashboard/sessions/p1/test-skip-dispute'],
+  ]) {
+    assert.deepEqual((await load([session])).labels(), []);
+    const page = await load([session], { testButtons: true });
+    assert.deepEqual(page.labels(), [label]);
+    await page.click(label);
+    assert.equal(page.posts[0].url, url);
+  }
+  assert.match((await load([completed])).text(), /held until the dispute period ends/);
+});
+
+test('the tutor sees what is due after the platform fee', async () => {
+  const payment = { status: 'payout_due', amount: 2500, platformFee: 375 };
+  const page = await load([booked({ role: 'tutor', session: { status: 'completed' }, payment })]);
+  assert.match(page.text(), /€21\.25 is due to you/);
 });

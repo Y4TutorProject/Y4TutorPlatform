@@ -126,6 +126,27 @@ class MongoPaymentsDAO:
             {"$set": {"status": "refund_pending"}},
         )
 
+    def start_dispute_period(self, session_id, ends_at):
+        """Save when the tutor can be paid. A repeated event does not change it."""
+        self.payments.update_one(
+            {"sessionId": session_id, "sessionStatus": "completed", "disputeEndsAt": None},
+            {"$set": {"disputeEndsAt": timestamp(ends_at)}},
+        )
+
+    def end_dispute_periods(self, now):
+        """Mark payments as due to the tutor once the dispute period is over."""
+        self.payments.update_many(
+            {"status": "held", "disputeEndsAt": {"$lte": timestamp(now)}}, {"$set": {"status": "payout_due"}},
+        )
+
+    def skip_dispute_period(self, session_id, user_id):
+        """For testing. Returns whether this person had a dispute period to skip."""
+        return self.payments.update_one(
+            {"sessionId": session_id, "status": "held", "disputeEndsAt": {"$type": "string"},
+             "$or": [{"tutorId": user_id}, {"studentId": user_id}]},
+            {"$set": {"status": "payout_due"}},
+        ).modified_count == 1
+
     def refund_made(self, session_id, now):
         return self._move(session_id, ["refund_pending"], "refunded", refundedAt=timestamp(now))
 

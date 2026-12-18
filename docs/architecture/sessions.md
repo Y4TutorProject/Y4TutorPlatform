@@ -64,6 +64,7 @@ body is empty.
 | `GET` | `/users/<id>/sessions` | `200` with their requests, each with its session if it was booked |
 | `GET` | `/sessions/<id>` | `200`, or `404` |
 | `POST` | `/sessions/<id>/cancel` | `200`, `403`, `404`, or `409` if it started or is not booked |
+| `POST` | `/test/sessions/<id>/complete` | `200`, `403`, `404`, or `409` if not booked. Only when `DEV_MODE` is on |
 | `POST` | `/internal/payments/confirm` | `201` with the session, `200` if it already exists, `404`, `409` or `503` |
 | `POST` | `/internal/cancel-upcoming` | `200` with the sessions cancelled for a moderation ticket |
 | `GET` | `/health` | `200` |
@@ -128,6 +129,9 @@ Shared with the moderation service to sign requests to cancel sessions.
 
 USERS_API_URL, COLLEGE_SYNC_TOKEN
 Users API and service token for checking accounts. Booking returns `503` without them.
+
+DEV_MODE
+Turns on the [test buttons](dashboard.md#session-test-buttons). Keep it off in deployment.
 
 EVENTS_SHARED_SECRET
 Shared with the reviews and payments services to sign events. Generate it with:

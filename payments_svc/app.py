@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from flask import Flask, jsonify, request
 
 from payments_svc.providers.PaymentProvider import InvalidWebhook, ProviderError
-from payments_svc.refund_policy import REVIEW_TIME, needs_tutor_review
+from payments_svc.refund_policy import REVIEW_TIME, dispute_period_end, needs_tutor_review
 
 SESSION_STATUSES = {
     "session.booked": "booked",
@@ -15,7 +15,8 @@ SESSION_STATUSES = {
 }
 PROPOSAL_FIELDS = ["id", "tutorId", "studentId"]
 # What the dashboard may show about a payment.
-PUBLIC_FIELDS = ["sessionId", "status", "amount", "platformFee", "refundReason", "refundReviewEndsAt"]
+PUBLIC_FIELDS = ["sessionId", "status", "amount", "platformFee", "refundReason", "refundReviewEndsAt",
+                 "disputeEndsAt"]
 
 
 def make_provider(config):
@@ -43,6 +44,8 @@ def create_app(config=None, dao=None, provider=None):
         DASHBOARD_SHARED_SECRET=os.environ.get("DASHBOARD_SHARED_SECRET"),
         EVENTS_SHARED_SECRET=os.environ.get("EVENTS_SHARED_SECRET"),
         SESSIONS_API_URL=os.environ.get("SESSIONS_API_URL"),
+        # Turns on the routes behind the test buttons. Keep it off in deployment.
+        DEV_MODE=os.environ.get("DEV_MODE", "false").lower() == "true",
         PUBLIC_BASE_URL=os.environ.get("PUBLIC_BASE_URL") or "http://localhost:8080",
         PLATFORM_FEE_PERCENT=os.environ.get("PLATFORM_FEE_PERCENT") or 15,
         PAYMENT_PROVIDER=os.environ.get("PAYMENT_PROVIDER") or "stripe",
@@ -93,6 +96,8 @@ def create_app(config=None, dao=None, provider=None):
             return jsonify({"error": "Session details are missing"}), 400
 
         dao.record_session_status(session["id"], SESSION_STATUSES[event])
+        if event == "session.completed":
+            dao.start_dispute_period(session["id"], dispute_period_end(session, datetime.now(timezone.utc)))
         if event == "session.cancelled":
             if needs_tutor_review(session):
                 dao.start_refund_review(session["id"], datetime.now(timezone.utc) + REVIEW_TIME)
@@ -159,6 +164,21 @@ def create_app(config=None, dao=None, provider=None):
         if status is None:
             return jsonify({"error": "There is no refund waiting for your answer."}), 409
         return jsonify({"status": status}), 200
+
+    @app.route("/test/skip-dispute-period", methods=["POST"])
+    def skip_dispute_period():
+        """Test button: end the dispute period now. Only in development."""
+        if not app.config["DEV_MODE"]:
+            return jsonify({"error": "Not found"}), 404
+        data = _dashboard_json()
+        if data is None:
+            return jsonify({"error": "Unauthorized"}), 401
+        session_id, user_id = data.get("sessionId"), data.get("userId")
+        if not isinstance(session_id, str) or not isinstance(user_id, str):
+            return jsonify({"error": "sessionId and userId are required"}), 400
+        if not dao.skip_dispute_period(session_id, user_id):
+            return jsonify({"error": "This session has no dispute period to skip."}), 409
+        return jsonify({"status": "payout_due"}), 200
 
     def _handle_payment_event(event):
         """Only records the payment. worker.py books the session, so a slow service cannot hold up the webhook."""
