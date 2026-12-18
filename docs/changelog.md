@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documented tutor payouts, the order charges are taken in and decision log entry 029.
 - Documented requesting, accepting and paying for a session, refunds, the platform fee and decision log entry 028. Removed the session test controls.
 - Added the payments service guide, API reference, setup values and decision log entry 027.
 - Documented the tabs on the college admin dashboard.

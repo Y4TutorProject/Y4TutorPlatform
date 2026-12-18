@@ -90,6 +90,7 @@ the route blueprints on the app. Dashboard routes use `@login_required` from
 - `help_tickets.py` - `/help` and, for admins, `/tickets`. See [Help page](#help-page) and [Tickets](#tickets).
 - `pwa.py` - public manifest, service worker and PWA assets. See the [PWA guide](../setup/pwa.md).
 - `messaging.py` - `/messages` (chat list) and `/getmessages` (opens or creates a chat with another user).
+- `payouts.py` - what a tutor is owed, setting up payouts and taking money out. See [Payouts](#payouts).
 - `sessions.py` - requesting, accepting, paying for and cancelling sessions. See [Sessions](#sessions).
 
 ## Role switching and preferences
@@ -261,12 +262,19 @@ services. The price always comes from the saved request, not the student's brows
 in progress. `_request_session.html` and `session_request.js` are the request form and the
 button in Messages. Scheduling (YGPT-34) can reuse the same routes.
 
+### Payouts
+
+Below their sessions, tutors see what they can take out and each charge on it, then their
+past payouts. `_payouts.html` and `payouts.js` show it, and `routes/payouts.py` only allows
+tutors. The rules are in the [payments service](payments.md#payouts).
+
 ### Session test buttons
 
 With `DEV_MODE=true` in `.env`, the student or tutor also sees:
 
 - **Test: complete now** on a booked session, instead of waiting for its end time.
 - **Test: skip dispute period** on a completed one, instead of waiting 24 hours.
+- **Test: pay out as if the 15th** beside the tutor's payout button, for the monthly payout.
 
-The sessions and payments services refuse both when `DEV_MODE` is off. Restart the
+The sessions and payments services refuse these when `DEV_MODE` is off. Restart the
 dashboard, sessions and payments containers after changing it.

@@ -37,7 +37,7 @@ flowchart LR
     sessions -->|Signed session events| payments
     payments -->|Book paid sessions| sessions
     dashboard -->|Signed payment requests| payments
-    payments -->|Checkout and refunds| stripe[Stripe]
+    payments -->|Checkout, refunds and payouts| stripe[Stripe]
     payments --> paymentsdb[(Payments database)]
     moderation --> moderationdb[(Moderation database)]
     messaging -->|Signed reports| moderation
@@ -62,7 +62,7 @@ The diagram omits individual route prefixes for readability. See the API overvie
 | Messaging | Stored chats, messages, read state, message reports and [Socket.IO](http://Socket.IO) delivery | Messaging database and moderation API |
 | Matching | Standalone preference-vector ranking endpoint | Supplied vectors |
 | Sessions and worker | Session requests, booked sessions and signed session events for reviews and payments | Sessions database |
-| Payments and worker | Checkout, held payments, refunds and provider webhooks | Payments database and Stripe |
+| Payments and worker | Checkout, held payments, refunds, tutor payouts and provider webhooks | Payments database and Stripe |
 | Moderation | Reports about messages and reviews, and admin tickets | Moderation database |
 
 ## Registration flow

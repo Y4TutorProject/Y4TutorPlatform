@@ -1,7 +1,7 @@
 import os
 from datetime import datetime, timedelta
 
-from pymongo import ASCENDING, MongoClient
+from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.errors import DuplicateKeyError
 
 CHECKOUT_TIME = timedelta(minutes=60)
@@ -15,7 +15,7 @@ def timestamp(when):
 
 
 class MongoPaymentsDAO:
-    """MongoDB access for payments and handled provider events.
+    """MongoDB access for payments, payouts and handled provider events.
 
     Every change of `status` checks the old status in the same write, so two
     requests at once cannot both act on a payment. The steps are in
@@ -28,6 +28,8 @@ class MongoPaymentsDAO:
         self.db = self.client[db_name or os.getenv("MONGO_DB_NAME", "payments_db")]
         self.payments = self.db["payments"]
         self.provider_events = self.db["provider_events"]
+        self.payout_accounts = self.db["payout_accounts"]
+        self.payouts = self.db["payouts"]
 
     def connect_to_database(self):
         self.client.admin.command('ping')
@@ -35,6 +37,11 @@ class MongoPaymentsDAO:
     def setup_database(self):
         self.payments.create_index([("sessionId", ASCENDING)], unique=True)
         self.payments.create_index([("status", ASCENDING)])
+        self.payments.create_index([("tutorId", ASCENDING), ("status", ASCENDING)])
+        self.payout_accounts.create_index([("tutorId", ASCENDING)], unique=True)
+        self.payouts.create_index([("id", ASCENDING)], unique=True)
+        self.payouts.create_index([("tutorId", ASCENDING), ("createdAt", DESCENDING)])
+        self.payouts.create_index([("status", ASCENDING)])
         self.payments.create_index([("duplicatePayments", ASCENDING)], sparse=True)
         self.provider_events.create_index([("provider", ASCENDING), ("id", ASCENDING)], unique=True)
 
@@ -44,7 +51,7 @@ class MongoPaymentsDAO:
     def list_by_status(self, status):
         return list(self.payments.find({"status": status}, {"_id": 0}))
 
-    def start_checkout(self, proposal, platform_fee, now):
+    def start_checkout(self, proposal, platform_percent, now):
         """Return the payment for a proposal, ready for a checkout unless it was already paid.
 
         An expired checkout is replaced by raising checkoutAttempt. Only one is open at a time.
@@ -55,7 +62,7 @@ class MongoPaymentsDAO:
                 "tutorId": proposal["tutorId"],
                 "studentId": proposal["studentId"],
                 "amount": proposal["price"],
-                "platformFee": platform_fee,
+                "platformPercent": platform_percent,
                 "status": "awaiting_payment",
                 "checkoutAttempt": 1,
                 "checkoutExpiresAt": expires_at,
@@ -139,13 +146,99 @@ class MongoPaymentsDAO:
             {"status": "held", "disputeEndsAt": {"$lte": timestamp(now)}}, {"$set": {"status": "payout_due"}},
         )
 
-    def skip_dispute_period(self, session_id, user_id):
+    def skip_dispute_period(self, session_id, user_id, now):
         """For testing. Returns whether this person had a dispute period to skip."""
         return self.payments.update_one(
             {"sessionId": session_id, "status": "held", "disputeEndsAt": {"$type": "string"},
              "$or": [{"tutorId": user_id}, {"studentId": user_id}]},
-            {"$set": {"status": "payout_due"}},
+            {"$set": {"status": "payout_due", "disputeEndsAt": timestamp(now)}},
         ).modified_count == 1
+
+    # Payouts. An account's openPayoutId is a lock, so only one payout for a tutor is made at a time.
+
+    def list_missing_card_fees(self):
+        return list(self.payments.find(
+            {"status": {"$in": ["held", "payout_due"]}, "cardFee": {"$exists": False}}, {"_id": 0}))
+
+    def save_card_fee(self, session_id, card_fee, funds_available_at):
+        self.payments.update_one({"sessionId": session_id}, {"$set": {
+            "cardFee": card_fee, "fundsAvailableAt": timestamp(funds_available_at)}})
+
+    def list_payout_due(self, tutor_id):
+        return list(self.payments.find({"tutorId": tutor_id, "status": "payout_due"}, {"_id": 0}))
+
+    def list_ready_for_payout(self, tutor_id, due_by):
+        """Payments past their dispute period, with the money released by the provider, by this time."""
+        return list(self.payments.find({"tutorId": tutor_id, **self._ready(due_by)}, {"_id": 0}))
+
+    def list_tutors_to_pay(self, due_by):
+        return self.payments.distinct("tutorId", self._ready(due_by))
+
+    @staticmethod
+    def _ready(due_by):
+        return {"status": "payout_due", "disputeEndsAt": {"$lte": timestamp(due_by)},
+                "fundsAvailableAt": {"$lte": timestamp(due_by)}}
+
+    def get_account(self, tutor_id):
+        return self.payout_accounts.find_one({"tutorId": tutor_id}, {"_id": 0})
+
+    def save_account(self, tutor_id, account_id):
+        try:
+            self.payout_accounts.update_one({"tutorId": tutor_id}, {"$setOnInsert": {
+                "accountId": account_id, "ready": False, "checkedAt": None, "openPayoutId": None}}, upsert=True)
+        except DuplicateKeyError:
+            pass  # another request saved it first
+        return self.get_account(tutor_id)
+
+    def save_account_check(self, tutor_id, ready, now):
+        self.payout_accounts.update_one(
+            {"tutorId": tutor_id}, {"$set": {"ready": ready, "checkedAt": timestamp(now)}})
+
+    @staticmethod
+    def account_checked_since(account, when):
+        return account["checkedAt"] is not None and account["checkedAt"] > timestamp(when)
+
+    def lock_payouts(self, tutor_id, payout_id, now):
+        """Returns whether this payout may go ahead."""
+        return self.payout_accounts.update_one(
+            {"tutorId": tutor_id, "ready": True, "openPayoutId": None},
+            {"$set": {"openPayoutId": payout_id, "openPayoutAt": timestamp(now)}},
+        ).modified_count == 1
+
+    def unlock_payouts(self, tutor_id, payout_id):
+        self.payout_accounts.update_one(
+            {"tutorId": tutor_id, "openPayoutId": payout_id}, {"$set": {"openPayoutId": None}})
+
+    def remove_stale_locks(self, before):
+        """Free tutors whose payout stopped before it was saved, such as in a restart."""
+        for account in self.payout_accounts.find(
+                {"openPayoutId": {"$ne": None}, "openPayoutAt": {"$lte": timestamp(before)}}):
+            if self.payouts.find_one({"id": account["openPayoutId"]}) is None:
+                self.unlock_payouts(account["tutorId"], account["openPayoutId"])
+
+    def account_fee_taken(self, tutor_id, month):
+        return self.payouts.find_one({"tutorId": tutor_id, "month": month, "accountFee": {"$gt": 0}}) is not None
+
+    def save_payout(self, payout, now):
+        self.payouts.insert_one({**payout, "createdAt": timestamp(now)})
+        return self.payouts.find_one({"id": payout["id"]}, {"_id": 0})
+
+    def list_payouts(self, tutor_id):
+        return list(self.payouts.find({"tutorId": tutor_id}, {"_id": 0}).sort("createdAt", DESCENDING).limit(12))
+
+    def list_pending_payouts(self):
+        return list(self.payouts.find({"status": "pending"}, {"_id": 0}))
+
+    def payout_refused(self, payout_id):
+        self.payouts.update_one({"id": payout_id}, {"$inc": {"attempt": 1}})
+
+    def payout_sent(self, payout, transfer_id, now):
+        """The payout changes last, so this is repeated if it stops part way."""
+        self.payments.update_many({"sessionId": {"$in": payout["sessionIds"]}, "status": "payout_due"},
+                                  {"$set": {"status": "paid_out", "payoutId": payout["id"]}})
+        self.unlock_payouts(payout["tutorId"], payout["id"])
+        self.payouts.update_one({"id": payout["id"]}, {"$set": {
+            "status": "sent", "providerTransferId": transfer_id, "sentAt": timestamp(now)}})
 
     def refund_made(self, session_id, now):
         return self._move(session_id, ["refund_pending"], "refunded", refundedAt=timestamp(now))

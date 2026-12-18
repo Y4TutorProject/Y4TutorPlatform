@@ -332,8 +332,20 @@ These entries record implemented decisions. Reasons and alternatives were writte
 
 **Decision:** A student requests a session and the tutor accepts by setting the price. The session is created only once the student has paid. The platform holds the money, and keeps 15% when the tutor is paid. Cancellations are refunded in full, except that a tutor can dispute the refund if the student cancels less than 24 hours before the start. If the tutor does not answer within 24 hours, the student is refunded.
 
-**Why:** Unpaid bookings would block a tutor's time. Holding the money means a student can be refunded without asking the tutor to pay it back. A 15% share covers Stripe's card and payout fees even for a tutor with one €25 session a month.
+**Why:** Unpaid bookings would block a tutor's time. Holding the money means a student can be refunded without asking the tutor to pay it back. How the 15% is worked out is in 029.
 
 **Other options:** Book first and cancel if it is not paid for, or pay the tutor straight away.
 
 **Trade-off:** The platform loses Stripe's card fee on each refund. Booking happens a few seconds after payment, and needs two background workers. Disputed refunds wait until admins can resolve them (YGPT-93).
+
+## 029 - Pay tutors monthly, and take Stripe's charges off before the split
+
+**Date:** 2026-12-18
+
+**Decision:** Tutors are paid automatically on the 15th of each month. Stripe's charges come off first, then the platform keeps 15% of what is left. Stripe's monthly account fee is taken once a month for each tutor. A tutor can take money out sooner, and pays that payout's fee from their own share.
+
+**Why:** Stripe charges for each tutor paid in a month and for each payout, so paying monthly costs less than paying after every session. With 15% of the full price, a tutor with one €25 session a month could cost the platform more than it earned. Taking the charges off first means the platform does not lose money on a payout.
+
+**Other options:** Pay after every session, take 15% of the full price, or charge the payout fee to the platform every time.
+
+**Trade-off:** Tutors can wait up to a month, and the account fee is a large part of one small payout. The account and payout fees are written in the code, so they must be updated if Stripe changes its prices.

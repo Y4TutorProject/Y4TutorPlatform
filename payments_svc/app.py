@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from flask import Flask, jsonify, request
 
 from payments_svc.providers.PaymentProvider import InvalidWebhook, ProviderError
+from payments_svc.payouts import check_account, start_payout, summary
 from payments_svc.refund_policy import REVIEW_TIME, dispute_period_end, needs_tutor_review
 
 SESSION_STATUSES = {
@@ -15,7 +16,7 @@ SESSION_STATUSES = {
 }
 PROPOSAL_FIELDS = ["id", "tutorId", "studentId"]
 # What the dashboard may show about a payment.
-PUBLIC_FIELDS = ["sessionId", "status", "amount", "platformFee", "refundReason", "refundReviewEndsAt",
+PUBLIC_FIELDS = ["sessionId", "status", "amount", "refundReason", "refundReviewEndsAt",
                  "disputeEndsAt"]
 
 
@@ -123,8 +124,7 @@ def create_app(config=None, dao=None, provider=None):
                 or not all(isinstance(proposal.get(field), str) for field in PROPOSAL_FIELDS)):
             return jsonify({"error": "Proposal details are missing"}), 400
 
-        fee = (proposal["price"] * percent + 50) // 100
-        payment = dao.start_checkout(proposal, fee, datetime.now(timezone.utc))
+        payment = dao.start_checkout(proposal, percent, datetime.now(timezone.utc))
         if payment["status"] != "awaiting_payment":
             return jsonify({"error": "This session has already been paid for."}), 409
         if not payment.get("checkoutUrl"):
@@ -165,6 +165,69 @@ def create_app(config=None, dao=None, provider=None):
             return jsonify({"error": "There is no refund waiting for your answer."}), 409
         return jsonify({"status": status}), 200
 
+    def _tutor_request(*fields):
+        """(body, error) for a dashboard request about the signed-in tutor."""
+        data = _dashboard_json()
+        if data is None:
+            return None, (jsonify({"error": "Unauthorized"}), 401)
+        if not all(isinstance(data.get(field), str) and data[field] for field in ("tutorId", *fields)):
+            return None, (jsonify({"error": "Tutor details are missing"}), 400)
+        return data, None
+
+    @app.route("/payouts/summary", methods=["POST"])
+    def payout_summary():
+        data, error = _tutor_request()
+        if error:
+            return error
+        now, tutor_id = datetime.now(timezone.utc), data["tutorId"]
+        account = dao.get_account(tutor_id)
+        if account:
+            try:
+                account["ready"] = check_account(dao, provider, account, now)
+            except ProviderError as problem:
+                app.logger.warning("Account check failed (%s)", problem)
+        return jsonify(summary(dao, tutor_id, account, now)), 200
+
+    @app.route("/payouts/account-link", methods=["POST"])
+    def payout_account_link():
+        """Where the tutor gives Stripe their details. Creates their account the first time."""
+        data, error = _tutor_request("name", "email")
+        if error:
+            return error
+        try:
+            account = dao.get_account(data["tutorId"]) or dao.save_account(
+                data["tutorId"], provider.create_account(data["tutorId"], data["name"], data["email"]))
+            url = provider.account_link(account["accountId"], app.config["PUBLIC_BASE_URL"].rstrip("/") + "/dashboard")
+        except ProviderError as problem:
+            app.logger.warning("Account link failed (%s)", problem)
+            return jsonify({"error": "Payout setup is unavailable right now. Try again soon."}), 502
+        return jsonify({"url": url}), 200
+
+    @app.route("/payouts", methods=["POST"])
+    def take_money_out():
+        """Pay the tutor early. `amount` is what they were shown."""
+        data, error = _tutor_request()
+        if error:
+            return error
+        if type(data.get("amount")) is not int:
+            return jsonify({"error": "amount is required"}), 400
+        payout = start_payout(dao, data["tutorId"], datetime.now(timezone.utc), expected=data["amount"])
+        if payout is None:
+            return jsonify({"error": "The amount you can take out has changed. Check it and try again."}), 409
+        return jsonify({"status": payout["status"]}), 201
+
+    @app.route("/test/automatic-payout", methods=["POST"])
+    def automatic_payout_now():
+        """Test button: make the monthly payout without waiting for the 15th. Only in development."""
+        if not app.config["DEV_MODE"]:
+            return jsonify({"error": "Not found"}), 404
+        data, error = _tutor_request()
+        if error:
+            return error
+        if start_payout(dao, data["tutorId"], datetime.now(timezone.utc), automatic=True) is None:
+            return jsonify({"error": "There is nothing to pay out."}), 409
+        return jsonify({"status": "pending"}), 201
+
     @app.route("/test/skip-dispute-period", methods=["POST"])
     def skip_dispute_period():
         """Test button: end the dispute period now. Only in development."""
@@ -176,7 +239,7 @@ def create_app(config=None, dao=None, provider=None):
         session_id, user_id = data.get("sessionId"), data.get("userId")
         if not isinstance(session_id, str) or not isinstance(user_id, str):
             return jsonify({"error": "sessionId and userId are required"}), 400
-        if not dao.skip_dispute_period(session_id, user_id):
+        if not dao.skip_dispute_period(session_id, user_id, datetime.now(timezone.utc)):
             return jsonify({"error": "This session has no dispute period to skip."}), 409
         return jsonify({"status": "payout_due"}), 200
 

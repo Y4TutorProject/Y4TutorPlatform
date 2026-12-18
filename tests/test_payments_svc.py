@@ -139,7 +139,7 @@ def test_checkout_uses_the_agreed_price(client, dao, provider):
     assert provider.checkouts == [
         ("session-1", 1, 2500, "http://site.test/dashboard?paid=session-1", "http://site.test/dashboard")]
     saved = payment(dao)
-    assert (saved["status"], saved["amount"], saved["platformFee"]) == ("awaiting_payment", 2500, 375)
+    assert (saved["status"], saved["amount"], saved["platformPercent"]) == ("awaiting_payment", 2500, 15)
 
 
 def test_asking_again_continues_the_same_checkout(client, provider):
@@ -374,7 +374,7 @@ def test_bad_and_unknown_session_events(client, dao):
 def test_lookup_hides_provider_details(client, dao):
     held_payment(client, dao)
     found = dashboard_post(client, "/payments/lookup", {"sessionIds": ["session-1", "other"]}).json["payments"]
-    assert found == {"session-1": {"sessionId": "session-1", "status": "held", "amount": 2500, "platformFee": 375,
+    assert found == {"session-1": {"sessionId": "session-1", "status": "held", "amount": 2500,
                                    "refundReason": None, "refundReviewEndsAt": None, "disputeEndsAt": None}}
 
 
@@ -383,6 +383,7 @@ def test_lookup_hides_provider_details(client, dao):
 def test_another_provider_can_be_used(dao):
     class OtherProvider(PaymentProvider):
         name = "other"
+        card_fee = create_account = account_link = account_ready = send_payout = None
 
         def create_checkout(self, payment, success_url, cancel_url):
             return "https://other.test"

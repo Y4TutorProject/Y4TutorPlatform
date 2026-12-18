@@ -7,6 +7,9 @@ class InvalidWebhook(Exception):
 class ProviderError(Exception):
     """The provider could not be reached or refused the request."""
 
+class PayoutRefused(ProviderError):
+    """The provider answered, but would not send the money."""
+
 @dataclass
 class PaymentEvent:
     """A provider's webhook event in our own format."""
@@ -28,6 +31,32 @@ class PaymentProvider(ABC):
     @abstractmethod
     def refund(self, provider_payment_id) -> None:
         """Refund a payment in full. Does nothing if it was already refunded. Raises ProviderError."""
+
+    @abstractmethod
+    def card_fee(self, provider_payment_id) -> tuple:
+        """(fee in cents, when the money can be used) for a payment. Raises ProviderError."""
+
+    @abstractmethod
+    def create_account(self, tutor_id, name, email) -> str:
+        """Create the account a tutor is paid through and return its ID. Raises ProviderError.
+
+        Asking again for the same tutor must not make a second account.
+        """
+
+    @abstractmethod
+    def account_link(self, account_id, return_url) -> str:
+        """Return the address of a page where the tutor gives their details. Raises ProviderError."""
+
+    @abstractmethod
+    def account_ready(self, account_id) -> bool:
+        """Whether the account can be paid. Raises ProviderError."""
+
+    @abstractmethod
+    def send_payout(self, payout, account_id) -> str:
+        """Send a tutor's money and return the transfer's ID. Raises ProviderError.
+
+        Asking again for the same payout must not send it twice.
+        """
 
     @abstractmethod
     def read_webhook(self, body, headers) -> PaymentEvent:
