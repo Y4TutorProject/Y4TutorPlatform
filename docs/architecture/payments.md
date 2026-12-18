@@ -1,50 +1,77 @@
 # Payments Service
 
-`payments_svc` keeps a payment record for each tutoring session and receives
-webhooks from the payment provider. It does not take payments yet. Charging
-students and paying tutors are added under YGPT-92.
+`payments_svc` takes payment for sessions, holds the money on the platform and makes
+refunds. Paying tutors (YGPT-91 and YGPT-142) and resolving disputes (YGPT-93) are not
+built yet, so held and disputed payments stay on the platform.
 
 From Docker containers use `http://payments_svc:5000`. From the host machine use
 `http://localhost:5058`. The gateway only exposes the webhook.
+
+## How a payment works
+
+1. A tutor [offers a session](sessions.md#offers). The student accepts by paying, and the
+   dashboard calls `/checkouts` for the address of Stripe's payment page.
+2. Stripe's webhook marks the payment as paid. The page the student returns to is not
+   proof of payment.
+3. `payments_worker` asks the sessions service to book the session, then holds the money.
+
+```mermaid
+stateDiagram-v2
+    [*] --> awaiting_payment
+    awaiting_payment --> confirming: Paid
+    confirming --> held: Session booked
+    confirming --> refund_pending: Could not be booked
+    held --> refund_pending: Cancelled
+    held --> refund_review: Student cancelled late
+    refund_review --> refund_pending: Tutor accepts or does not answer
+    refund_review --> disputed: Tutor disputes
+    refund_pending --> refunded
+```
+
+`payments_worker` (`python -m payments_svc.worker`) does the work that needs another
+service, and tries again every 15 seconds if one is down. Each status change checks the
+old status in the same write, so a repeated request cannot refund twice.
+
+## Refunds
+
+| Cancelled by | Refund |
+|---|---|
+| Tutor, or an admin's ban or tutor removal | In full |
+| Student, 24 hours or more before the start | In full |
+| Student, less than 24 hours before | The tutor has 24 hours to dispute it. Otherwise it is made in full |
+
+A disputed refund is paused for an admin. The rule is in `refund_policy.py`.
+
+A checkout stays open for 60 minutes and only one is open at a time. If a student still
+manages to pay twice, the second payment is refunded.
+
+## Platform fee
+
+`PLATFORM_FEE_PERCENT` is saved on each payment as `platformFee` in cents, so changing it
+does not affect sessions already agreed. Stripe keeps its card fee when a payment is
+refunded, so each refund costs the platform that fee.
 
 ## API
 
 | Method | Path | Called by | Result |
 |---|---|---|---|
-| `POST` | `/events/sessions` | `sessions_svc` | `200`, `400` if the event or session is invalid, or `401` if the signature is wrong |
+| `POST` | `/checkouts` | Dashboard | `200` with the payment page address, `409` if already paid, or `502` if Stripe is unavailable |
+| `POST` | `/payments/lookup` | Dashboard | `200` with the payments for `sessionIds` |
+| `POST` | `/refund-reviews` | Dashboard | `200`, or `409` if this tutor has no refund to answer |
+| `POST` | `/events/sessions` | `sessions_worker` | `200`, or `400` if the event is invalid |
 | `POST` | `/webhooks/stripe` | Stripe, through `/api/payments/webhooks/stripe` | `200`, or `400` if the webhook is invalid |
 | `GET` | `/health` | Anyone | `200` |
 
-## Session events
-
-The [sessions service](sessions.md#events) sends an event when a session is booked,
-completed or cancelled. The `X-Sessions-Signature` header is checked with
-`EVENTS_SHARED_SECRET` before the body is read.
-
-There is one record per session in the `payments` collection:
-
-| Field | Notes |
-|---|---|
-| `sessionId` | Unique |
-| `tutorId`, `studentId` | From the session |
-| `amount` | Whole cents, from the session price |
-| `sessionStatus` | `booked`, `completed` or `cancelled` |
-
-Events are not retried, so a completed or cancelled event creates the record if the
-booked event was missed. A repeated booked event does not change an existing record.
+Dashboard requests are signed with `DASHBOARD_SHARED_SECRET` and session events with
+`EVENTS_SHARED_SECRET`. A wrong signature returns `401`. The dashboard checks that the
+signed-in user is the right student or tutor.
 
 ## Payment providers
 
 The rest of the service uses the `PaymentProvider` interface in
 `providers/PaymentProvider.py`. `StripeProvider` is the only provider so far.
-`read_webhook` checks a webhook is genuine and returns it as a `PaymentEvent`, with
-the provider's event name changed to ours:
-
-| Stripe | Payments service |
-|---|---|
-| `payment_intent.succeeded` | `payment.succeeded` |
-| `payment_intent.payment_failed` | `payment.failed` |
-| Anything else | `ignored` |
+It creates checkouts, makes refunds and turns webhooks into a `PaymentEvent`. Stripe's
+`checkout.session.completed` becomes `payment.succeeded`. Other events are ignored.
 
 To add a provider, write a class with the same methods, add it to `make_provider` in
 `app.py`, and add its webhook path to the gateway.
@@ -69,19 +96,32 @@ Set the `whsec_` value it prints as `STRIPE_WEBHOOK_SECRET` in `.env`, then run 
 another terminal:
 
 ```sh
-docker compose up -d --build payments_svc gateway
+docker compose up -d --build payments_svc payments_worker gateway
 stripe trigger payment_intent.succeeded
 ```
 
+Each event should return `200`. To test a whole payment, accept an offer on the
+[Sessions page](dashboard.md#sessions-page) and pay with card `4242 4242 4242 4242`, any
+future expiry date and any CVC. Keep `stripe listen` running, or the payment is not seen.
+
 ## Environment
 
-The service does not start if a Stripe value is blank or the key is a live one.
+Neither `payments_svc` nor `payments_worker` starts if a Stripe value is blank or the key is a live one.
 
 MONGO_URI, MONGO_DB_NAME
 Connection to `payments_db`.
 
-EVENTS_SHARED_SECRET
-Shared with the sessions service to check session events.
+DASHBOARD_SHARED_SECRET
+Checks requests from the dashboard.
+
+EVENTS_SHARED_SECRET, SESSIONS_API_URL
+For checking session events and booking paid sessions.
+
+PUBLIC_BASE_URL
+Where Stripe sends the student back to.
+
+PLATFORM_FEE_PERCENT
+The platform's share of each price, as a whole percentage. Defaults to 15.
 
 PAYMENT_PROVIDER
 The provider to use. Defaults to `stripe`.

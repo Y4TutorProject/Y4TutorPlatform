@@ -5,7 +5,7 @@
 {% block head %}
 {{ super() }}
 <link rel="stylesheet" href="{{ url_for('static', filename='student_dashboard.css') }}">
-<script src="{{ url_for('static', filename='dashboard.js') }}" defer></script>
+<script src="{{ url_for('static', filename='dashboard.js') }}?v=2" defer></script>
 {% endblock %}
 {% block main %}
 <script src="{{ url_for('static', filename='modules.js') }}" defer></script>
@@ -67,7 +67,7 @@
           <p id="selected-module">No module selected.</p>
         </div>
       </div>
-      <div id="tutor-results" aria-live="polite" aria-busy="false" data-csrf="{{ csrf_token() }}">
+      <div id="tutor-results" aria-live="polite" aria-busy="false">
         <div class="tutor-state">
         </div>
       </div>

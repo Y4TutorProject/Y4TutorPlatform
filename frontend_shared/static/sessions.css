@@ -1,0 +1,16 @@
+.sessions-section { margin-top: 28px; }
+.offer-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 16px 0; }
+.sessions-list { display: grid; gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }
+.session-item { padding: 16px; border: 1px solid #e5e5e5; border-radius: 8px; background: #fff; }
+.session-item-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.session-item h3 { margin: 0; font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
+.session-item p { margin: 6px 0 0; }
+.session-facts { color: #68616d; font-size: .9rem; }
+.session-badge { padding: 2px 9px; border-radius: 999px; background: #eee; color: #444; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+.session-badge-waiting { background: #fef9c3; color: #854d0e; }
+.session-badge-booked { background: #dcfce7; color: #166534; }
+.session-badge-refund { background: #dbeafe; color: #1e40af; }
+.session-badge-disputed { background: #fee2e2; color: #991b1b; }
+.session-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.session-error { color: #991b1b; font-size: .85rem; }
+.session-error:empty { display: none; }

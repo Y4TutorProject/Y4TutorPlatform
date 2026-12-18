@@ -325,3 +325,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Call Stripe directly from the routes.
 
 **Trade-off:** There is one more layer to follow. Changing provider would still mean tutors setting up payouts again, and payments in progress finishing with the old provider.
+
+## 028 - Book a session when the student pays, and hold the money
+
+**Date:** 2026-12-18
+
+**Decision:** The tutor and student agree a price first. The session is created only once the student has paid. The platform holds the money, and keeps 15% when the tutor is paid. Cancellations are refunded in full, except that a tutor can dispute the refund if the student cancels less than 24 hours before the start. If the tutor does not answer within 24 hours, the student is refunded.
+
+**Why:** Unpaid bookings would block a tutor's time. Holding the money means a student can be refunded without asking the tutor to pay it back. A 15% share covers Stripe's card and payout fees even for a tutor with one €25 session a month.
+
+**Other options:** Book first and cancel if it is not paid for, or pay the tutor straight away.
+
+**Trade-off:** The platform loses Stripe's card fee on each refund. Booking happens a few seconds after payment, and needs two background workers. Disputed refunds wait until admins can resolve them (YGPT-93).

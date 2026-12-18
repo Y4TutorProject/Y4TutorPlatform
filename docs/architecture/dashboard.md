@@ -90,7 +90,7 @@ the route blueprints on the app. Dashboard routes use `@login_required` from
 - `help_tickets.py` - `/help` and, for admins, `/tickets`. See [Help page](#help-page) and [Tickets](#tickets).
 - `pwa.py` - public manifest, service worker and PWA assets. See the [PWA guide](../setup/pwa.md).
 - `messaging.py` - `/messages` (chat list) and `/getmessages` (opens or creates a chat with another user).
-- `sessions.py` - temporary test routes `POST /sessions` and `POST /sessions/<id>/complete|cancel`. See [Session test controls](#session-test-controls).
+- `sessions.py` - the Sessions page, session offers, paying and cancelling. See [Sessions page](#sessions-page).
 
 ## Role switching and preferences
 
@@ -241,25 +241,16 @@ Its script, `frontend_shared/static/help.js`, calls the
 status changes appear when the page loads or a ticket is opened; there are no
 notifications yet.
 
-## Session test controls
+## Sessions page
 
-Each tutor card on the student dashboard has **Create session**, **Complete
-session** and **Cancel session** buttons beside **Message tutor**. They exist
-only to create sessions for testing the reviews and payments services.
+`/sessions` is for students and tutors. A tutor offers a session to someone they have a
+chat with, for a module they tutor. The student accepts by paying, or declines. Both can
+cancel before the start, and the tutor can accept or dispute a late refund.
 
-**Create session** books a session between the signed-in student and that tutor
-for the selected module. It starts tomorrow, lasts one hour and costs €25.00.
-**Complete session** and **Cancel session** work on the session the card just
-created. The dashboard checks that the signed-in user is the session's tutor or
-student before passing the request to the [sessions service](sessions.md).
+`dashboard_svc/routes/sessions.py` checks who is asking, then calls the
+[sessions](sessions.md) and [payments](payments.md) services. The price always comes from
+the saved offer, not the browser. `frontend_shared/static/sessions.js` shows the list and
+refreshes while a booking or refund is in progress.
 
-These controls are not the real booking flow. A student can complete their own
-session, and the time and price are fixed. Replace them when session scheduling
-(YGPT-34) is built:
-
-- `frontend_shared/static/dashboard.js` - `sessionControls()` and `postSession()`
-- `dashboard_svc/routes/sessions.py` - the test routes
-- `#tutor-results` in `student_dashboard.html` - the `data-csrf` attribute
-- `tests/test_dashboard_sessions.py`
-
-Keep `sessions_client.py`; real booking can use it to call the sessions service.
+This is a simple page until session scheduling (YGPT-34) is built. Scheduling can keep
+the same routes and replace the form.
