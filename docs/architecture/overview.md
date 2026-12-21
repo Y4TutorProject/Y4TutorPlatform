@@ -17,6 +17,7 @@ flowchart LR
     gateway -->|Socket.IO and chat API| messaging[Messaging service]
     gateway --> sessions[Sessions API]
     gateway --> moderation[Moderation API]
+    gateway -->|Webhooks| payments[Payments service]
     dashboard -->|Session checks through gateway| gateway
     dashboard -->|Signed chat requests| messaging
     users -->|Internal module tutor role lookup| lms
@@ -33,6 +34,8 @@ flowchart LR
     worker -->|Read-only HTTPS| moodle
     messaging --> chatdb[(Messaging database)]
     sessions --> sessionsdb[(Sessions database)]
+    sessions -->|Signed session events| payments
+    payments --> paymentsdb[(Payments database)]
     moderation --> moderationdb[(Moderation database)]
     messaging -->|Signed reports| moderation
     moderation -->|Admin session checks| gateway
@@ -56,6 +59,7 @@ The diagram omits individual route prefixes for readability. See the API overvie
 | Messaging | Stored chats, messages, read state, message reports and [Socket.IO](http://Socket.IO) delivery | Messaging database and moderation API |
 | Matching | Standalone preference-vector ranking endpoint | Supplied vectors |
 | Sessions | Tutoring session records and signed session events for reviews and payments | Sessions database |
+| Payments | Payment record for each session and provider webhooks | Payments database and Stripe |
 | Moderation | Reports about messages and reviews, and admin tickets | Moderation database |
 
 ## Registration flow

@@ -313,3 +313,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Check accounts in the dashboard, or leave the other person to cancel.
 
 **Trade-off:** Booking depends on the users API. A session booked at the same moment as a ban could be missed, and a session with a suspended person stays booked unless the other person cancels it.
+
+## 027 - Use a provider interface for payments
+
+**Date:** 2026-12-18
+
+**Decision:** Payments go through a `PaymentProvider` interface in `payments_svc`, with Stripe as the first provider. `PAYMENT_PROVIDER` chooses which one is used. Provider event names are changed to our own before the rest of the service sees them.
+
+**Why:** Only one file depends on Stripe, so the provider can be changed without rewriting the service. Tests can use a stand-in provider without contacting Stripe.
+
+**Other options:** Call Stripe directly from the routes.
+
+**Trade-off:** There is one more layer to follow. Changing provider would still mean tutors setting up payouts again, and payments in progress finishing with the old provider.

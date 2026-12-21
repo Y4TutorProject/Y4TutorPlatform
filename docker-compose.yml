@@ -230,7 +230,7 @@ services:
       - COLLEGE_SYNC_TOKEN=${COLLEGE_SYNC_TOKEN:-}
       - EVENTS_SHARED_SECRET=${EVENTS_SHARED_SECRET:-}
       - REVIEWS_API_URL=${REVIEWS_API_URL:-}
-      - PAYMENTS_API_URL=${PAYMENTS_API_URL:-}
+      - PAYMENTS_API_URL=http://payments_svc:5000
     depends_on:
       sessions_db:
         condition: service_healthy
@@ -253,6 +253,25 @@ services:
       - MODERATION_REPORT_LIMIT=${MODERATION_REPORT_LIMIT:-10}
     depends_on:
       moderation_db:
+        condition: service_healthy
+
+  payments_svc:
+    container_name: payments_svc
+    build:
+      context: ./payments_svc
+      dockerfile: Dockerfile
+    ports:
+      - "5058:5000"
+    environment:
+      - FLASK_ENV=development
+      - PAYMENT_PROVIDER=${PAYMENT_PROVIDER:-stripe}
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY:-}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET:-}
+      - MONGO_URI=mongodb://admin:password@payments_db:27017/?authSource=admin
+      - MONGO_DB_NAME=payments_db
+      - EVENTS_SHARED_SECRET=${EVENTS_SHARED_SECRET:-}
+    depends_on:
+      payments_db:
         condition: service_healthy
 
 # DATABASES
@@ -352,6 +371,22 @@ services:
       - MONGO_INITDB_ROOT_PASSWORD=password
     volumes:
       - ./moderation_svc/moderation_db_data:/data/db
+
+  payments_db:
+    container_name: payments_db
+    image: mongo:latest
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    ports:
+      - "27023:27017"
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=admin
+      - MONGO_INITDB_ROOT_PASSWORD=password
+    volumes:
+      - ./payments_svc/payments_db_data:/data/db
 
 # TOOLS
 

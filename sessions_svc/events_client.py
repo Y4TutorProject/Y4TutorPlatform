@@ -3,8 +3,8 @@
 Works like dashboard_svc/messaging_client.py: the JSON body is signed with a
 shared secret so the receiving service knows it came from sessions_svc.
 
-Neither service exists yet. If a URL isn't set, the event is logged and
-skipped. A failed send never stops the session from being updated.
+If a URL isn't set, the event is logged and skipped. A failed send never
+stops the session from being updated.
 """
 import hashlib
 import hmac

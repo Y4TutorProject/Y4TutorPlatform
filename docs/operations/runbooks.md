@@ -68,14 +68,14 @@ After the fix, sign in again and send a message between two test accounts. Check
 
 ## Back up local data
 
-Database files are bind-mounted under the six service directories. Saved LMS credentials also need the matching `LMS_ENCRYPTION_KEY`, and reported message copies need the matching `MODERATION_KEY`.
+Database files are bind-mounted under the seven service directories. Saved LMS credentials also need the matching `LMS_ENCRYPTION_KEY`, and reported message copies need the matching `MODERATION_KEY`.
 
 Stop the stack before copying database files. Choose an unused archive name:
 
 ```sh
 docker compose stop
 umask 077
-tar -czf ../tutorplatform-backup.tar.gz .env users_svc/users_db_data college_svc/college_db_data lms_svc/lms_db_data messaging_svc/messaging_db_data sessions_svc/sessions_db_data moderation_svc/moderation_db_data
+tar -czf ../tutorplatform-backup.tar.gz .env users_svc/users_db_data college_svc/college_db_data lms_svc/lms_db_data messaging_svc/messaging_db_data sessions_svc/sessions_db_data moderation_svc/moderation_db_data payments_svc/payments_db_data
 docker compose start
 tar -tzf ../tutorplatform-backup.tar.gz
 ```

@@ -26,6 +26,9 @@ tags:
   description: Reports and admin tickets served by moderation_svc under /api/moderation/. Internal
     routes are called by messaging and reviews, not by browsers. Browsers report messages through
     the messaging report route. Admins read reports with their users session.
+- name: Payments
+  description: Payment provider webhooks served by payments_svc. Session events are sent to the service
+    directly and are not available through the gateway.
 - name: Gateway
 security: []
 paths:
@@ -1706,6 +1709,39 @@ paths:
               example: 'ok
 
                 '
+  /api/payments/webhooks/stripe:
+    post:
+      tags: [Payments]
+      summary: Receive a Stripe webhook
+      operationId: receiveStripeWebhook
+      description: Called by Stripe, not by browsers. Safe to repeat for the same event. Bodies are limited
+        to 256 KiB.
+      security:
+      - StripeSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: A Stripe event.
+      responses:
+        '200':
+          description: Event received, or already handled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [received]
+                properties:
+                  received:
+                    type: boolean
+        '400':
+          description: The signature is missing, wrong or too old, or the body is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/moderation/health:
     get:
       tags:
@@ -2936,6 +2972,11 @@ components:
       name: X-Dashboard-Signature
       description: Hex HMAC-SHA256 of the exact request body using DASHBOARD_SHARED_SECRET. Only
         dashboard_svc can produce it.
+    StripeSignature:
+      type: apiKey
+      in: header
+      name: Stripe-Signature
+      description: Timestamp and signature created by Stripe using STRIPE_WEBHOOK_SECRET.
     ModerationSignature:
       type: apiKey
       in: header
