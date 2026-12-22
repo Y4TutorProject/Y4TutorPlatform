@@ -12,6 +12,7 @@
 {% set preference_scores = preference.styles%}
 {% set availability = preference.availability %}
 {% set location = preference.location %}
+{% set budget = preference.budget %}
 {% set preference_completed = user.teaching_preferences_completed if preference_kind == 'teaching' else user.learning_preferences_completed %}
 <div class="profile-shell">
   <header class="profile-heading">
@@ -74,6 +75,10 @@
           <div class="profile-meta-item">
             <dt>Location</dt>
             <dd>{{ location | replace('_', ' ') | title }}</dd>
+          </div>
+          <div class="profile-meta-item">
+            <dt>Budget</dt>
+            <dd> &#8364; {{ budget | replace('_', ' ') | title }}</dd>
           </div>
         </dl>
         <div class="profile-card-footer">

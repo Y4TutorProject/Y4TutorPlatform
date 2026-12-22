@@ -84,7 +84,7 @@ document.addEventListener("DOMContentLoaded", function () {
             credentials: "same-origin",
             headers: { "Content-Type": "application/json", "X-CSRFToken": results.dataset.csrf },
             body: JSON.stringify(body || {})
-        });
+        }); 
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || `Request failed with status ${response.status}`);
         return data;

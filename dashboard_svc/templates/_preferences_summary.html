@@ -12,5 +12,6 @@
         <dd>{{ (scores or {}).get(key, 0) }} / 10</dd>
         {% endfor %}
       </dl>
+      <p><strong>Budget:</strong> {{ (preference_data or {}).get("budget", "Not specified") }}</p>
       <a href="/preferences?type={{ kind }}">Edit your {{ kind }} preferences</a>
     </section>

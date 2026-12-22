@@ -500,6 +500,12 @@ def set_availability(role):
     """
     return set_preferences(role, "availability", json_body())
 
+@auth.put("/users/me/preferences/budget/<role>")
+@login_required
+def set_budget(role):
+    """Set or clear the signed-in user's budget for a preference type."""
+    return set_preferences(role, "budget", json_body())
+
 
 def set_preferences(role, element, payload):
     """
@@ -507,7 +513,7 @@ def set_preferences(role, element, payload):
 
     Args:
         role (str): Either "learning" or "teaching".
-        element (str): Either "styles", "location", or "availability".
+        element (str): One of "styles", "location", "availability", or "budget".
 
     Returns:
         Response | tuple[Response, int]: Updated account or an error.
@@ -544,6 +550,12 @@ def set_preferences(role, element, payload):
                 raise ValueError("Availability must be a non-empty string.")
             user = current_app.extensions["users_service"].set_availability(
                 current_user.id, role, availability
+            )
+        elif element == "budget":
+            if "budget" not in payload:
+                raise ValueError("Provide a budget value or null.")
+            user = current_app.extensions["users_service"].set_budget(
+                current_user.id, role, payload["budget"]
             )
         else:
             raise ValueError("Invalid preference element.")
