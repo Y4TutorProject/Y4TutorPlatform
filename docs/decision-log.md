@@ -326,11 +326,11 @@ These entries record implemented decisions. Reasons and alternatives were writte
 
 **Trade-off:** There is one more layer to follow. Changing provider would still mean tutors setting up payouts again, and payments in progress finishing with the old provider.
 
-# 028 - Add a `budget` preference
+## 028 - Add a `budget` preference
 
 **Date:** 2026-12-22
 
-**Decision:** Add a `budget` preference to the user preference object, with options for €10, €15, and €20. This preference will be collected during setup and can be edited from the account page.    
+**Decision:** Add a `budget` preference to the user preference object, with options for €10, €15, and €20. This preference will be collected during setup and can be edited from the account page.
 
 **Why:** This allows students to specify their budget for tutoring sessions, which can help tutors understand the financial constraints of their students and tailor their offerings accordingly.
 
