@@ -11,7 +11,7 @@ SCORES = {"visual": 8, "auditory": 3, "reading_writing": 7, "kinesthetic": 6}
 OLDEST = {"visual": 8, "auditory": 3, "verbal": 7, "kinesthetic": 6, "logical": 9}
 TEACHING = {"visual": 1, "auditory": 2, "reading_writing": 3, "kinesthetic": 4}
 ZERO = dict.fromkeys(SCORES, 0)
-NEW = {"styles": SCORES, "availability": "evening", "location": "online"}
+NEW = {"styles": SCORES, "availability": "evening", "location": "online", "budget": None}
 
 
 @pytest.fixture

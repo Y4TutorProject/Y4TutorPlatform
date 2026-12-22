@@ -23,7 +23,8 @@ def people(app):
     }
     users = {}
     for name, extra in accounts.items():
-        user = User(name, hash_password(PASSWORD), f"{name}@example.com", preferences_completed=True, **extra)
+        user = User(name, hash_password(PASSWORD), f"{name}@example.com", learning_preferences_completed=True,
+                    teaching_preferences_completed=True, **extra)
         dao.add_user(user)
         users[name] = str(user.id)
     return users

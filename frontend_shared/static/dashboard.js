@@ -49,7 +49,7 @@ document.addEventListener("DOMContentLoaded", function () {
             reading_writing: "Reading & writing",
             kinesthetic: "Kinesthetic"
         };
-        Object.entries(tutor.teaching_preferences_completed === false ? {} : tutor.teaching_preferences || {}).forEach(([key, score]) => {
+        Object.entries(tutor.teaching_preferences_completed === false ? {} : tutor.preferences?.teaching?.styles || {}).forEach(([key, score]) => {
             const label = labels[key] || key.replace(/_/g, " ");
             chips.append(element("li", "preference-chip", `${label} \u00b7 ${score}/10`));
         });
@@ -84,7 +84,7 @@ document.addEventListener("DOMContentLoaded", function () {
             credentials: "same-origin",
             headers: { "Content-Type": "application/json", "X-CSRFToken": results.dataset.csrf },
             body: JSON.stringify(body || {})
-        });
+        }); 
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || `Request failed with status ${response.status}`);
         return data;

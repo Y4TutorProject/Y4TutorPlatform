@@ -11,6 +11,7 @@ bp = Blueprint("account", __name__)
 PREFERENCE_STYLES = ("visual", "auditory", "reading_writing", "kinesthetic")
 PREFERENCE_AVAILABILITIES = {"morning", "afternoon", "evening", "flexible"}
 PREFERENCE_LOCATIONS = {"in_person", "online", "flexible"}
+PREFERENCE_BUDGETS = {"10", "15", "20"}
 
 
 def can_manage_college(user):
@@ -68,15 +69,28 @@ def save_preferences():
     location = request.form.get(
         "location", preference_data.get("location", "flexible"),
     )
+    budget = request.form.get(
+        "budget", preference_data.get("budget", ""),
+    )
+    budget = str(budget) if budget is not None else ""
+
     if availability not in PREFERENCE_AVAILABILITIES:
         return _render_preferences(
             kind, scores=scores, availability=availability, location=location,
+            budget=budget,
             error="Select a valid availability.",
         ), 400
     if location not in PREFERENCE_LOCATIONS:
         return _render_preferences(
             kind, scores=scores, availability=availability, location=location,
+            budget=budget,
             error="Select a valid location.",
+        ), 400
+    if budget not in PREFERENCE_BUDGETS:
+        return _render_preferences(
+            kind, scores=scores, availability=availability, location=location,
+            budget=budget,
+            error="Select a valid budget.",
         ), 400
 
     onboarding = _preference_onboarding(kind, g.user)
@@ -103,6 +117,13 @@ def save_preferences():
             f"/users/me/preferences/location/{kind}",
             {"location": location},
         ))
+    saved_budget = preference_data.get("budget")
+    saved_budget = str(saved_budget) if saved_budget is not None else ""
+    if onboarding or budget != saved_budget:
+        updates.append((
+            f"/users/me/preferences/budget/{kind}",
+            {"budget": int(budget)},
+        ))
 
     try:
         for path, payload in updates:
@@ -124,11 +145,13 @@ def save_preferences():
             return redirect("/login")
         return _render_preferences(
             kind, scores=scores, availability=availability, location=location,
+            budget=budget,
             error=message,
         ), error.code
     except (URLError, OSError, ValueError) as error:
         return _render_preferences(
             kind, scores=scores, availability=availability, location=location,
+            budget=budget,
             error="Users service is temporarily unavailable. Please try again.",
         ), 503
 
@@ -156,7 +179,7 @@ def _preference_bundle(user, kind):
     return {}
 
 
-def _render_preferences(kind, scores=None, availability=None, location=None, error=None):
+def _render_preferences(kind, scores=None, availability=None, location=None, budget=None, error=None):
     user = g.user
     preference_data = _preference_bundle(user, kind)
     saved_scores = preference_data.get("styles", {}) if isinstance(preference_data, dict) else {}
@@ -168,6 +191,9 @@ def _render_preferences(kind, scores=None, availability=None, location=None, err
         availability = preference_data.get("availability", "flexible")
     if location is None:
         location = preference_data.get("location", "flexible")
+    if budget is None:
+        budget = preference_data.get("budget")
+    budget = str(budget) if budget is not None else ""
 
     onboarding = _preference_onboarding(kind, user)
     return render_template(
@@ -177,6 +203,7 @@ def _render_preferences(kind, scores=None, availability=None, location=None, err
         scores=scores,
         availability=availability,
         location=location,
+        budget=budget,
         onboarding=onboarding,
         error=error,
         can_manage_college=can_manage_college(user),
