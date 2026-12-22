@@ -256,6 +256,32 @@ def test_teaching_preferences_are_saved_separately_from_learning(app, client, si
     assert post(client, "/users/me/teaching_preferences", {"preferences": {"visual": 5}}).status_code == 400
 
 
+def test_budget_preference_endpoint_saves_and_clears_budget(app, client, signup):
+    signup()
+    login(client)
+
+    def put_budget(role, data):
+        token = client.get("/auth/csrf").json["csrf_token"]
+        return client.put(
+            f"/users/me/preferences/budget/{role}", json=data,
+            headers={"X-CSRFToken": token},
+        )
+
+    response = put_budget("learning", {"budget": 25.5})
+    assert response.status_code == 200
+    assert response.json["user"]["preferences"]["learning"]["budget"] == 25.5
+    assert app.extensions["users_dao"].collection.find_one(
+        {"email": ACCOUNT["email"]},
+    )["preferences"]["learning"]["budget"] == 25.5
+
+    cleared = put_budget("learning", {"budget": None})
+    assert cleared.status_code == 200
+    assert cleared.json["user"]["preferences"]["learning"]["budget"] is None
+
+    assert put_budget("teaching", {"budget": -1}).status_code == 400
+    assert put_budget("learning", {}).status_code == 400
+
+
 def test_session_expiry(app, client, signup):
     signup()
     login(client)
