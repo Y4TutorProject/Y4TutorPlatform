@@ -1,6 +1,8 @@
 from abc import ABC, abstractmethod
 from typing import Optional
 
+from notification_svc.Models.NotificationEvent import NotificationEvent
+
 
 class NotificationStore(ABC):
     """Interface: the rest of the service depends on this, not on MongoDB."""
@@ -14,7 +16,11 @@ class NotificationStore(ABC):
         body: str = "",
         payload: Optional[dict] = None,
         actor_id: Optional[str] = None,
+        link: Optional[str] = None,
     ) -> list[dict]: ...
+
+    @abstractmethod
+    def save_event(self, event: NotificationEvent) -> dict: ...
 
     @abstractmethod
     def get(self, notification_id: str) -> Optional[dict]: ...
