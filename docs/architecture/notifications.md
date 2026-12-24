@@ -6,7 +6,7 @@ This page describes the current notification models, notification service, and M
 
 ```text
 Domain code
-    | sends type, recipient, actor, and payload
+    | sends type, recipient, actor, and named event context
     v
 NotificationService
     | builds and routes a NotificationEvent per recipient
@@ -29,7 +29,7 @@ Caller / future dashboard API
 ## Data-layer files
 
 - `Models/NotificationType.py` defines the supported notification type values.
-- `Models/NotificationBody.py` maps each type to a display title and body. `build_notification_content(type, payload)` formats available payload values and supplies defaults for missing names or session details. The rendered body is separate from the structured payload.
+- `Models/NotificationBody.py` maps each type to a display title and body. `build_notification_content(type, context)` formats available event context and supplies defaults for missing names or session details. The rendered body is separate from the stored context.
 - `Models/NotificationEvent.py` describes one notification event for one recipient. It validates its identifiers, type, role, and data fields. `actor_id` identifies who triggered it; it may be null for system-generated notifications.
 - `Models/NotificationPolicy.py` maps recipient roles and notification types to channels. `channels_for(role, type)` returns the enabled channels; currently the configured channel is `center`.
 - `Models/NotificationStore.py` defines the storage contract independently of MongoDB.
@@ -78,18 +78,16 @@ There are two storage operations:
 
 For the event-oriented flow, call `NotificationService.send_notification(...)` once per recipient. It checks the event's recipient role and type with `channels_for(...)`, creates a `NotificationEvent`, and calls `save_event(event)` when the `center` channel is enabled.
 
-For example, the call supplies structured payload data and the triggering actor; it does not need to construct or persist a repeated body string:
+For example, the call supplies named context fields and the triggering actor; it does not need to construct or persist a repeated body string or an arbitrary payload:
 
 ```python
 service.send_notification(
     user_id="student-42",
     message={
-        "payload": {
-            "student_name": "Aisling",
-            "tutor_name": "Rory",
-            "session_date": "Friday",
-            "session_time": "10:30",
-        },
+        "student_name": "Aisling",
+        "tutor_name": "Rory",
+        "session_date": "Friday",
+        "session_time": "10:30",
         "link": "/sessions/session-123",
     },
     notification_type=NotificationType.SESSION_UPDATED,
@@ -99,7 +97,7 @@ service.send_notification(
 )
 ```
 
-`save_event()` upserts an unread notification for the same recipient and resolved group key. Event-based documents store the type, actor, payload, link, and read/group metadata; they do not store the rendered title or body. The `Notification` object generates those display strings from the type and payload when documents are fetched. On a matching unread notification, the DAO increments `count` and replaces the stored event details with the latest event. If the earlier notification has already been read, the next event creates a new unread notification. Each call increments the count; the DAO does not currently deduplicate repeated `event_id` values.
+`save_event()` upserts an unread notification for the same recipient and resolved group key. Event-based documents store the type, actor, context derived from the event's named fields, link, and read/group metadata; they do not store the rendered title or body. The `Notification` object generates those display strings from the type and stored context when documents are fetched. On a matching unread notification, the DAO increments `count` and replaces the stored event details with the latest event. If the earlier notification has already been read, the next event creates a new unread notification. Each call increments the count; the DAO does not currently deduplicate repeated `event_id` values.
 
 ## Stored notification shape
 
@@ -113,7 +111,7 @@ MongoDB stores its generated identifier as `_id`; the `Notification` object expo
 | `type` | A value from `NotificationType` |
 | `title`, `body` | Display text generated from type and payload when an event-based notification is serialized. Direct `create_many()` records retain their supplied text. |
 | `link` | Optional relative destination path |
-| `payload` | Additional event data |
+| `payload` | Stored display context derived from the event's named fields |
 | `read_at` | UTC timestamp when read; `null` means unread |
 | `created_at` | UTC creation timestamp |
 | `updated_at` | Latest event update timestamp, used by grouped notifications |
