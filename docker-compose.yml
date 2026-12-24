@@ -273,6 +273,24 @@ services:
     depends_on:
       payments_db:
         condition: service_healthy
+  
+  notification_svc:
+    container_name: notification_svc
+    build:
+      context: ./notification_svc
+      dockerfile: Dockerfile
+    ports:
+      - "5059:5000"
+    environment:
+      - FLASK_ENV=development
+      - MONGO_URI=mongodb://admin:password@notification_db:27017/?authSource=admin
+      - MONGO_DB_NAME=notification_db
+      - MONGO_COLLECTION_NAME=notifications
+      - SMTP_HOST=mailpit
+      - SMTP_PORT=1025
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - NOTIFICATIONS_KEY=${NOTIFICATIONS_KEY:-}
 
 # DATABASES
 
@@ -387,6 +405,22 @@ services:
       - MONGO_INITDB_ROOT_PASSWORD=password
     volumes:
       - ./payments_svc/payments_db_data:/data/db
+
+  notification_db:
+    container_name: notification_db
+    image: mongo:latest
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    ports:
+      - "27024:27017"
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=admin
+      - MONGO_INITDB_ROOT_PASSWORD=password
+    volumes:
+      - ./notification_svc/notification_db_data:/data/db
 
 # TOOLS
 
