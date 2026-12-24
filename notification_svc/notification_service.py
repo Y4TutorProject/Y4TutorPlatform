@@ -1,8 +1,12 @@
 import uuid
 
+from pymongo import message
+
 from notification_svc.Models.NotificationEvent import NotificationEvent
 from notification_svc.Models.NotificationPolicy import channels_for
 from notification_svc.Models.NotificationType import NotificationType
+from .utils import send_email_notification
+from .Models.NotificationBody import build_notification_content
 
 
 class NotificationService:
@@ -14,22 +18,20 @@ class NotificationService:
     def send_notification(
         self,
         user_id,
-        message,
         notification_type,
         role,
         actor_id=None,
+        actor_name=None,
         group_key=None,
     ):
-        if not isinstance(message, dict):
-            raise ValueError("message must be a dictionary")
-        payload = message.get("payload", {})
-        if not isinstance(payload, dict):
-            raise ValueError("message payload must be a dictionary")
-
+        """Validate and save a notification event for the recipient."""
         try:
             notification_type = NotificationType(notification_type)
         except (TypeError, ValueError) as error:
             raise ValueError("notification_type is not supported") from error
+
+        title, body = build_notification_content(notification_type, message)
+        actor_name = actor_name if actor_name is not None else message.get("actor_name")
 
         channels = channels_for(role, notification_type)
         if not channels:
@@ -56,11 +58,18 @@ class NotificationService:
             recipient_role=role,
             group_key=group_key,
             link=link,
-            payload=payload,
             actor_id=actor_id,
+            actor_name=actor_name,
+            student_name=message.get("student_name"),
+            tutor_name=message.get("tutor_name"),
+            session_title=message.get("session_title"),
+            session_time=message.get("session_time"),
+            session_date=message.get("session_date"),
         )
         if "center" in channels:
             return self.db.save_event(event)
+        if "email" in channels:
+            return send_email_notification(user_id, message)
         raise RuntimeError("Notification policy returned no supported delivery channel")
 
     def get_notifications(

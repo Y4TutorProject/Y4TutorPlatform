@@ -11,7 +11,7 @@ NOTIFICATION_TEMPLATES = {
     ),
     NotificationType.TUTOR_REQUEST_APPROVED: (
         "Tutor application approved",
-        "{student_name}'s request to become a tutor has been approved.",
+        "Your request to become a tutor has been approved.",
     ),
     NotificationType.SESSION_CREATED: (
         "New session created",
@@ -52,11 +52,11 @@ NOTIFICATION_TEMPLATES = {
     ),
     NotificationType.TICKET_CREATED: (
         "New ticket created",
-        "A new ticket has been created by {user_name}. Please review and respond.",
+        "A new ticket has been created by {actor_name}. Please review and respond.",
     ),
     NotificationType.COLLEGE_CREATED: (
         "New college created",
-        "{college_name} has been added to the platform.",
+        "College: {actor_name} has been added to the platform.",
     ),
 }
 
@@ -67,6 +67,7 @@ DEFAULT_PAYLOAD_VALUES = {
     "session_time": "a time to be confirmed",
     "sender_name": "Someone",
     "subject": "the selected subject",
+    "actor_name": "Someone",
     "user_name": "A user",
     "college_name": "A college",
 }
@@ -76,7 +77,10 @@ def build_notification_content(
     notification_type: NotificationType | str,
     payload: dict | None = None,
 ) -> tuple[str, str]:
-    """Build a display title and body, using payload values when available."""
+    """Build a display title and body, using payload values when available.
+
+    Returns a tuple of (title, body). Raises ValueError if notification_type is not supported.
+    """
     try:
         notification_type = NotificationType(notification_type)
     except (TypeError, ValueError) as error:

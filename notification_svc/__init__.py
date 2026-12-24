@@ -2,7 +2,6 @@ import os
 from datetime import timedelta
 
 from flask import Flask, jsonify
-from flask_login import LoginManager
 from flask_wtf.csrf import CSRFError, CSRFProtect
 from pymongo.errors import PyMongoError
 
@@ -55,14 +54,6 @@ def create_app(config=None, dao=None):
     app.extensions["notification_service"] = NotificationService(dao)
 
     CSRFProtect(app)
-    login_manager = LoginManager()
-    login_manager.session_protection = "strong"
-    login_manager.init_app(app)
-
-    @login_manager.unauthorized_handler
-    def unauthorized():
-        """Return a JSON 401 response for protected routes."""
-        return jsonify(error="Authentication required."), 401
 
     @app.errorhandler(CSRFError)
     def csrf_error(error):
@@ -84,4 +75,6 @@ def create_app(config=None, dao=None):
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
+    from .app import notifications
+    app.register_blueprint(notifications)
     return app

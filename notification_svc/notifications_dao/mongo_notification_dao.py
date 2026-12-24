@@ -135,6 +135,18 @@ class MongoNotificationDAO(NotificationStore):
         now = _now()
         group_key = event.group_key or event.event_id
         notification_type = getattr(event.notification_type, "value", event.notification_type)
+        content = {
+            key: value
+            for key, value in {
+                "actor_name": event.actor_name,
+                "student_name": event.student_name,
+                "tutor_name": event.tutor_name,
+                "session_title": event.session_title,
+                "session_time": event.session_time,
+                "session_date": event.session_date,
+            }.items()
+            if value is not None
+        }
         self.col.update_one(
             {
                 "recipient_id": str(event.recipient_id),
@@ -153,7 +165,7 @@ class MongoNotificationDAO(NotificationStore):
                     "event_id": event.event_id,
                     "type": str(notification_type),
                     "link": event.link,
-                    "payload": event.payload,
+                    "payload": content,
                     "actor_id": str(event.actor_id) if event.actor_id else None,
                     "updated_at": now,
                 },

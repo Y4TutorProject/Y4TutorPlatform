@@ -1,5 +1,4 @@
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
 
 from notification_svc.Models.NotificationType import NotificationType
 
@@ -12,8 +11,14 @@ class NotificationEvent:
     recipient_role: str
     group_key: str | None = None
     link: str | None = None
-    payload: dict[str, Any] = field(default_factory=dict)
     actor_id: str | None = None
+    actor_name: str | None = None
+    student_name: str | None = None
+    tutor_name: str | None = None
+    session_title: str | None = None
+    session_time: str | None = None
+    session_date: str | None = None
+    
 
     def __post_init__(self):
         if not isinstance(self.event_id, str) or not self.event_id.strip():
@@ -32,6 +37,4 @@ class NotificationEvent:
             normalized_type = NotificationType(self.notification_type)
         except (TypeError, ValueError) as error:
             raise ValueError("notification_type is not supported") from error
-        if not isinstance(self.payload, dict):
-            raise ValueError("payload must be a dictionary")
         object.__setattr__(self, "notification_type", normalized_type)

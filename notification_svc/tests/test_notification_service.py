@@ -22,12 +22,10 @@ def test_service_persists_actor_and_payload_but_renders_text_when_fetched(
     created = service.send_notification(
         user_id="student-42",
         message={
-            "payload": {
-                "student_name": "Aisling",
-                "tutor_name": "Rory",
-                "session_date": "Friday",
-                "session_time": "10:30",
-            },
+            "student_name": "Aisling",
+            "tutor_name": "Rory",
+            "session_date": "Friday",
+            "session_time": "10:30",
             "link": "/sessions/session-123",
         },
         notification_type=NotificationType.SESSION_UPDATED,
@@ -59,6 +57,36 @@ def test_service_rejects_notification_types_disallowed_for_role(service_and_stor
             user_id="student-42",
             message={"payload": {}},
             notification_type=NotificationType.COLLEGE_CREATED,
+            role="student",
+        )
+
+    assert store.col.count_documents({}) == 0
+
+
+def test_service_includes_event_context_and_actor_name(service_and_store):
+    service, store = service_and_store
+
+    created = service.send_notification(
+        user_id="admin-1",
+        message={},
+        notification_type=NotificationType.COLLEGE_CREATED,
+        role="platform_admin",
+        actor_name="Aisling",
+    )
+
+    stored = store.col.find_one({"recipient_id": "admin-1"})
+    assert stored["payload"] == {"actor_name": "Aisling"}
+    assert created["body"] == "College: Aisling has been added to the platform."
+
+
+def test_service_rejects_non_dictionary_message(service_and_store):
+    service, store = service_and_store
+
+    with pytest.raises(ValueError, match="message must be a dictionary"):
+        service.send_notification(
+            user_id="student-42",
+            message=[],
+            notification_type=NotificationType.SESSION_UPDATED,
             role="student",
         )
 
