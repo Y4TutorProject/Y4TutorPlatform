@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Documented tutors disputing late cancellations for at most half the price or letting them go, offering students a free reschedule before they cancel, tutors changing the price of a new time, paying a higher price, late cancellation counts in refund history and decision log entry 036.
+- Documented the cancellation fee the platform keeps after the 14-day cooling-off period, the fixed fee, removing the tutor's late refund dispute, the rules shown before booking and decision log entry 035.
+- Documented holding a student's sessions during an account review, the 72-hour notice to tutors, the student's choice once let back in with a full refund if they cancel, rescheduling any session, the cancellation rules shown before booking, notes on the 14-day right to cancel and decision log entry 034.
+- Documented chargebacks, putting the student's account under review and closing it from the ticket, money owed back by tutors, automatic refund tickets, refund history for admins and decision log entry 033.
+- Documented tips after a session, how they are paid out with no platform share and decision log entry 032.
+- Documented the tutor accepting or rejecting a complaint before admins see it, and both people replying on the ticket.
+- Documented session disputes, partial refunds after a dispute and decision log entry 031.
 - Documented tutor payouts, the order charges are taken in and decision log entry 030.
 - Documented requesting, accepting and paying for a session, refunds, the platform fee and decision log entry 029. Removed the session test controls.
 - Added the payments service guide, API reference, setup values and decision log entry 027.

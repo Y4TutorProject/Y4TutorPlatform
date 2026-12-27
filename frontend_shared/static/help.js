@@ -89,16 +89,21 @@ document.addEventListener("DOMContentLoaded", () => {
     heading.append(node("h3", ticket.subject), badge(ticket.status));
     const facts = node("p", `Raised ${when(ticket.createdAt)}`, "ticket-facts");
     if (ticket.escalatedAt) facts.textContent += ` · Passed to platform admins ${when(ticket.escalatedAt)}`;
+    const payment = ticket.payment;
+    const role = id => (!payment ? "" : id === payment.tutorId ? " (tutor)" : id === payment.studentId ? " (student)" : "");
+    const stage = payment && ticket.status !== "resolved" && node("p", payment.stage === "tutor"
+      ? "Waiting for the tutor to accept or reject this. The tutor answers from their session on the dashboard."
+      : "An admin will decide what happens to the payment. The student and tutor can both read and reply here.", "ticket-facts");
     const messages = node("ol", null, "ticket-messages");
     for (const message of ticket.messages) {
       const item = node("li", null, message.fromAdmin ? "from-admin" : "");
       const author = person(message.authorUsername, message.authorId);
       item.append(node("p", message.text),
-        node("small", `${author}${message.fromAdmin ? " (admin)" : ""} · ${when(message.createdAt)}`));
+        node("small", `${author}${message.fromAdmin ? " (admin)" : role(message.authorId)} · ${when(message.createdAt)}`));
       messages.append(item);
     }
     const finished = ticket.status === "resolved" || ticket.status === "dismissed";
-    detail.replaceChildren(heading, facts, messages, finished
+    detail.replaceChildren(heading, facts, ...(stage ? [stage] : []), messages, finished
       ? node("p", `This ticket is ${ticket.status}. Raise a new one if you still need help.`, "ticket-outcome")
       : replyForm(ticket));
     detail.hidden = false;

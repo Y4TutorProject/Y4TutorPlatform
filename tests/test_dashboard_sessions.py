@@ -101,6 +101,8 @@ def test_student_dashboard_lists_sessions_after_the_tutors(frontend):
     assert html.index('id="tutor-results"') < html.index('id="sessions-list"')
     assert 'data-role="student"' in html
     assert 'id="request-dialog"' in html
+    # The cancellation rules are shown before booking.
+    assert "cancel within 14 days of booking for a full refund" in html and "cancellation fee" in html
 
 
 def test_tutor_dashboard_is_marked_as_a_placeholder(frontend, services):
@@ -123,9 +125,13 @@ def test_only_students_can_request_from_messages(frontend, services, user, can_r
 def test_list_joins_sessions_payments_and_names(frontend, services):
     services.replies[("GET", "/users/student-1/sessions")] = FakeResponse(
         200, {"proposals": [{**PROPOSAL, "session": None}]})
-    services.replies[("POST", "/payments/lookup")] = FakeResponse(200, {"payments": {"p1": {"status": "held"}}})
+    fee = {"fixedFee": 200, "early": 200, "late": 575}
+    services.replies[("POST", "/payments/lookup")] = FakeResponse(
+        200, {"payments": {"p1": {"status": "held"}}, "cancellationFees": {str(PROPOSAL["price"]): fee}})
     [item] = frontend.get("/sessions/mine").json["sessions"]
     assert (item["role"], item["displayName"], item["payment"]) == ("student", "name-tutor-1", {"status": "held"})
+    assert item["cancellationFee"] == fee
+    assert services.calls[-1][2]["prices"] == [PROPOSAL["price"]]
 
 
 def test_empty_list_does_not_ask_payments(frontend, services):
@@ -170,10 +176,11 @@ def test_tutor_accepts_at_a_price(frontend, services):
 
 
 def test_student_pays_the_saved_price(frontend, services):
+    services.user = {**STUDENT, "college_id": "college-1"}
     services.replies[("GET", "/proposals/p1")] = FakeResponse(200, PROPOSAL)
     services.replies[("POST", "/checkouts")] = FakeResponse(200, {"url": "https://pay.test"})
     assert frontend.post("/proposals/p1/pay", json={"price": 1}).json == {"url": "https://pay.test"}
-    assert services.calls[-1] == ("POST", "/checkouts", {"proposal": PROPOSAL})
+    assert services.calls[-1] == ("POST", "/checkouts", {"proposal": PROPOSAL, "collegeId": "college-1"})
 
 
 @pytest.mark.parametrize("changes, status", [({"studentId": "someone-else"}, 403), ({"status": "withdrawn"}, 409)])
@@ -183,7 +190,7 @@ def test_only_the_student_can_pay_for_an_open_offer(frontend, services, changes,
     assert len(services.calls) == 1
 
 
-@pytest.mark.parametrize("path", ["/proposals/p1/close", "/sessions/p1/cancel"])
+@pytest.mark.parametrize("path", ["/proposals/p1/close", "/sessions/p1/cancel", "/sessions/p1/continue"])
 def test_changes_are_made_as_the_signed_in_user(frontend, services, path):
     services.replies[("POST", path)] = FakeResponse(409, {"error": "Too late"})
     response = frontend.post(path, json={"userId": "someone-else"})
@@ -191,11 +198,63 @@ def test_changes_are_made_as_the_signed_in_user(frontend, services, path):
     assert services.calls == [("POST", path, {"userId": "student-1"})]
 
 
-def test_tutor_answers_a_refund(frontend, services):
+def test_rescheduling_is_asked_and_answered_as_the_signed_in_user(frontend, services):
+    times = {"startTime": "2999-01-01T10:00:00+00:00", "endTime": "2999-01-01T11:00:00+00:00"}
+    for path in ("/sessions/p1/reschedule", "/sessions/p1/reschedule/answer"):
+        services.replies[("POST", path)] = FakeResponse(200, {"id": "p1"})
+    assert frontend.post("/sessions/p1/reschedule", json={**times, "userId": "someone-else"}).status_code == 200
+    assert frontend.post("/sessions/p1/reschedule/answer", json={"accept": True, "userId": "x"}).status_code == 200
+    assert services.calls == [
+        ("POST", "/sessions/p1/reschedule", {"userId": "student-1", **times, "insteadOfCancelling": False, "price": None}),
+        ("POST", "/sessions/p1/reschedule/answer", {"userId": "student-1", "accept": True, "price": None})]
+
+
+def session_reply(services, **changes):
+    services.replies[("GET", "/sessions/p1")] = FakeResponse(200, {
+        "id": "p1", "studentId": "student-1", "tutorId": "tutor-1", "status": "booked", "price": 2500,
+        "reschedule": {"at": "2026-12-27T10:00:00+00:00", "tutorAccepted": True, "price": 3000}, **changes})
+
+
+def test_a_student_pays_a_higher_price_for_a_new_time(frontend, services):
+    session_reply(services)
+    services.replies[("POST", "/reschedule-checkouts")] = FakeResponse(200, {"url": "https://pay.test/1"})
+    assert frontend.post("/sessions/p1/reschedule/pay").json == {"url": "https://pay.test/1"}
+    assert services.calls[-1] == ("POST", "/reschedule-checkouts", {
+        "sessionId": "p1", "studentId": "student-1", "at": "2026-12-27T10:00:00+00:00", "price": 3000})
+
+
+@pytest.mark.parametrize("changes, status", [
+    ({"studentId": "someone-else"}, 403),
+    ({"reschedule": {"at": "x", "tutorAccepted": True, "price": 2000}}, 409),  # lower, so nothing to pay
+    ({"reschedule": {"at": "x", "tutorAccepted": False, "price": None}}, 409),
+])
+def test_only_the_student_pays_a_higher_price_the_tutor_set(frontend, services, changes, status):
+    session_reply(services, **changes)
+    assert frontend.post("/sessions/p1/reschedule/pay").status_code == status
+
+
+def test_the_tutor_lets_a_late_cancellation_go(frontend, services):
     services.user = TUTOR
-    assert frontend.post("/sessions/p1/refund", json={"accept": "no"}).status_code == 400
-    assert frontend.post("/sessions/p1/refund", json={"accept": False}).status_code == 200
-    assert services.calls == [("POST", "/refund-reviews", {"sessionId": "p1", "tutorId": "tutor-1", "accept": False})]
+    assert frontend.post("/sessions/p1/refund", json={"accept": False}).status_code == 400
+    services.replies[("POST", "/refund-reviews")] = FakeResponse(200, {"status": "fee_refund_pending"})
+    assert frontend.post("/sessions/p1/refund", json={"accept": True}).status_code == 200
+    assert services.calls == [("POST", "/refund-reviews", {"sessionId": "p1", "tutorId": "tutor-1", "accept": True})]
+
+
+def test_student_tips_after_a_completed_session(frontend, services):
+    session = {"id": "p1", "tutorId": "tutor-1", "studentId": "student-1", "status": "completed"}
+    services.replies[("GET", "/sessions/p1")] = FakeResponse(200, session)
+    services.replies[("POST", "/tips")] = FakeResponse(200, {"url": "https://pay.test/tip"})
+    assert frontend.post("/sessions/p1/tip", json={"amount": 500, "studentId": "someone-else"}).json == {"url": "https://pay.test/tip"}
+    assert services.calls[-1] == ("POST", "/tips", {"sessionId": "p1", "studentId": "student-1", "amount": 500})
+
+
+@pytest.mark.parametrize("changes, status", [({"studentId": "someone-else"}, 403), ({"status": "booked"}, 409)])
+def test_only_the_student_tips_a_completed_session(frontend, services, changes, status):
+    services.replies[("GET", "/sessions/p1")] = FakeResponse(200, {
+        "id": "p1", "tutorId": "tutor-1", "studentId": "student-1", "status": "completed", **changes})
+    assert frontend.post("/sessions/p1/tip", json={"amount": 500}).status_code == status
+    assert len(services.calls) == 1
 
 
 def test_service_down_is_502(frontend, services):

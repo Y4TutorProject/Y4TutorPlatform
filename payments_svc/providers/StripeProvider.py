@@ -27,7 +27,8 @@ class StripeProvider(PaymentProvider):
                 "price_data": {
                     "currency": "eur",
                     "unit_amount": payment["amount"],
-                    "product_data": {"name": "Tutoring session"},
+                    "product_data": {"name": {"tip": "Tip for your tutor", "reprice": "Rescheduled tutoring session (your first payment is refunded)"}
+                                     .get(payment.get("kind"), "Tutoring session")},
                 },
             }],
             "metadata": metadata,
@@ -42,12 +43,12 @@ class StripeProvider(PaymentProvider):
         except stripe.StripeError as error:
             raise ProviderError(type(error).__name__) from error
 
-    def refund(self, provider_payment_id):
+    def refund(self, provider_payment_id, amount=None):
+        params, key = {"payment_intent": provider_payment_id}, f"refund-{provider_payment_id}"
+        if amount is not None:
+            params["amount"], key = amount, f"{key}-{amount}"
         try:
-            self.client.v1.refunds.create(
-                params={"payment_intent": provider_payment_id},
-                options={"idempotency_key": f"refund-{provider_payment_id}"},
-            )
+            self.client.v1.refunds.create(params=params, options={"idempotency_key": key})
         except stripe.StripeError as error:
             if error.code != "charge_already_refunded":
                 raise ProviderError(type(error).__name__) from error
@@ -116,6 +117,16 @@ class StripeProvider(PaymentProvider):
         except stripe.StripeError as error:
             raise ProviderError(type(error).__name__) from error
 
+    @staticmethod
+    def _chargeback(event):
+        dispute = event["data"]["object"]
+        common = {"id": event["id"], "chargeback_id": dispute["id"], "provider_payment_id": dispute.get("payment_intent"),
+                  "amount": dispute.get("amount"), "reason": dispute.get("reason")}
+        if event["type"] == "charge.dispute.created":
+            return PaymentEvent(type="chargeback.opened", **common)
+        # warning_closed is an inquiry the bank dropped, so the money stays.
+        return PaymentEvent(type="chargeback.closed", won=dispute.get("status") in ("won", "warning_closed"), **common)
+
     def read_webhook(self, body, headers):
         try:
             stripe.Webhook.construct_event(
@@ -124,6 +135,8 @@ class StripeProvider(PaymentProvider):
         except (ValueError, stripe.SignatureVerificationError) as error:
             raise InvalidWebhook() from error
         event = json.loads(body)
+        if event["type"] in ("charge.dispute.created", "charge.dispute.closed"):
+            return self._chargeback(event)
         checkout = event["data"]["object"]
         if event["type"] != "checkout.session.completed" or checkout.get("payment_status") != "paid":
             return PaymentEvent(id=event["id"], type="ignored")

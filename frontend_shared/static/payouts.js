@@ -48,12 +48,14 @@ document.addEventListener("DOMContentLoaded", () => {
   function breakdown(money) {
     const list = node("dl", "", "payout-breakdown");
     for (const [label, cents] of [
-      [`${money.sessions} ${money.sessions === 1 ? "session" : "sessions"}`, money.charged],
+      [`${money.sessions} ${money.sessions === 1 ? "session" : "sessions"}`, money.charged - (money.tips || 0)],
+      ["Tips, with no platform share", money.tips || 0],
       ["Card fees", -money.cardFees],
       ["Monthly account fee", -money.accountFee],
       ...(money.automatic ? [["Payout fee", -money.payoutFee]] : []),
       ["Platform share", -money.platformShare],
       ...(money.automatic ? [] : [["Payout fee", -money.payoutFee]]),
+      ["Taken back after chargebacks", -(money.owedBack || 0)],
       ["You get", money.amount],
     ]) {
       if (cents) list.append(node("dt", label), node("dd", euro(cents)));
@@ -75,6 +77,10 @@ document.addEventListener("DOMContentLoaded", () => {
       parts.push(node("p", `${euro(Math.max(money.amount, 0))} ready to take out`, "payout-amount"), breakdown(money));
       if (!enough) parts.push(node("p", `Payouts start at ${euro(data.minimum)}. This is kept until you have earned more.`));
     } else if (!data.updating) parts.push(node("p", "Nothing to take out yet."));
+    if (data.owed) {
+      parts.push(node("p", `A student's bank took back a payment you were already paid for, so you owe ${euro(data.owed)}. `
+        + "It comes off your next payouts.", "payout-owed"));
+    }
     if (data.clearing) parts.push(node("p", `${euro(data.clearing)} in payments is still clearing with Stripe, which can take a few days.`));
     parts.push(node("p", `Your money is paid out automatically on the 15th of every month, next on ${nextDay}. `
       + "You can take it out sooner, but the payout fee then comes from your share. It is charged once per payout, so fewer payouts cost you less.", "session-facts"));

@@ -12,11 +12,18 @@ class PayoutRefused(ProviderError):
 
 @dataclass
 class PaymentEvent:
-    """A provider's webhook event in our own format."""
+    """A provider's webhook event in our own format.
+
+    type is payment.succeeded, chargeback.opened, chargeback.closed or ignored.
+    """
     id: str
     type: str
     session_id: str | None = None
     provider_payment_id: str | None = None
+    chargeback_id: str | None = None
+    amount: int | None = None
+    reason: str | None = None
+    won: bool | None = None  # for chargeback.closed
 
 class PaymentProvider(ABC):
     name: str
@@ -29,8 +36,11 @@ class PaymentProvider(ABC):
         """
 
     @abstractmethod
-    def refund(self, provider_payment_id) -> None:
-        """Refund a payment in full. Does nothing if it was already refunded. Raises ProviderError."""
+    def refund(self, provider_payment_id, amount=None) -> None:
+        """Refund a payment, in full unless `amount` in cents is given. Raises ProviderError.
+
+        Asking again for the same refund must not refund twice.
+        """
 
     @abstractmethod
     def card_fee(self, provider_payment_id) -> tuple:

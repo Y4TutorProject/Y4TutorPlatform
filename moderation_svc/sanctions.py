@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import jsonify, request
 
+from moderation_svc.sessions_client import SessionsUnavailable
 from moderation_svc.users_auth import AuthenticationError, admin_college
 
 MAX_USER_MESSAGE_LENGTH = 1000
@@ -95,7 +96,7 @@ def find_username(dao, auth, user_id):
     return username
 
 
-def register_sanction_routes(app, dao, auth):
+def register_sanction_routes(app, dao, auth, sessions=None):
     """Warnings and mutes, for the person they are about, admins and messaging (YGPT-113)."""
 
     def _now():
@@ -203,6 +204,13 @@ def register_sanction_routes(app, dao, auth):
         if not isinstance(kind, str) or kind not in RESTRICTIONS:
             return jsonify({"error": f"type must be one of: {', '.join(RESTRICTIONS)}"}), 400
         change = RESTRICTIONS[kind][1]
+        if change == "reinstate" and sessions is not None:
+            # Sessions held during a chargeback review now wait for the student's choice.
+            try:
+                sessions.release_holds(user_id)
+            except SessionsUnavailable as problem:
+                app.logger.warning("Could not release held sessions for %s: %s", user_id, problem)
+                return jsonify({"error": "Their held sessions could not be released. Try again soon."}), 502
         code, body = auth.change_account(cookie, user_agent, csrf_token, user_id, change)
         if code != 200:
             return jsonify({"error": body.get("error") or "This could not be undone"}), code if code in (403, 404, 409) else 502

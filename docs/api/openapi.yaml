@@ -1389,7 +1389,8 @@ paths:
       summary: Cancel a session
       operationId: cancelSession
       description: Called by dashboard_svc. A session can be cancelled until it starts. Sends a
-        session.cancelled event to payments.
+        session.cancelled event to payments. A student choosing after an account review can cancel
+        after the planned time too, and is refunded in full.
       security:
       - DashboardSignature: []
       parameters:
@@ -1431,6 +1432,274 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: The session has started, or is already completed or cancelled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sessions/sessions/{session_id}/continue:
+    post:
+      tags: [Sessions]
+      summary: Go ahead at the planned time after an account review
+      operationId: continueHeldSession
+      description: Called by dashboard_svc. Only the student, once let back in after a chargeback review, and only before the planned time.
+      security:
+      - DashboardSignature: []
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId:
+                  type: string
+      responses:
+        '200':
+          description: The hold is removed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: Missing or invalid dashboard signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not the student, or not part of the session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Session not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Not waiting for the student's choice, or the planned time has passed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sessions/sessions/{session_id}/reschedule:
+    post:
+      tags: [Sessions]
+      summary: Ask to move a booked session
+      operationId: proposeSessionTime
+      description: Called by dashboard_svc. Either person asks for a new time, which the other accepts or declines. Asking again, or the other person asking, replaces the request. Not while the session is held during an account review. A student can ask instead of cancelling, and a tutor can send a new price.
+      security:
+      - DashboardSignature: []
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, startTime, endTime]
+              properties:
+                userId:
+                  type: string
+                startTime:
+                  type: string
+                  format: date-time
+                endTime:
+                  type: string
+                  format: date-time
+                insteadOfCancelling:
+                  type: boolean
+                  description: Only the student. If it does not happen, the session is cancelled and refunded from when they asked.
+                price:
+                  type: [integer, 'null']
+                  description: Only the tutor. A new price in whole cents, which the student then accepts.
+      responses:
+        '200':
+          description: The request is saved in reschedule.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          description: The time is missing, in the past, the same as now, or longer than 8 hours.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid dashboard signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: This person is not part of the session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Session not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The session is not booked, has started or is held.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sessions/sessions/{session_id}/reschedule/answer:
+    post:
+      tags: [Sessions]
+      summary: Accept or decline a new time
+      operationId: answerSessionTime
+      description: Called by dashboard_svc. The other person accepts or declines. The person who asked can decline to take it back. Accepting moves the session and ends a hold. A tutor accepting can set a new price, which the student then answers. A higher price must be paid through payments first. A tutor declining a reschedule asked for instead of cancelling cancels the session.
+      security:
+      - DashboardSignature: []
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, accept]
+              properties:
+                userId:
+                  type: string
+                accept:
+                  type: boolean
+                price:
+                  type: [integer, 'null']
+                  description: Only a tutor accepting. A new price in whole cents.
+      responses:
+        '200':
+          description: The session, moved if accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          description: accept is not true or false.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid dashboard signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The person who asked cannot accept, or not part of the session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Session not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: No new time is waiting, or it has passed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sessions/internal/hold-upcoming:
+    post:
+      tags: [Sessions]
+      summary: Hold a student's upcoming sessions
+      operationId: holdUpcomingSessions
+      description: Called by moderation_svc when a chargeback puts a student's account under review. Held sessions are not completed, so their tutors are not paid. Safe to repeat.
+      security:
+      - ModerationSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, ticketId]
+              properties:
+                userId:
+                  type: string
+                ticketId:
+                  type: string
+      responses:
+        '200':
+          description: Every session held for the student.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Session'
+        '400':
+          description: userId or ticketId is missing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid moderation signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sessions/internal/release-holds:
+    post:
+      tags: [Sessions]
+      summary: Ask a student what to do with held sessions
+      operationId: releaseHeldSessions
+      description: Called by moderation_svc when an admin lets the student back in. Each held session waits for the student to continue, reschedule or cancel it.
+      security:
+      - ModerationSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId:
+                  type: string
+      responses:
+        '200':
+          description: The student's sessions waiting for a choice.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Session'
+        '400':
+          description: userId is missing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid moderation signature.
           content:
             application/json:
               schema:
@@ -2777,6 +3046,115 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/moderation/help-tickets/session-disputes:
+    post:
+      tags:
+      - Moderation
+      summary: Dispute a session payment
+      operationId: openSessionDispute
+      description: A student complains about a completed session during its dispute period, or a tutor asks for part of the payment after a late cancellation. The payment is held until an admin resolves the help ticket. Raising it again returns the same ticket.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sessionId:
+                  type: string
+                message:
+                  type: string
+                  maxLength: 2000
+              required: [sessionId, message]
+      responses:
+        '200':
+          description: The ticket already open for this dispute.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '201':
+          description: The new ticket. The payment is held.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: This session cannot be disputed now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The payments service did not answer, so no ticket was opened.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/moderation/help-tickets/session-disputes/answer:
+    post:
+      tags:
+      - Moderation
+      summary: Answer a complaint about your session
+      operationId: answerSessionComplaint
+      description: The tutor accepts the complaint, refunding the student in full, or rejects it with a reason, passing it to the college's admins.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sessionId:
+                  type: string
+                accept:
+                  type: boolean
+                message:
+                  type: string
+                  maxLength: 2000
+                  description: Required when rejecting.
+              required: [sessionId, accept]
+      responses:
+        '200':
+          description: The ticket after the answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No complaint about this session for this tutor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The complaint has already been answered or closed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The payments service did not answer, so nothing changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/moderation/help-tickets/{ticket_id}:
     get:
       tags:
@@ -2928,9 +3306,17 @@ paths:
                 status:
                   type: string
                   enum: [in_progress, resolved, dismissed]
+                  description: A session dispute cannot be dismissed.
                 note:
                   type: string
                   maxLength: 2000
+                paymentOutcome:
+                  type: string
+                  enum: [refund, partial_refund, pay_tutor]
+                  description: Required to resolve a session dispute.
+                refundAmount:
+                  type: integer
+                  description: Cents, for partial_refund. More than 0 and less than the price.
               required:
               - status
       responses:
@@ -3498,6 +3884,80 @@ components:
             at:
               type: string
               format: date-time
+            payment:
+              type: object
+              description: The payment decision, for a session dispute.
+              properties:
+                outcome:
+                  type: string
+                  enum: [refund, partial_refund, pay_tutor]
+                refundAmount:
+                  type: [integer, 'null']
+        payment:
+          type: [object, 'null']
+          description: For a session dispute, the payment it holds. Admins also get tutorUsername and studentUsername.
+          properties:
+            sessionId:
+              type: string
+            kind:
+              type: string
+              enum: [complaint, refund_dispute]
+            tutorId:
+              type: string
+            studentId:
+              type: string
+            amount:
+              type: integer
+            stage:
+              type: string
+              enum: [tutor, admins]
+              description: A complaint is with the tutor, and hidden from admins, until the tutor rejects it.
+            answerBy:
+              type: [string, 'null']
+              description: When an unanswered complaint refunds the student.
+        automatic:
+          type: [object, 'null']
+          description: For a ticket the payments service opened about refunds. Only admins see these.
+          properties:
+            kind:
+              type: string
+              enum: [pair, person, chargeback]
+            people:
+              type: array
+              items:
+                type: string
+            count:
+              type: integer
+            sessionIds:
+              type: array
+              items:
+                type: string
+            chargeback:
+              type: [object, 'null']
+              description: The amount, reason, whether it was a tip and whether the tutor was already paid.
+        history:
+          type: [array, 'null']
+          description: >-
+            For admins, on a session dispute or automatic ticket: each person's refunds, complaints and
+            chargebacks as student and tutor, from the payments service. Null if it did not answer.
+          items:
+            type: object
+            properties:
+              userId:
+                type: string
+              username:
+                type: [string, 'null']
+              flagged:
+                type: boolean
+                description: The person has had a chargeback as a student.
+              asStudent:
+                type: object
+              asTutor:
+                type: object
+              recent:
+                type: array
+                items:
+                  type: object
         canAct:
           type: boolean
           description: Whether this user can change the ticket. Left out of lists.
@@ -3596,6 +4056,52 @@ components:
             type: [string, 'null']
             enum: [student, tutor, admin, null]
           cancelledAt:
+            type: [string, 'null']
+          cancelledAfterReview:
+            type: boolean
+            description: Cancelled by the student after an account review, so it is refunded in full.
+          hold:
+            type: [object, 'null']
+            description: Set while the student's account is under review after a chargeback.
+            properties:
+              ticketId:
+                type: string
+              since:
+                type: string
+              status:
+                type: string
+                enum: [held, choose]
+                description: held during the review, then choose once the student is let back in.
+              pendingChangeAt:
+                type: [string, 'null']
+                description: When the tutor was told not to attend, 72 hours before.
+          reschedule:
+            type: [object, 'null']
+            description: A new time one person asked for, waiting for the other.
+            properties:
+              proposedBy:
+                type: string
+                enum: [student, tutor]
+              startTime:
+                type: string
+              endTime:
+                type: string
+              at:
+                type: string
+              insteadOfCancelling:
+                type: boolean
+              cancelAskedAt:
+                type: [string, 'null']
+              price:
+                type: [integer, 'null']
+                description: A new price the tutor set, in whole cents.
+              tutorAccepted:
+                type: boolean
+                description: The tutor accepted at a new price, so the student answers.
+          cancelNoticeFrom:
+            type: [string, 'null']
+            description: When the student asked to cancel. Their refund is worked out from this.
+          lastRepricedAt:
             type: [string, 'null']
     MatchingRequest:
       type: object

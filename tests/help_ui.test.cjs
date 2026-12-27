@@ -186,3 +186,20 @@ test('a first report says there is no history', async () => {
   await click('tutor');
   assert.match(document.getElementById('ticket-detail').textContent, /No other tickets about tutor\./);
 });
+
+test('both people in a session dispute see who said what and where it stands', async () => {
+  const dispute = {
+    ...TICKET, subject: 'Complaint about a session',
+    payment: { sessionId: 'p1', kind: 'complaint', tutorId: 't1', studentId: 's1', amount: 2500, stage: 'tutor' },
+    messages: [{ ...TICKET.messages[0], text: 'The tutor never joined.' },
+      { authorId: 't1', authorUsername: 'tutor', fromAdmin: false, text: 'I was there.', createdAt: AT }],
+  };
+  for (const [stage, expected] of [['tutor', /Waiting for the tutor/], ['admins', /An admin will decide.*both read and reply/]]) {
+    const { document, click } = await load('help.js', HELP_PAGE, { ticket: { ...dispute, payment: { ...dispute.payment, stage } } });
+    await click('Complaint about a session');
+    const text = document.getElementById('help-detail').textContent;
+    assert.match(text, expected);
+    assert.match(text, /student \(student\)/);
+    assert.match(text, /tutor \(tutor\)/);
+  }
+});

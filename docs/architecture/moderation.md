@@ -266,13 +266,83 @@ its notes, but only change ones raised or escalated to them. Anyone else gets
 | `messages` | The request and its replies: `text` (up to 2000 characters), `authorId`, `authorUsername`, `fromAdmin` and `createdAt`. Left out of lists |
 | `notes` | Internal notes, as on report tickets. Left out of lists and for the requester |
 | `escalatedAt` | When a college admin escalated it |
-| `resolution` | Who resolved or dismissed it, and when |
+| `resolution` | Who resolved or dismissed it, and when, with the `payment` decision for a dispute |
+| `payment` | For a [session dispute](#session-disputes) only: the payment it holds |
 | `createdAt`, `updatedAt` | UTC timestamps |
 
 Resolved and dismissed are final, and end replies. Each person can raise 10 help
 tickets in any rolling hour. Changes need the users-session CSRF token. If
 another admin finishes or escalates a ticket first, the change returns `409`.
 `/tickets/summary` counts help tickets as well as report tickets.
+
+### Session disputes
+
+`POST /help-tickets/session-disputes` with `sessionId` and `message` opens a help ticket that
+holds the session's payment:
+
+- A student complaining about a completed session during its dispute period.
+- A tutor asking for part of the payment after a student cancelled less than 24 hours before,
+  after the 14-day cooling-off period. The admin can give the tutor at most half the price, or
+  refund the student less the usual cancellation fee (decision 036).
+
+The service asks the [payments service](payments.md#disputes) to hold the payment first, and
+only opens the ticket if it can. It returns `409` if the session cannot be disputed and `503`
+if payments did not answer. Raising it again returns the same ticket with `200`. The ticket
+belongs to the requester's college, and has a `payment` field: `sessionId`, `kind`
+(`complaint` or `refund_dispute`), `tutorId`, `studentId`, `amount`, `stage` and `answerBy`.
+Admins also get each person's username.
+
+Both the student and the tutor can read the ticket and reply, and see each other's replies
+and the admins'. They never see notes.
+
+A complaint starts at the `tutor` stage, hidden from admins and from the ticket counts.
+The tutor answers with `POST /help-tickets/session-disputes/answer`, sending `sessionId`,
+`accept`, and a `message` when rejecting:
+
+- **Accept:** the student is refunded in full and the ticket is resolved, with
+  `resolution.byTutor`.
+- **Reject:** the message is added to the ticket and the stage becomes `admins`.
+
+If the tutor does not answer by `answerBy`, the payments worker calls
+`/internal/session-disputes/unanswered`, which resolves the ticket with
+`resolution.tutorDidNotAnswer`. A disputed refund starts at the `admins` stage.
+
+A dispute cannot be dismissed. Resolving it needs `paymentOutcome`: `refund`, `partial_refund`
+with `refundAmount` in cents, or `pay_tutor`. The payment is changed first. If payments refuses
+or does not answer, the ticket stays open. The decision is saved in `resolution.payment`.
+
+### Automatic refund tickets
+
+The payments service calls `POST /internal/refund-alerts` when someone has too many refunds,
+or for every chargeback. See [refund watch](payments.md#refund-watch). The body has `id`,
+`kind` (`pair`, `person` or `chargeback`), `people`, `count`, `sessionIds`, `collegeId`, and
+for a chargeback `chargeback` with its amount and reason. Sending the same `id` again opens
+nothing new.
+
+The ticket goes to the college's admins, or platform admins without a college. Its requester
+is `automatic` and its details are in `automatic`. The people it is about cannot see it, so
+admins cannot reply on it, but they can work on, escalate, resolve or dismiss it.
+
+A chargeback also puts the student's account under review first, through the users service's
+`/internal/users/<user_id>/review`. The account is suspended, so they cannot sign in or do
+anything else, and `automatic.underReview` is the student's ID. Their upcoming sessions are then
+[held](sessions.md#account-review-after-a-chargeback) through the sessions service. If either
+service does not answer, the alert returns `503` and payments sends it again.
+
+This ticket cannot be dismissed. Resolving it needs `accountOutcome`:
+
+- **`reinstate`:** their held sessions are released first, then the student can use their
+  account again and chooses whether to go ahead with each session, reschedule it or cancel it
+  for a full refund. If the sessions service does not answer, the ticket stays open (`502`).
+  Lifting a suspension from the restrictions list releases held sessions in the same way.
+- **`close`:** the account is banned and the student's upcoming and held sessions are cancelled
+  by an admin, so each is [refunded in full](payments.md#refunds). Their tutors are told. Only
+  platform admins can ban, so a college escalates the ticket first.
+
+The outcome is saved in `resolution.account`, with `resolution.cancelledSessions`.
+
+On a session dispute or an automatic ticket, admins also get `history`: each person's refund
+history from payments, with their username. It is `null` if payments did not answer.
 
 ## Database
 
@@ -301,8 +371,15 @@ going through the gateway keeps the users session binding the same as at login.
 SESSIONS_API_URL
 Sessions service used to cancel sessions. Without it, bans and tutor removals cannot be completed.
 
+PAYMENTS_API_URL
+Payments service used to hold and release payments for [session disputes](#session-disputes).
+
+USERS_INTERNAL_URL, COLLEGE_SYNC_TOKEN
+The users service directly, and its service token, for putting an account under review after a
+[chargeback](#automatic-refund-tickets).
+
 MODERATION_SHARED_SECRET
-Shared with the sessions service and the services that file reports (messaging, and later reviews). Generate it with:
+Shared with the sessions and payments services and the services that file reports (messaging, and later reviews). Generate it with:
 
 ```sh
 python3 -c 'import secrets; print(secrets.token_hex(32))'

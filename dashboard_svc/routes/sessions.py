@@ -65,13 +65,17 @@ def my_sessions():
     if status != 200:
         return data, status
     proposals = data["proposals"]
-    payments = {}
+    payments, fees = {}, {}
     if proposals:
-        found, status = _call(payments_request, "/payments/lookup", {"sessionIds": [p["id"] for p in proposals]})
+        found, status = _call(payments_request, "/payments/lookup", {
+            "sessionIds": [p["id"] for p in proposals],
+            "prices": sorted({p["price"] for p in proposals if type(p.get("price")) is int and p["price"] > 0})})
         if status != 200:
             return found, status
-        payments = found["payments"]
+        payments, fees = found["payments"], found.get("cancellationFees", {})
     for proposal in proposals:
+        # What the student would pay to cancel, shown before they pay and before they cancel.
+        proposal["cancellationFee"] = fees.get(str(proposal.get("price")))
         proposal["role"] = "tutor" if proposal["tutorId"] == g.user["id"] else "student"
         proposal["otherUserId"] = proposal["studentId" if proposal["role"] == "tutor" else "tutorId"]
         proposal["payment"] = payments.get(proposal["id"])
@@ -132,7 +136,7 @@ def pay_for_proposal(proposal_id):
         abort(403, "You are not the student for this session")
     if proposal["status"] != "open":
         return {"error": "This session is not waiting to be paid for."}, 409
-    return _call(payments_request, "/checkouts", {"proposal": proposal})
+    return _call(payments_request, "/checkouts", {"proposal": proposal, "collegeId": g.user.get("college_id")})
 
 
 @bp.post("/proposals/<proposal_id>/close")
@@ -148,15 +152,70 @@ def cancel_session(session_id):
     return _call(sessions_request, "POST", _path("sessions", session_id, "cancel"), {"userId": g.user["id"]})
 
 
+@bp.post("/sessions/<session_id>/continue")
+@login_required
+def continue_session(session_id):
+    """After their account review, the student keeps the session at its planned time."""
+    return _call(sessions_request, "POST", _path("sessions", session_id, "continue"), {"userId": g.user["id"]})
+
+
+@bp.post("/sessions/<session_id>/reschedule")
+@login_required
+def propose_new_time(session_id):
+    """Ask the other person to move a booked session. A student can ask instead of cancelling."""
+    data = _json_body()
+    return _call(sessions_request, "POST", _path("sessions", session_id, "reschedule"), {
+        "userId": g.user["id"], "startTime": data.get("startTime"), "endTime": data.get("endTime"),
+        "insteadOfCancelling": data.get("insteadOfCancelling", False), "price": data.get("price")})
+
+
+@bp.post("/sessions/<session_id>/reschedule/answer")
+@login_required
+def answer_new_time(session_id):
+    """Accept or decline a new time, or take back your own request. A tutor accepting can set a new price."""
+    data = _json_body()
+    return _call(sessions_request, "POST", _path("sessions", session_id, "reschedule", "answer"),
+                 {"userId": g.user["id"], "accept": data.get("accept"), "price": data.get("price")})
+
+
+@bp.post("/sessions/<session_id>/reschedule/pay")
+@login_required
+def pay_for_new_time(session_id):
+    """The student pays the higher price the tutor set for a new time. Returns the address of the page to pay on."""
+    session, status = _call(sessions_request, "GET", _path("sessions", session_id))
+    if status != 200:
+        return session, status
+    if session["studentId"] != g.user["id"]:
+        abort(403, "You are not the student for this session")
+    move = session.get("reschedule") or {}
+    if session["status"] != "booked" or not move.get("tutorAccepted") or (move.get("price") or 0) <= session["price"]:
+        return {"error": "There is no higher price waiting for you to pay."}, 409
+    return _call(payments_request, "/reschedule-checkouts", {
+        "sessionId": session_id, "studentId": g.user["id"], "at": move["at"], "price": move["price"]})
+
+
 @bp.post("/sessions/<session_id>/refund")
 @login_required
-def answer_refund(session_id):
-    """The tutor accepts or disputes the refund after a late cancellation."""
-    accept = _json_body().get("accept")
-    if not isinstance(accept, bool):
-        return {"error": "accept must be true or false"}, 400
-    return _call(payments_request, "/refund-reviews",
-                 {"sessionId": session_id, "tutorId": g.user["id"], "accept": accept})
+def let_cancellation_go(session_id):
+    """The tutor lets a late cancellation go, so the student only pays the fixed fee. Disputing it is a help ticket."""
+    if _json_body().get("accept") is not True:
+        return {"error": "accept must be true"}, 400
+    return _call(payments_request, "/refund-reviews", {"sessionId": session_id, "tutorId": g.user["id"], "accept": True})
+
+
+@bp.post("/sessions/<session_id>/tip")
+@login_required
+def tip_tutor(session_id):
+    """Tip the tutor after a completed session. Returns the address of the page to pay on."""
+    session, status = _call(sessions_request, "GET", _path("sessions", session_id))
+    if status != 200:
+        return session, status
+    if session["studentId"] != g.user["id"]:
+        abort(403, "You are not the student for this session")
+    if session["status"] != "completed":
+        return {"error": "You can tip once the session is completed."}, 409
+    return _call(payments_request, "/tips",
+                 {"sessionId": session_id, "studentId": g.user["id"], "amount": _json_body().get("amount")})
 
 
 # Test buttons. The services refuse these unless DEV_MODE is on.

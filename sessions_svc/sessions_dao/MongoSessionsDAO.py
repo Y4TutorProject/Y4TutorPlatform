@@ -90,8 +90,66 @@ class MongoSessionsDAO:
         ).modified_count == 1
 
     def list_ended(self, now):
-        """IDs of booked sessions that have ended. Times are UTC strings in one format, so they compare in order."""
-        return [data["id"] for data in self.sessions.find({"status": "booked", "endTime": {"$lte": now}}, {"id": 1})]
+        """IDs of booked sessions that have ended. Times are UTC strings in one format, so they compare in order.
+
+        A held session is not completed, so its tutor is not paid until the student chooses what happens.
+        """
+        return [data["id"] for data in self.sessions.find(
+            {"status": "booked", "endTime": {"$lte": now}, "hold": None}, {"id": 1})]
+
+    # Holding a student's sessions while their account is under review (YGPT-147).
+
+    def hold_upcoming(self, student_id, ticket_id, now):
+        """Hold the student's sessions that have not started. Safe to repeat."""
+        query = {"studentId": student_id, "status": "booked", "startTime": {"$gt": now}, "hold": None}
+        for data in self.sessions.find(query, {"id": 1}):  # one by one, so each gets its own hold
+            self.sessions.update_one({**query, "id": data["id"]}, {"$set": {
+                "hold": {"ticketId": ticket_id, "since": now, "status": "held", "pendingChangeAt": None},
+                "reschedule": None}})
+
+    def list_held(self, student_id):
+        return [Session(data) for data in self.sessions.find({"studentId": student_id, "status": "booked",
+                                                              "hold": {"$ne": None}})]
+
+    def mark_pending_change(self, soon, now):
+        """Tell tutors not to attend held sessions starting before `soon`. Returns the sessions marked."""
+        query = {"status": "booked", "hold.status": "held", "hold.pendingChangeAt": None, "startTime": {"$lte": soon}}
+        found = [Session(data) for data in self.sessions.find(query)]
+        if found:
+            self.sessions.update_many({**query, "id": {"$in": [s.id for s in found]}},
+                                      {"$set": {"hold.pendingChangeAt": now}})
+        return found
+
+    def release_holds(self, student_id, now):
+        """The student was let back in, so they choose what happens to each held session."""
+        self.sessions.update_many({"studentId": student_id, "status": "booked", "hold.status": "held"},
+                                  {"$set": {"hold.status": "choose", "hold.releasedAt": now}})
+
+    def clear_hold(self, session_id, **changes):
+        """The student goes ahead with a held session. Returns whether it was waiting for them."""
+        return self.sessions.update_one({"id": session_id, "status": "booked", "hold.status": "choose"},
+                                        {"$set": {"hold": None, **changes}}).modified_count == 1
+
+    # Rescheduling, for any booked session.
+
+    def propose_time(self, session_id, proposal):
+        """Save a new time one person asked for, replacing any earlier one. Returns whether it was saved."""
+        return self.sessions.update_one({"id": session_id, "status": "booked", "hold.status": {"$ne": "held"}},
+                                        {"$set": {"reschedule": proposal}}).modified_count == 1
+
+    def change_proposal(self, session_id, proposal, changes, events=()):
+        """Change a booked session if the proposal is still the one waiting. Returns whether it was.
+
+        Moving the session also ends a hold, as the student has chosen what happens.
+        """
+        return self.sessions.update_one(
+            {"id": session_id, "status": "booked", "reschedule.at": proposal["at"]},
+            {"$set": changes, "$push": {"events": {"$each": list(events)}}}).modified_count == 1
+
+    def list_unanswered_cancellations(self, now):
+        """Booked sessions that have started while a reschedule asked for instead of cancelling was waiting."""
+        return [Session(data) for data in self.sessions.find(
+            {"status": "booked", "reschedule.insteadOfCancelling": True, "startTime": {"$lte": now}})]
 
     def list_with_events(self):
         """Sessions with events still to send."""

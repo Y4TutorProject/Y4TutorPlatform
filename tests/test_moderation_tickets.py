@@ -1,5 +1,6 @@
 import pytest
 
+from moderation_svc.accounts_client import AccountsUnavailable
 from moderation_svc.app import create_app
 from moderation_svc.sessions_client import SessionsUnavailable
 from moderation_svc.users_auth import AuthenticationError
@@ -46,6 +47,40 @@ class FakeAuth:
         return self.change_reply
 
 
+class FakePayments:
+    """Stands in for the payments service. `answer` can be an exception to raise."""
+
+    def __init__(self):
+        self.answer, self.ticket_ids, self.decisions = None, {}, []
+        self.history, self.history_asked = None, []
+
+    def open_dispute(self, session_id, user_id, ticket_id):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        kind = "refund_dispute" if user_id == "t1" else "complaint"
+        return {"sessionId": session_id, "tutorId": "t1", "studentId": "s1", "amount": 2500, "disputeKind": kind,
+                "disputeTicketId": self.ticket_ids.setdefault(session_id, ticket_id),
+                "answerBy": "2999-01-01T00:00:00+00:00" if kind == "complaint" else None}
+
+    def answer_complaint(self, session_id, ticket_id, accept):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        self.decisions.append((session_id, ticket_id, "accepted" if accept else "rejected", None))
+        return {"accepted": accept}
+
+    def refund_history(self, user_ids):
+        if isinstance(self.history, Exception):
+            raise self.history
+        self.history_asked.append(user_ids)
+        return [{"userId": user_id, "flagged": False, "recent": []} for user_id in user_ids]
+
+    def resolve_dispute(self, session_id, ticket_id, outcome, refund_amount):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        self.decisions.append((session_id, ticket_id, outcome, refund_amount))
+        return {"outcome": outcome, "refundAmount": refund_amount}
+
+
 class FakeSessions:
     """Stands in for the sessions service. Records (user ID, ticket ID, tutor only)."""
 
@@ -60,10 +95,42 @@ class FakeSessions:
             raise SessionsUnavailable("down")
         return self.cancelled
 
+    # Holding a student's sessions during an account review. Records (user ID, ticket ID) and user IDs.
+    held = released = None
+
+    def hold_upcoming(self, user_id, ticket_id):
+        if self.down:
+            raise SessionsUnavailable("down")
+        self.held = (self.held or []) + [(user_id, ticket_id)]
+        return []
+
+    def release_holds(self, user_id):
+        if self.down:
+            raise SessionsUnavailable("down")
+        self.released = (self.released or []) + [user_id]
+        return []
+
+
+class FakeAccounts:
+    """Stands in for the users service's review route. Records who was put under review."""
+
+    def __init__(self):
+        self.reviewed, self.down = [], False
+
+    def put_under_review(self, user_id):
+        if self.down:
+            raise AccountsUnavailable("down")
+        self.reviewed.append(user_id)
+
 
 @pytest.fixture
 def sessions():
     return FakeSessions()
+
+
+@pytest.fixture
+def accounts():
+    return FakeAccounts()
 
 
 @pytest.fixture
@@ -72,10 +139,15 @@ def auth():
 
 
 @pytest.fixture
-def client(dao, auth, sessions):
+def payments():
+    return FakePayments()
+
+
+@pytest.fixture
+def client(dao, auth, sessions, payments, accounts):
     dao.setup_database()
     app = create_app({"TESTING": True, "MODERATION_SHARED_SECRET": SECRET}, dao=dao, auth_client=auth,
-                     sessions_client=sessions)
+                     sessions_client=sessions, payments_client=payments, accounts_client=accounts)
     client = app.test_client()
     client.set_cookie("tutor_session", "signed-session")
     return client
