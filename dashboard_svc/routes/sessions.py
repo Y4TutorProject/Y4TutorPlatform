@@ -159,6 +159,21 @@ def answer_refund(session_id):
                  {"sessionId": session_id, "tutorId": g.user["id"], "accept": accept})
 
 
+@bp.post("/sessions/<session_id>/tip")
+@login_required
+def tip_tutor(session_id):
+    """Tip the tutor after a completed session. Returns the address of the page to pay on."""
+    session, status = _call(sessions_request, "GET", _path("sessions", session_id))
+    if status != 200:
+        return session, status
+    if session["studentId"] != g.user["id"]:
+        abort(403, "You are not the student for this session")
+    if session["status"] != "completed":
+        return {"error": "You can tip once the session is completed."}, 409
+    return _call(payments_request, "/tips",
+                 {"sessionId": session_id, "studentId": g.user["id"], "amount": _json_body().get("amount")})
+
+
 # Test buttons. The services refuse these unless DEV_MODE is on.
 
 @bp.post("/sessions/<session_id>/test-complete")

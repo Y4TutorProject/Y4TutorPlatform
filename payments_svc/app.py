@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from flask import Flask, jsonify, request
 
 from payments_svc.providers.PaymentProvider import InvalidWebhook, ProviderError
+from payments_svc.payments_dao.MongoPaymentsDAO import tip_id
 from payments_svc.payouts import check_account, start_payout, summary
 from payments_svc.refund_policy import REVIEW_TIME, dispute_period_end, needs_tutor_review
 
@@ -16,6 +17,10 @@ SESSION_STATUSES = {
 }
 PROPOSAL_FIELDS = ["id", "tutorId", "studentId"]
 DISPUTE_OUTCOMES = ("refund", "partial_refund", "pay_tutor")
+# Tips in cents. Below €1 the card fee would take a large part of it.
+MIN_TIP, MAX_TIP = 100, 10_000
+# A student can tip after a completed session, unless it was refunded or is disputed.
+TIPPABLE = ("held", "payout_due", "paid_out")
 # What the dashboard may show about a payment.
 PUBLIC_FIELDS = ["sessionId", "status", "amount", "refundReason", "refundReviewEndsAt",
                  "disputeEndsAt", "disputeKind", "disputeDecision", "refundedAmount",
@@ -131,15 +136,40 @@ def create_app(config=None, dao=None, provider=None):
         payment = dao.start_checkout(proposal, percent, datetime.now(timezone.utc))
         if payment["status"] != "awaiting_payment":
             return jsonify({"error": "This session has already been paid for."}), 409
+        return _checkout_url(payment, f"paid={payment['sessionId']}")
+
+    def _checkout_url(payment, returned):
+        """The checkout page for an unpaid payment, made the first time it is asked for."""
         if not payment.get("checkoutUrl"):
             page = app.config["PUBLIC_BASE_URL"].rstrip("/") + "/dashboard"
             try:
-                payment["checkoutUrl"] = provider.create_checkout(payment, f"{page}?paid={payment['sessionId']}", page)
+                payment["checkoutUrl"] = provider.create_checkout(payment, f"{page}?{returned}", page)
             except ProviderError as error:
                 app.logger.warning("Checkout failed (%s)", error)
                 return jsonify({"error": "Payments are unavailable right now. Try again soon."}), 502
             dao.save_checkout(payment, payment["checkoutUrl"])
         return jsonify({"url": payment["checkoutUrl"]}), 200
+
+    @app.route("/tips", methods=["POST"])
+    def tip_tutor():
+        """Start paying a tip for a completed session. The dashboard has checked the student and session."""
+        data = _dashboard_json()
+        if data is None:
+            return jsonify({"error": "Unauthorized"}), 401
+        session_id, student_id, amount = data.get("sessionId"), data.get("studentId"), data.get("amount")
+        if not isinstance(session_id, str) or not isinstance(student_id, str):
+            return jsonify({"error": "sessionId and studentId are required"}), 400
+        if type(amount) is not int or not MIN_TIP <= amount <= MAX_TIP:
+            return jsonify({"error": f"A tip must be from €{MIN_TIP // 100} to €{MAX_TIP // 100}."}), 400
+        session_payment = next(iter(dao.get_payments([session_id])), None)
+        if (session_payment is None or session_payment["studentId"] != student_id
+                or session_payment.get("sessionStatus") != "completed" or session_payment["status"] not in TIPPABLE):
+            return jsonify({"error": "You can only tip after a completed session that was not refunded or disputed."}), 409
+        tip = dao.start_checkout({"id": tip_id(session_id), "tutorId": session_payment["tutorId"], "studentId": student_id,
+                                  "price": amount}, 0, datetime.now(timezone.utc), tip_for=session_id)
+        if tip["status"] != "awaiting_payment":
+            return jsonify({"error": "You have already tipped for this session."}), 409
+        return _checkout_url(tip, f"tipped={session_id}")
 
     @app.route("/payments/lookup", methods=["POST"])
     def lookup_payments():
@@ -150,8 +180,10 @@ def create_app(config=None, dao=None, provider=None):
         session_ids = data.get("sessionIds")
         if not isinstance(session_ids, list) or not all(isinstance(item, str) for item in session_ids):
             return jsonify({"error": "sessionIds is required"}), 400
+        tips = {tip["tipFor"]: {"amount": tip["amount"], "status": tip["status"]} for tip in dao.get_tips(session_ids)}
         return jsonify({"payments": {
-            payment["sessionId"]: {field: payment.get(field) for field in PUBLIC_FIELDS}
+            payment["sessionId"]: {**{field: payment.get(field) for field in PUBLIC_FIELDS},
+                                   "tip": tips.get(payment["sessionId"])}
             for payment in dao.get_payments(session_ids)
         }}), 200
 

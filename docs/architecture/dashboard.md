@@ -267,6 +267,11 @@ refund is also asked why, and that goes straight to admins.
 Both people see the payment is on hold and, later, what was decided. They follow the ticket
 and reply on the **Help** page. Admins decide it from their **Tickets** tab.
 
+After a completed session, a student can select **Tip your tutor**, enter €1 to €100 and pay
+on Stripe's page. `POST /sessions/<id>/tip` checks they are the session's student and it is
+completed. Both people then see the tip on the session, and the tutor sees it in
+[Payouts](#payouts) apart from their sessions.
+
 `_sessions.html` and `sessions.js` show the list, and refresh it while a booking or refund is
 in progress. `_request_session.html` and `session_request.js` are the request form and the
 button in Messages. Scheduling (YGPT-34) can reuse the same routes.

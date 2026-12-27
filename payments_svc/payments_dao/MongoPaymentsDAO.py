@@ -11,6 +11,12 @@ OWED_STATUSES = ["held", "payout_due", "refund_review", "complaint_review", "dis
 CHECKOUT_TIME = timedelta(minutes=60)
 # Stripe needs a new checkout to stay open for at least 30 minutes.
 MIN_CHECKOUT_TIME = timedelta(minutes=31)
+# A tip is a payment of its own, kept with the session's payments under this ID.
+TIP_PREFIX = "tip-"
+
+
+def tip_id(session_id):
+    return TIP_PREFIX + session_id
 
 
 def timestamp(when):
@@ -52,17 +58,23 @@ class MongoPaymentsDAO:
     def get_payments(self, session_ids):
         return list(self.payments.find({"sessionId": {"$in": session_ids}}, {"_id": 0}))
 
+    def get_tips(self, session_ids):
+        return list(self.payments.find({"sessionId": {"$in": [tip_id(sid) for sid in session_ids]}}, {"_id": 0}))
+
     def list_by_status(self, status):
         return list(self.payments.find({"status": status}, {"_id": 0}))
 
-    def start_checkout(self, proposal, platform_percent, now):
+    def start_checkout(self, proposal, platform_percent, now, tip_for=None):
         """Return the payment for a proposal, ready for a checkout unless it was already paid.
 
-        An expired checkout is replaced by raising checkoutAttempt. Only one is open at a time.
+        An expired checkout is replaced by raising checkoutAttempt, and so is one for a different
+        amount, as when a student changes their tip. Only one is open at a time.
         """
         expires_at = timestamp(now + CHECKOUT_TIME)
+        tip = {"kind": "tip", "tipFor": tip_for} if tip_for else {}
         try:
             self.payments.update_one({"sessionId": proposal["id"]}, {"$setOnInsert": {
+                **tip,
                 "tutorId": proposal["tutorId"],
                 "studentId": proposal["studentId"],
                 "amount": proposal["price"],
@@ -78,11 +90,13 @@ class MongoPaymentsDAO:
         if payment["status"] != "awaiting_payment":
             return payment
         time_left = datetime.fromisoformat(payment["checkoutExpiresAt"]) - now
-        if time_left > (timedelta(0) if payment.get("checkoutUrl") else MIN_CHECKOUT_TIME):
+        same_amount = payment["amount"] == proposal["price"]
+        if same_amount and time_left > (timedelta(0) if payment.get("checkoutUrl") else MIN_CHECKOUT_TIME):
             return payment
         self.payments.update_one(
             {"sessionId": proposal["id"], "status": "awaiting_payment", "checkoutAttempt": payment["checkoutAttempt"]},
-            {"$set": {"checkoutExpiresAt": expires_at}, "$inc": {"checkoutAttempt": 1}, "$unset": {"checkoutUrl": ""}},
+            {"$set": {"checkoutExpiresAt": expires_at, "amount": proposal["price"]},
+             "$inc": {"checkoutAttempt": 1}, "$unset": {"checkoutUrl": ""}},
         )
         return self.payments.find_one({"sessionId": proposal["id"]}, {"_id": 0})
 
@@ -93,9 +107,16 @@ class MongoPaymentsDAO:
         )
 
     def mark_paid(self, session_id, provider_payment_id, now):
-        """Record a payment. A second one for the same session is listed to be refunded."""
-        if self._move(session_id, ["awaiting_payment"], "confirming",
-                      providerPaymentId=provider_payment_id, paidAt=timestamp(now)):
+        """Record a payment. A second one for the same session is listed to be refunded.
+
+        A tip has nothing to book and no dispute period, so it is due to the tutor straight away.
+        """
+        paid = {"providerPaymentId": provider_payment_id, "paidAt": timestamp(now)}
+        if session_id.startswith(TIP_PREFIX):
+            moved = self._move(session_id, ["awaiting_payment"], "payout_due", disputeEndsAt=timestamp(now), **paid)
+        else:
+            moved = self._move(session_id, ["awaiting_payment"], "confirming", **paid)
+        if moved:
             return True
         return self.payments.update_one(
             {"sessionId": session_id, "providerPaymentId": {"$nin": [provider_payment_id, None]}},

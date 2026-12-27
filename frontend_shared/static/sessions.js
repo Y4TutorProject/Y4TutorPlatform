@@ -11,8 +11,12 @@ document.addEventListener("DOMContentLoaded", () => {
   const testButtons = list.hasAttribute("data-test-buttons"); // only when DEV_MODE is on
   let refreshes = 0;
   let timer = null;
-  // Set when Stripe sends the student back after paying.
-  const paidId = new URLSearchParams(window.location.search).get("paid");
+  // Set when Stripe sends the student back after paying for a session or a tip.
+  const returned = new URLSearchParams(window.location.search);
+  const paidId = returned.get("paid");
+  const tippedId = returned.get("tipped");
+  // A session can be tipped for unless its payment was refunded or is disputed.
+  const TIPPABLE = ["held", "payout_due", "paid_out"];
 
   function node(tag, text, className = "") {
     const item = document.createElement(tag);
@@ -56,6 +60,27 @@ document.addEventListener("DOMContentLoaded", () => {
     return "An admin decided the tutor is paid.";
   }
 
+  // Adds the tip, or the button to give one, to a completed session.
+  function withTip(item, path, [label, style, text, actions]) {
+    const tutor = item.role === "tutor";
+    const tip = item.payment && item.payment.tip;
+    if (tip && tip.status !== "awaiting_payment") {
+      const said = tutor
+        ? `The student tipped you ${euro(tip.amount)}. ${tip.status === "paid_out" ? "It was paid out to you." : "It is added to your next payout."}`
+        : `You tipped ${euro(tip.amount)}. Thank you!`;
+      return [label, style, `${text} ${said}`.trim(), actions];
+    }
+    // disputeEndsAt shows payments has heard the session was completed.
+    if (tutor || !item.payment || !item.payment.disputeEndsAt || !TIPPABLE.includes(item.payment.status)) {
+      return [label, style, text, actions];
+    }
+    return [label, style, text, [{
+      label: "Tip your tutor", sendLabel: "Pay tip", leaves: true,
+      asksPrice: { label: "Tip (€1 to €100). All of it goes to your tutor, less the card fee.", min: "1", max: "100", hidden: true },
+      run: async amount => window.location.assign((await send(`/sessions/${path}/tip`, { amount })).url),
+    }, ...actions]];
+  }
+
   // What to show for a request or session: [label, badge style, explanation, buttons].
   function describe(item) {
     const tutor = item.role === "tutor";
@@ -77,7 +102,7 @@ document.addEventListener("DOMContentLoaded", () => {
         ...(started ? [] : [{ label: "Cancel session", question, run: () => send(`/sessions/${path}/cancel`) }]),
         ...(testButtons ? [{ label: "Test: complete now", run: () => send(`/sessions/${path}/test-complete`) }] : [])]];
     }
-    if (item.session && item.session.status === "completed") {
+    if (item.session && item.session.status === "completed") return withTip(item, path, (() => {
       const decided = decisionText(item.payment, tutor);
       if (payment === "complaint_review") {
         const until = when(item.payment.complaintReviewEndsAt);
@@ -105,7 +130,7 @@ document.addEventListener("DOMContentLoaded", () => {
           sendLabel: "Send to admins", run: message => dispute(path, message),
         }] : []),
         ...(testButtons ? [{ label: "Test: skip dispute period", run: () => send(`/sessions/${path}/test-skip-dispute`) }] : [])]];
-    }
+    })());
     if (item.session && payment === "refund_review") {
       const until = when(item.payment.refundReviewEndsAt);
       if (!tutor) return ["Cancelled", "refund", `You cancelled less than 24 hours before the start. You will be refunded unless your tutor disputes it by ${until}.`, []];
@@ -148,10 +173,15 @@ document.addEventListener("DOMContentLoaded", () => {
     error.setAttribute("role", "alert");
     const buttons = node("div", "", "session-buttons");
     let price = null;
-    if (actions.some(action => action.asksPrice)) {
-      const label = node("label", "Price (€)", "session-price");
+    const pricing = actions.find(action => action.asksPrice);
+    if (pricing) {
+      // A tip's amount is hidden until its button is clicked. A tutor's price is always shown.
+      const { label: text, min, max, hidden } = { label: "Price (€)", min: "0.5", max: "1000", hidden: false,
+        ...(pricing.asksPrice === true ? {} : pricing.asksPrice) };
+      const label = node("label", text, "session-price");
+      label.hidden = hidden;
       price = node("input", "", "form-control");
-      Object.assign(price, { type: "number", min: "0.5", max: "1000", step: "0.01", required: true });
+      Object.assign(price, { type: "number", min, max, step: "0.01", required: true });
       label.append(price);
       buttons.append(label);
     }
@@ -169,11 +199,12 @@ document.addEventListener("DOMContentLoaded", () => {
       const button = node("button", action.label, action.primary ? "btn btn-dark" : "btn btn-outline-secondary");
       button.type = "button";
       button.addEventListener("click", async () => {
-        if (action.asksText && message.parentElement.hidden) {
+        const field = action.asksText ? message : action.asksPrice ? price : null;
+        if (field && field.parentElement.hidden) {
           // The first click opens the box. The second sends what was written.
-          message.parentElement.hidden = false;
+          field.parentElement.hidden = false;
           button.textContent = action.sendLabel;
-          message.focus();
+          field.focus();
           return;
         }
         if (action.question && !window.confirm(action.question)) return;
@@ -216,7 +247,8 @@ document.addEventListener("DOMContentLoaded", () => {
           || (payment === "held" && (!item.session || item.session.status === "cancelled"
             || (item.session.status === "completed" && !item.payment.disputeEndsAt)));
       });
-      const waiting = sessions.some(item => item.id === paidId && item.payment && item.payment.status === "awaiting_payment");
+      const waiting = sessions.some(item => (item.id === paidId && item.payment && item.payment.status === "awaiting_payment")
+        || (item.id === tippedId && item.payment && item.payment.tip && item.payment.tip.status === "awaiting_payment"));
       pageStatus.textContent = waiting ? "Checking your payment…" : sessions.length ? "" : "No sessions yet.";
       if ((busy || waiting) && refreshes++ < MAX_REFRESHES) timer = setTimeout(load, 2000);
       else if (waiting) pageStatus.textContent = "Your payment has not been confirmed yet. Reload this page in a minute before paying again.";

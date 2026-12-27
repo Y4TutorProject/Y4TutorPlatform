@@ -194,7 +194,7 @@ const done = (payment, role = 'student') => booked({ role, session: { status: 'c
 test('a student can report a problem during the dispute period', async () => {
   const held = { status: 'held', disputeEndsAt: hours(20) };
   const page = await load([done(held)]);
-  assert.deepEqual(page.labels(), ['Report a problem']);
+  assert.deepEqual(page.labels(), ['Tip your tutor', 'Report a problem']);
   await page.click('Report a problem');
   assert.match(page.text(), /payment is held until they decide/);
   page.document.querySelector('.session-message textarea').value = 'The tutor never joined.';
@@ -202,7 +202,46 @@ test('a student can report a problem during the dispute period', async () => {
   assert.deepEqual(page.posts[0], { url: '/api/moderation/help-tickets/session-disputes', token: 'users-token',
     body: { sessionId: 'p1', message: 'The tutor never joined.' } });
   assert.deepEqual((await load([done(held, 'tutor')], { role: 'tutor' })).labels(), []);
-  assert.deepEqual((await load([done({ status: 'held', disputeEndsAt: hours(-1) })])).labels(), []);
+  assert.deepEqual((await load([done(held, 'tutor')], { role: 'tutor' })).labels(), []);
+  assert.deepEqual((await load([done({ status: 'held', disputeEndsAt: hours(-1) })])).labels(), ['Tip your tutor']);
+});
+
+test('a student tips after a completed session', async () => {
+  const page = await load([done({ status: 'payout_due', disputeEndsAt: hours(-1), tip: null })]);
+  assert.equal(page.document.querySelector('.session-price').hidden, true);
+  await page.click('Tip your tutor');
+  assert.match(page.text(), /Tip \(€1 to €100\)\. All of it goes to your tutor, less the card fee/);
+  const amount = page.document.querySelector('.session-price input');
+  amount.value = '0.5';
+  await page.click('Pay tip');
+  assert.deepEqual(page.posts, []);  // below the minimum
+  amount.value = '5';
+  await page.click('Pay tip');
+  assert.deepEqual(page.posts, [{ url: '/api/dashboard/sessions/p1/tip', token: 'token', body: { amount: 500 } }]);
+  assert.equal(page.window.location.hash, '#pay');
+
+  // An unpaid tip can be tried again. A paid one is shown to both people.
+  const unpaid = { status: 'held', disputeEndsAt: hours(5), tip: { amount: 500, status: 'awaiting_payment' } };
+  assert.deepEqual((await load([done(unpaid)])).labels(), ['Tip your tutor', 'Report a problem']);
+  for (const [status, role, expected] of [
+    ['payout_due', 'student', /You tipped €5\.00\. Thank you!/],
+    ['payout_due', 'tutor', /The student tipped you €5\.00\. It is added to your next payout/],
+    ['paid_out', 'tutor', /The student tipped you €5\.00\. It was paid out to you/]]) {
+    const page = await load([done({ status: 'payout_due', disputeEndsAt: hours(-1), tip: { amount: 500, status } }, role)], { role });
+    assert.match(page.text(), expected);
+    assert.deepEqual(page.labels(), []);
+  }
+  for (const payment of [{ status: 'refunded', disputeEndsAt: hours(-1) }, { status: 'disputed', disputeEndsAt: hours(5) },
+    { status: 'held' }]) {
+    assert.ok(!(await load([done(payment)])).labels().includes('Tip your tutor'));
+  }
+});
+
+test('returning from paying a tip waits for it', async () => {
+  const page = await load([done({ status: 'payout_due', disputeEndsAt: hours(-1), tip: { amount: 500, status: 'awaiting_payment' } })],
+    { search: '?tipped=p1' });
+  assert.match(page.document.getElementById('sessions-status').textContent, /Checking your payment/);
+  assert.equal(page.timers.length, 1);
 });
 
 test('the tutor accepts or rejects a complaint', async () => {

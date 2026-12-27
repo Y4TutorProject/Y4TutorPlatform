@@ -191,6 +191,22 @@ def test_changes_are_made_as_the_signed_in_user(frontend, services, path):
     assert services.calls == [("POST", path, {"userId": "student-1"})]
 
 
+def test_student_tips_after_a_completed_session(frontend, services):
+    session = {"id": "p1", "tutorId": "tutor-1", "studentId": "student-1", "status": "completed"}
+    services.replies[("GET", "/sessions/p1")] = FakeResponse(200, session)
+    services.replies[("POST", "/tips")] = FakeResponse(200, {"url": "https://pay.test/tip"})
+    assert frontend.post("/sessions/p1/tip", json={"amount": 500, "studentId": "someone-else"}).json == {"url": "https://pay.test/tip"}
+    assert services.calls[-1] == ("POST", "/tips", {"sessionId": "p1", "studentId": "student-1", "amount": 500})
+
+
+@pytest.mark.parametrize("changes, status", [({"studentId": "someone-else"}, 403), ({"status": "booked"}, 409)])
+def test_only_the_student_tips_a_completed_session(frontend, services, changes, status):
+    services.replies[("GET", "/sessions/p1")] = FakeResponse(200, {
+        "id": "p1", "tutorId": "tutor-1", "studentId": "student-1", "status": "completed", **changes})
+    assert frontend.post("/sessions/p1/tip", json={"amount": 500}).status_code == status
+    assert len(services.calls) == 1
+
+
 def test_tutor_answers_a_refund(frontend, services):
     services.user = TUTOR
     assert frontend.post("/sessions/p1/refund", json={"accept": "no"}).status_code == 400

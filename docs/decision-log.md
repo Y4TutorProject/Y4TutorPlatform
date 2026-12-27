@@ -373,3 +373,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** A separate disputes queue in the payments service, resuming the dispute period after a decision for the tutor, or only allowing full refunds.
 
 **Trade-off:** Moderation and payments must both be running to open, answer or settle a dispute. Stripe keeps its card fee on a partial refund, so it comes out of what is split. Stripe chargebacks are left for later.
+
+## 032 - Tips are paid like sessions, with no platform share
+
+**Date:** 2026-12-27
+
+**Decision:** A student can tip a tutor from €1 to €100 after a completed session that was not refunded or disputed. The tip is its own payment through Stripe's checkout, due to the tutor straight away, and added to their next payout. The platform takes no share, but the tip's card fee comes off it.
+
+**Why:** Saving a tip like a session's payment reuses checkout, duplicate refunds, card fees and payouts. There is no dispute period because a tip is a gift for a session already finished. Taking the card fee off the tip means tips never cost the platform money.
+
+**Other options:** Taking 15% of tips, the platform paying the card fee, sending each tip to the tutor straight away, or adding the tip to the session's own payment.
+
+**Trade-off:** One tip per session. Small tips lose a large part to the card fee, so the minimum is €1. A tip is not refunded if the session is.

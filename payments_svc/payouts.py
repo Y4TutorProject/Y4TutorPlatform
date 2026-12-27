@@ -7,7 +7,7 @@ from payments_svc.payout_policy import (
 )
 from payments_svc.providers.PaymentProvider import ProviderError
 
-PAYOUT_FIELDS = ["id", "status", "automatic", "createdAt", "sessions", "charged", "cardFees", "accountFee",
+PAYOUT_FIELDS = ["id", "status", "automatic", "createdAt", "sessions", "tips", "charged", "cardFees", "accountFee",
                  "payoutFee", "platformShare", "amount"]
 ACCOUNT_CHECK_TIME = timedelta(hours=1)
 
@@ -89,5 +89,5 @@ def summary(dao, tutor_id, account, now):
         "clearing": 0 if sending else sum(p["amount"] for p in due if p["sessionId"] not in ready_ids),
         "nextAutomatic": next_payout_day(now).isoformat(),
         "updating": sending or any("cardFee" not in payment for payment in due),
-        "payouts": [{field: payout[field] for field in PAYOUT_FIELDS} for payout in dao.list_payouts(tutor_id)],
+        "payouts": [{field: payout.get(field, 0) for field in PAYOUT_FIELDS} for payout in dao.list_payouts(tutor_id)],
     }

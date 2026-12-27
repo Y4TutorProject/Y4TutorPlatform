@@ -16,24 +16,30 @@ def work_out_payout(payments, account_fee, automatic):
     """Take Stripe's charges off, then split what is left between the platform and the tutor.
 
     The payout fee is one of those charges for the monthly payout. A tutor who takes money
-    out early pays it from their own share.
+    out early pays it from their own share. Tips are not split: the tutor gets each tip less
+    its own card fee.
     """
+    sessions = [payment for payment in payments if payment.get("kind") != "tip"]
+    tips = sum(payment["amount"] for payment in payments if payment.get("kind") == "tip")
     # A partial refund after a dispute leaves less to split.
-    kept = [payment["amount"] - payment.get("refundedAmount", 0) for payment in payments]
-    charged = sum(kept)
+    kept = [payment["amount"] - payment.get("refundedAmount", 0) for payment in sessions]
+    session_total = sum(kept)
+    charged = session_total + tips
     card_fees = sum(payment["cardFee"] for payment in payments)
-    weighted = sum(amount * payment["platformPercent"] for amount, payment in zip(kept, payments))
+    weighted = sum(amount * payment["platformPercent"] for amount, payment in zip(kept, sessions))
 
     def share(left):
-        return (left * weighted + 50 * charged) // (100 * charged) if left > 0 and charged > 0 else 0
+        return (left * weighted + 50 * session_total) // (100 * session_total) if left > 0 and session_total > 0 else 0
 
     left = charged - card_fees - account_fee
-    fee = payout_fee(max(left - share(left), 0))
+    session_left = session_total - sum(payment["cardFee"] for payment in sessions) - account_fee
+    fee = payout_fee(max(left - share(session_left), 0))
     if automatic:
         left -= fee
-    platform_share = share(left)
+        session_left -= fee
+    platform_share = share(session_left)
     return {
-        "sessions": len(payments), "charged": charged, "cardFees": card_fees, "accountFee": account_fee,
+        "sessions": len(sessions), "tips": tips, "charged": charged, "cardFees": card_fees, "accountFee": account_fee,
         "payoutFee": fee, "platformShare": platform_share,
         "amount": left - platform_share - (0 if automatic else fee),
     }

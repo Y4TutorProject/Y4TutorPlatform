@@ -48,7 +48,8 @@ document.addEventListener("DOMContentLoaded", () => {
   function breakdown(money) {
     const list = node("dl", "", "payout-breakdown");
     for (const [label, cents] of [
-      [`${money.sessions} ${money.sessions === 1 ? "session" : "sessions"}`, money.charged],
+      [`${money.sessions} ${money.sessions === 1 ? "session" : "sessions"}`, money.charged - (money.tips || 0)],
+      ["Tips, with no platform share", money.tips || 0],
       ["Card fees", -money.cardFees],
       ["Monthly account fee", -money.accountFee],
       ...(money.automatic ? [["Payout fee", -money.payoutFee]] : []),

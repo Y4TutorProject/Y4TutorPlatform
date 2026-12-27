@@ -1,7 +1,7 @@
 # Payments Service
 
-`payments_svc` takes payment for sessions, holds the money on the platform, makes refunds
-and pays tutors. Disputed payments are held until an admin decides them.
+`payments_svc` takes payment for sessions and tips, holds the money on the platform, makes
+refunds and pays tutors. Disputed payments are held until an admin decides them.
 
 From Docker containers use `http://payments_svc:5000`. From the host machine use
 `http://localhost:5058`. The gateway only exposes the webhook.
@@ -84,6 +84,21 @@ The decision is saved as `disputeDecision`. Asking again with the same decision 
 it cannot be changed. After a partial refund, the payout is worked out on what is left, and
 Stripe keeps the whole card fee. Stripe chargebacks (YGPT-147) are not handled yet.
 
+## Tips
+
+After a completed session, a student can tip the tutor from €1 to €100. The dashboard calls
+`/tips`, which is refused with `409` unless payments has heard the session was completed and
+its payment is `held`, `payout_due` or `paid_out`.
+
+A tip is a payment of its own, saved in `payments` with the ID `tip-<session ID>`, `kind:
+"tip"` and `tipFor` set to the session. It goes through Stripe's checkout like a session, so
+a second payment for the same tip is refunded. Each session can have one tip, and a student
+who changes the amount before paying gets a new checkout. Once paid it goes straight to
+`payout_due`, with no dispute period, and is not refunded if the session is.
+
+The platform takes no share of a tip. The tutor gets the tip less its own card fee, in their
+next payout. `/payments/lookup` returns each session's tip, with its amount and status.
+
 ## Payouts
 
 Money can be paid out once its dispute period is over and Stripe has released it, which
@@ -92,8 +107,8 @@ can take a few days after the student pays.
 - **Monthly:** on the 15th (UTC), everything that is ready is paid out.
 - **Early:** a tutor can take out everything that is ready at any time.
 
-Stripe's charges come off first. The platform keeps 15% of what is left and the tutor gets
-the rest:
+Stripe's charges come off first. The platform keeps 15% of what is left from sessions and the
+tutor gets the rest, along with their [tips](#tips):
 
 | Charge | Amount, with VAT | Taken |
 |---|---|---|
@@ -134,7 +149,8 @@ payout, so the tutor is not paid twice.
 | Method | Path | Called by | Result |
 |---|---|---|---|
 | `POST` | `/checkouts` | Dashboard | `200` with the payment page address, `409` if already paid, or `502` if Stripe is unavailable |
-| `POST` | `/payments/lookup` | Dashboard | `200` with the payments for `sessionIds` |
+| `POST` | `/payments/lookup` | Dashboard | `200` with the payments for `sessionIds`, each with its tip |
+| `POST` | `/tips` | Dashboard | `200` with the payment page address, `400` if `amount` is not €1 to €100, `409` if the session cannot be tipped or was already tipped, or `502` |
 | `POST` | `/refund-reviews` | Dashboard | `200` when the tutor accepts, or `409` if this tutor has no refund to answer |
 | `POST` | `/internal/disputes` | Moderation | `200` with the payment held, or `409` if this person cannot dispute it now |
 | `POST` | `/internal/complaints/answer` | Moderation | `200` with the tutor's answer, or `409` if the complaint is not waiting for them |

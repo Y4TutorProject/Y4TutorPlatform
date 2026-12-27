@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Documented tips after a session, how they are paid out with no platform share and decision log entry 032.
+- Documented the tutor accepting or rejecting a complaint before admins see it, and both people replying on the ticket.
 - Documented session disputes, partial refunds after a dispute and decision log entry 031.
 - Documented tutor payouts, the order charges are taken in and decision log entry 030.
 - Documented requesting, accepting and paying for a session, refunds, the platform fee and decision log entry 029. Removed the session test controls.

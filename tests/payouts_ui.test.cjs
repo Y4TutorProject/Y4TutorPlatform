@@ -6,7 +6,7 @@ const { JSDOM } = require('jsdom');
 
 const read = file => fs.readFileSync(path.join(__dirname, '../frontend_shared/static', file), 'utf8');
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
-const MONEY = { sessions: 2, charged: 5000, cardFees: 154, accountFee: 246, payoutFee: 25, platformShare: 690, amount: 3885 };
+const MONEY = { sessions: 2, tips: 0, charged: 5000, cardFees: 154, accountFee: 246, payoutFee: 25, platformShare: 690, amount: 3885 };
 const summary = changes => ({ account: 'ready', available: MONEY, minimum: 100, clearing: 0,
   nextAutomatic: '2027-01-15T00:00:00+00:00', updating: false, payouts: [], ...changes });
 
@@ -77,4 +77,9 @@ test('the monthly payout can be tested in development', async () => {
   const page = await load(summary(), { testButtons: true });
   await page.click('Test: pay out as if the 15th');
   assert.equal(page.posts[0].url, '/api/dashboard/payouts/test-automatic');
+});
+
+test('tips are shown apart from sessions, with no platform share', async () => {
+  const page = await load(summary({ available: { ...MONEY, sessions: 1, tips: 500, charged: 3000 } }));
+  assert.match(page.text(), /1 session€25\.00Tips, with no platform share€5\.00/);
 });
