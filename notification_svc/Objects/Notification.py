@@ -35,7 +35,6 @@ class Notification:
     created_at: datetime | str = field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime | str | None = None
     event_id: str | None = None
-    group_key: str | None = None
     count: int = 1
 
     def __post_init__(self):
@@ -57,8 +56,6 @@ class Notification:
             raise ValueError("link must be a string or None")
         if self.event_id is not None and not isinstance(self.event_id, str):
             raise ValueError("event_id must be a string or None")
-        if self.group_key is not None and not isinstance(self.group_key, str):
-            raise ValueError("group_key must be a string or None")
         if type(self.count) is not int or self.count < 1:
             raise ValueError("count must be a positive integer")
         self.read_at = _datetime(self.read_at)
@@ -84,7 +81,6 @@ class Notification:
             "created_at": _isoformat(self.created_at),
             "updated_at": _isoformat(self.updated_at),
             "event_id": self.event_id,
-            "group_key": self.group_key,
             "count": self.count,
         }
 
@@ -110,6 +106,5 @@ class Notification:
             created_at=document["created_at"],
             updated_at=document.get("updated_at"),
             event_id=document.get("event_id"),
-            group_key=document.get("group_key"),
             count=document.get("count", 1),
         )

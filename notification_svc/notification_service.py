@@ -1,12 +1,12 @@
 import uuid
 
-from pymongo import message
-
-from notification_svc.Models.NotificationEvent import NotificationEvent
-from notification_svc.Models.NotificationPolicy import channels_for
-from notification_svc.Models.NotificationType import NotificationType
+from .Models.NotificationEvent import NotificationEvent
+from .Models.NotificationDefinitions import (
+    build_notification_content,
+    channels_for,
+)
+from .Models.NotificationType import NotificationType
 from .utils import send_email_notification
-from .Models.NotificationBody import build_notification_content
 
 
 class NotificationService:
@@ -17,33 +17,46 @@ class NotificationService:
 
     def send_notification(
         self,
-        user_id,
         notification_type,
-        role,
+        recipient_id,
+        recipient_role,
+        recipient_email=None,
         actor_id=None,
-        actor_name=None,
-        group_key=None,
+        payload=None,
     ):
-        """Validate and save a notification event for the recipient."""
+        """Create a notification using its type, recipient, and display context.
+
+        Args:
+            recipient_id: Stable ID of the recipient user.
+            notification_type: Supported value from ``NotificationType``.
+            recipient_role: Recipient role used to select the delivery policy.
+            payload: Optional dictionary of template values. Supported values are
+                ``actor_name``, ``student_name``, ``tutor_name``, ``session_title``,
+                ``session_time``, ``session_date``, ``subject``, ``user_name``, and
+                ``college_name``. ``link`` is also accepted as
+                a relative notification destination and stored separately from
+                the display context. Missing template values use defaults.
+            recipient_email: Required when this notification type enables email.
+            actor_id: Optional ID of the user who triggered the notification.
+
+        Raises:
+            ValueError: The notification type, payload, link, recipient email, or
+                role/type pair is invalid.
+
+        Returns:
+            The saved notification.
+        """
         try:
             notification_type = NotificationType(notification_type)
         except (TypeError, ValueError) as error:
             raise ValueError("notification_type is not supported") from error
 
-        title, body = build_notification_content(notification_type, message)
-        actor_name = actor_name if actor_name is not None else message.get("actor_name")
-
-        channels = channels_for(role, notification_type)
-        if not channels:
-            raise ValueError("No channels enabled for this notification type and role.")
-        unsupported_channels = set(channels) - {"center"}
-        if unsupported_channels:
-            raise NotImplementedError(
-                "Notification channels are not implemented: "
-                + ", ".join(sorted(unsupported_channels))
-            )
-
-        link = message.get("link")
+        if payload is None:
+            payload = {}
+        if not isinstance(payload, dict):
+            raise ValueError("payload must be a dictionary")
+        payload = dict(payload)
+        link = payload.pop("link", None)
         if link is not None and (
             not isinstance(link, str)
             or not link.startswith("/")
@@ -51,36 +64,44 @@ class NotificationService:
         ):
             raise ValueError("link must be a relative path beginning with one '/'")
 
-        event = NotificationEvent(
-            event_id=str(uuid.uuid4()),
-            notification_type=notification_type,
-            recipient_id=user_id,
-            recipient_role=role,
-            group_key=group_key,
-            link=link,
-            actor_id=actor_id,
-            actor_name=actor_name,
-            student_name=message.get("student_name"),
-            tutor_name=message.get("tutor_name"),
-            session_title=message.get("session_title"),
-            session_time=message.get("session_time"),
-            session_date=message.get("session_date"),
-        )
+        channels = channels_for(recipient_role, notification_type)
+        if not channels:
+            raise ValueError("No channels enabled for this notification type and role.")
+        if "email" in channels and (
+            not isinstance(recipient_email, str) or not recipient_email.strip()
+        ):
+            raise ValueError("recipient_email is required for email notifications.")
+
+        notification = None
         if "center" in channels:
-            return self.db.save_event(event)
+            event = NotificationEvent(
+                event_id=str(uuid.uuid4()),
+                notification_type=notification_type,
+                recipient_id=recipient_id,
+                recipient_role=recipient_role,
+                payload=payload,
+                link=link,
+                actor_id=actor_id,
+            )
+            notification = self.db.save_event(event)
         if "email" in channels:
-            return send_email_notification(user_id, message)
+            subject, body = build_notification_content(notification_type, payload)
+            send_email_notification(recipient_email, subject, body)
+        if notification is not None:
+            return notification
+        if "email" in channels:
+            return {"email_sent": True}
         raise RuntimeError("Notification policy returned no supported delivery channel")
 
     def get_notifications(
         self,
-        user_id,
+        recipient_id,
         unread_only=False,
         page=1,
         per_page=20,
     ):
         return self.db.list_for_user(
-            user_id,
+            recipient_id,
             unread_only=unread_only,
             page=page,
             per_page=per_page,

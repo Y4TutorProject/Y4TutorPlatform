@@ -70,10 +70,6 @@ class MongoNotificationDAO(NotificationStore):
                 ("created_at", DESCENDING),
             ]
         )
-        self.col.create_index(
-            [("recipient_id", ASCENDING), ("group_key", ASCENDING), ("read_at", ASCENDING)]
-        )
-
     def create_many(
         self,
         recipient_ids,
@@ -133,56 +129,21 @@ class MongoNotificationDAO(NotificationStore):
 
     def save_event(self, event: NotificationEvent) -> dict:
         now = _now()
-        group_key = event.group_key or event.event_id
         notification_type = getattr(event.notification_type, "value", event.notification_type)
-        content = {
-            key: value
-            for key, value in {
-                "actor_name": event.actor_name,
-                "student_name": event.student_name,
-                "tutor_name": event.tutor_name,
-                "session_title": event.session_title,
-                "session_time": event.session_time,
-                "session_date": event.session_date,
-            }.items()
-            if value is not None
+        doc = {
+            "recipient_id": str(event.recipient_id),
+            "event_id": event.event_id,
+            "type": str(notification_type),
+            "link": event.link,
+            "payload": event.payload,
+            "actor_id": str(event.actor_id) if event.actor_id else None,
+            "read_at": None,
+            "created_at": now,
+            "updated_at": now,
+            "count": 1,
         }
-        self.col.update_one(
-            {
-                "recipient_id": str(event.recipient_id),
-                "group_key": group_key,
-                "read_at": None,
-            },
-            {
-                "$setOnInsert": {
-                    "recipient_id": str(event.recipient_id),
-                    "group_key": group_key,
-                    "read_at": None,
-                    "created_at": now,
-                    "count": 0,
-                },
-                "$set": {
-                    "event_id": event.event_id,
-                    "type": str(notification_type),
-                    "link": event.link,
-                    "payload": content,
-                    "actor_id": str(event.actor_id) if event.actor_id else None,
-                    "updated_at": now,
-                },
-                "$unset": {"title": "", "body": ""},
-                "$inc": {"count": 1},
-            },
-            upsert=True,
-        )
-        doc = self.col.find_one(
-            {
-                "recipient_id": str(event.recipient_id),
-                "group_key": group_key,
-                "read_at": None,
-            }
-        )
-        if doc is None:
-            raise RuntimeError("Notification event was not saved")
+        result = self.col.insert_one(doc)
+        doc["_id"] = result.inserted_id
         return _serialize(doc)
 
     def get(self, notification_id):
@@ -192,10 +153,10 @@ class MongoNotificationDAO(NotificationStore):
         doc = self.col.find_one({"_id": object_id})
         return _serialize(doc) if doc else None
 
-    def list_for_user(self, user_id, unread_only=False, page=1, per_page=20):
+    def list_for_user(self, recipient_id, unread_only=False, page=1, per_page=20):
         if page < 1 or per_page < 1:
             raise ValueError("page and per_page must be positive")
-        query = {"recipient_id": str(user_id)}
+        query = {"recipient_id": str(recipient_id)}
         if unread_only:
             query["read_at"] = None
 
@@ -214,28 +175,28 @@ class MongoNotificationDAO(NotificationStore):
             "has_next": page * per_page < total,
         }
 
-    def unread_count(self, user_id):
+    def unread_count(self, recipient_id):
         return self.col.count_documents(
-            {"recipient_id": str(user_id), "read_at": None}
+            {"recipient_id": str(recipient_id), "read_at": None}
         )
 
-    def mark_read(self, notification_id, user_id):
+    def mark_read(self, notification_id, recipient_id):
         object_id = _to_object_id(notification_id)
         if object_id is None:
             return False
         result = self.col.update_one(
             {
                 "_id": object_id,
-                "recipient_id": str(user_id),
+                "recipient_id": str(recipient_id),
                 "read_at": None,
             },
             {"$set": {"read_at": _now()}},
         )
         return result.modified_count == 1
 
-    def mark_all_read(self, user_id):
+    def mark_all_read(self, recipient_id):
         result = self.col.update_many(
-            {"recipient_id": str(user_id), "read_at": None},
+            {"recipient_id": str(recipient_id), "read_at": None},
             {"$set": {"read_at": _now()}},
         )
         return result.modified_count
@@ -246,6 +207,6 @@ def save_notification(col, event: NotificationEvent):
     return MongoNotificationDAO(collection=col).save_event(event)
 
 
-def get_user_notifications(col, user_id):
-    docs = col.find({"recipient_id": str(user_id)}).sort("created_at", DESCENDING)
+def get_user_notifications(col, recipient_id):
+    docs = col.find({"recipient_id": str(recipient_id)}).sort("created_at", DESCENDING)
     return [_serialize(doc) for doc in docs]

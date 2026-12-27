@@ -28,19 +28,19 @@ class NotificationStore(ABC):
     @abstractmethod
     def list_for_user(
         self,
-        user_id: str,
+        recipient_id: str,
         unread_only: bool = False,
         page: int = 1,
         per_page: int = 20,
     ) -> dict: ...
 
     @abstractmethod
-    def unread_count(self, user_id: str) -> int: ...
+    def unread_count(self, recipient_id: str) -> int: ...
 
     @abstractmethod
-    def mark_read(self, notification_id: str, user_id: str) -> bool: ...
+    def mark_read(self, notification_id: str, recipient_id: str) -> bool: ...
 
     @abstractmethod
-    def mark_all_read(self, user_id: str) -> int: ...
+    def mark_all_read(self, recipient_id: str) -> int: ...
 
 

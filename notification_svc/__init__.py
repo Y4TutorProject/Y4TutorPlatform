@@ -28,6 +28,7 @@ def create_app(config=None, dao=None):
     app = Flask(__name__)
     app.config.from_mapping(
         SECRET_KEY=os.getenv("NOTIFICATIONS_KEY"),
+        DASHBOARD_SHARED_SECRET=os.getenv("DASHBOARD_SHARED_SECRET"),
         SESSION_COOKIE_NAME="notification_session",
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
@@ -53,7 +54,9 @@ def create_app(config=None, dao=None):
     app.extensions["notification_dao"] = dao
     app.extensions["notification_service"] = NotificationService(dao)
 
-    CSRFProtect(app)
+    csrf = CSRFProtect(app)
+    from .app import notifications
+    csrf.exempt(notifications)
 
     @app.errorhandler(CSRFError)
     def csrf_error(error):
@@ -75,6 +78,5 @@ def create_app(config=None, dao=None):
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
-    from .app import notifications
     app.register_blueprint(notifications)
     return app
