@@ -7,6 +7,28 @@ import requests
 from flask import current_app
 
 
+def post_notification(notification_type, payload):
+    """Sign a notification payload with the dashboard secret and send it to the notification service."""
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    signature = hmac.new(
+        current_app.config["DASHBOARD_SHARED_SECRET"].encode("utf-8"),
+        body,
+        hashlib.sha256,
+    ).hexdigest()
+    response = requests.post(
+        current_app.config["NOTIFICATIONS_API_URL"].rstrip("/")
+        + f"/send_notification/{notification_type}",
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "X-Dashboard-Signature": signature,
+        },
+        timeout=5,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
 def send_new_message_notification(
     recipient_id,
     recipient_role,
@@ -34,24 +56,45 @@ def send_new_message_notification(
         "recipient_role": recipient_role,
         "actor_id": actor_id,
         "payload": {
-            "actor_name": actor_name
+            "actor_name": actor_name,
+            "link": f"/getmessages?{query}",
         },
     }
-    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-    signature = hmac.new(
-        current_app.config["DASHBOARD_SHARED_SECRET"].encode("utf-8"),
-        body,
-        hashlib.sha256,
-    ).hexdigest()
-    response = requests.post(
-        current_app.config["NOTIFICATIONS_API_URL"].rstrip("/")
-        + "/send_notification/message_new",
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "X-Dashboard-Signature": signature,
-        },
-        timeout=5,
-    )
-    response.raise_for_status()
-    return response.json()
+    return post_notification("message_new", payload)
+
+
+def send_ticket_update_notification(
+    notification_type,
+    recipient_id,
+    actor_id,
+    actor_name,
+    ticket_id,
+):
+    """Send an in-app notification to a student about their help ticket.
+
+    """
+    required_values = {
+        "recipient_id": recipient_id,
+        "actor_id": actor_id,
+        "ticket_id": ticket_id,
+    }
+    if any(not isinstance(value, str) or not value.strip()
+           for value in required_values.values()):
+        raise ValueError("Recipient, actor, and ticket details are required")
+    if not isinstance(actor_name, str) or not actor_name.strip():
+        actor_name = actor_id
+
+    ticket_payload = {
+        "actor_name": actor_name,
+        "ticket_id": ticket_id,
+    }
+    if notification_type == "ticket_updated":
+        # The updated message links back to the student's own tickets page. 
+        ticket_payload["link"] = "/help"
+    payload = {
+        "recipient_id": recipient_id,
+        "recipient_role": "student",
+        "actor_id": actor_id,
+        "payload": ticket_payload,
+    }
+    return post_notification(notification_type, payload)

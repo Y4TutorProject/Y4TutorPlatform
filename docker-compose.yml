@@ -184,7 +184,6 @@ services:
       - SESSIONS_API_URL=http://sessions_svc:5000
       - MODERATION_API_URL=http://moderation_svc:5000
       - NOTIFICATIONS_API_URL=http://notification_svc:5000
-      - DASHBOARD_SHARED_SECRET=${DASHBOARD_SHARED_SECRET}
       - SESSION_SECRET=${SESSION_SECRET}
     depends_on:
       users_svc:

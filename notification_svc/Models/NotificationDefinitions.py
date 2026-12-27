@@ -71,18 +71,15 @@ NOTIFICATION_DEFINITIONS = {
         "{student_name} accepted your tutoring proposal for {subject}.",
         frozenset({"student", "tutor"}),
     ),
-    NotificationType.TICKET_CREATED: NotificationDefinition(
-        "New ticket created",
-        "A new ticket has been created by {actor_name}. Please review and respond.",
-        frozenset({"student", "college_admin", "platform_admin"}),
-        role_bodies={
-            "student": "Your ticket has been successfully created and will be acted on soon."
-        },
-    ),
     NotificationType.COLLEGE_CREATED: NotificationDefinition(
         "New college created",
         "College: {actor_name} has been added to the platform.",
         frozenset({"platform_admin"}),
+    ),
+    NotificationType.TICKET_UPDATED: NotificationDefinition(
+        "Ticket updated",
+        "An update has been made to your ticket. View more information here: {link}",
+        frozenset({"student"}),
     ),
 }
 

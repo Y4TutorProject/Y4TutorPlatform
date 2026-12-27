@@ -42,10 +42,9 @@ class NotificationService:
             payload: Optional dictionary of template values. Supported values are
                 ``actor_name``, ``student_name``, ``tutor_name``, ``session_title``,
                 ``session_time``, ``session_date``, ``subject``, ``user_name``, and
-                ``college_name``. ``link`` is also accepted as
-                a relative notification destination and stored separately from
-                the display context. A fixed link in the notification definition
-                takes precedence. Missing template values use defaults.
+                ``college_name``. For notifications without a fixed destination,
+                ``link`` may be supplied as a relative path. Missing template
+                values use defaults.
             recipient_email: Optional address; resolved by recipient ID when omitted.
             actor_id: Optional ID of the user who triggered the notification.
 
@@ -66,19 +65,20 @@ class NotificationService:
         if not isinstance(payload, dict):
             raise ValueError("payload must be a dictionary")
         payload = dict(payload)
-        supplied_link = payload.pop("link", None)
         definition = definition_for(notification_type)
-        link = definition.link
-        if link is None:
-            link = supplied_link
-        if link is not None and (
-            not isinstance(link, str)
-            or not link.startswith("/")
-            or link.startswith("//")
-        ):
-            raise ValueError("link must be a relative path beginning with one '/'")
-        if link is not None:
-            link = urljoin(self.public_base_url, link.lstrip("/"))
+        if definition.link is not None:
+            payload.pop("link", None)
+            link = urljoin(self.public_base_url, definition.link.lstrip("/"))
+        else:
+            link = payload.pop("link", None)
+            if link is not None and (
+                not isinstance(link, str)
+                or not link.startswith("/")
+                or link.startswith("//")
+            ):
+                raise ValueError("link must be a relative path beginning with one '/'")
+            if link is not None:
+                link = urljoin(self.public_base_url, link.lstrip("/"))
 
         channels = channels_for(recipient_role, notification_type)
         if not channels:

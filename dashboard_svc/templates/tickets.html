@@ -7,7 +7,7 @@
 {% endblock %}
 {% block dashboard_content %}
 {# tickets.js loads and changes tickets. #}
-<section id="tickets" data-scope="{{ ticket_scope }}" data-college-names="{{ college_names | tojson | forceescape }}" aria-labelledby="tickets-title">
+<section id="tickets" data-scope="{{ ticket_scope }}" data-college-names="{{ college_names | tojson | forceescape }}" data-notification-csrf="{{ csrf_token() }}" aria-labelledby="tickets-title">
   <div class="tickets-heading">
     <div>
       <h1 id="tickets-title">Tickets</h1>

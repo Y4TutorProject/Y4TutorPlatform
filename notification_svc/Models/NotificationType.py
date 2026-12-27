@@ -12,5 +12,5 @@ class NotificationType(StrEnum):
     TUTORING_REQUEST = "tutor_request_created"
     TUTORING_REQUEST_PROPOSAL = "tutor_request_proposal"
     TUTORING_REQUEST_PROPOSAL_ACCEPTED = "tutor_request_proposal_accepted"
-    TICKET_CREATED = "ticket_created"
+    TICKET_UPDATED = "ticket_updated"
     COLLEGE_CREATED = "college_created"
