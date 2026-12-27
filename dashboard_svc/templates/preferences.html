@@ -91,6 +91,18 @@
         {% endfor %}
       </div>
     </fieldset>
+    <!-- select budget : €10, €15, €20 -->
+    <fieldset>
+      <legend class="visually-hidden">Your budget</legend>
+      <p class="form-label">Select your budget</p>
+      <div class="budget-grid">
+        {% for label, value in [('€10', '10'), ('€15', '15'), ('€20', '20')] %}
+        <input class="visually-hidden preference-choice-input" type="radio" name="budget" id="budget-{{ value }}" value="{{ value }}" required {% if budget == value %}checked{% endif %}>
+        <label class="budget-button" for="budget-{{ value }}">{{ label }}</label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
     <div class="profile-card-footer">
     <button class="profile-button" type="submit">{{ 'Save and continue' if onboarding else 'Save preferences' }}</button>
     {% if not onboarding %}<a class="profile-button profile-button-secondary" href="/account">Back to your account</a>{% endif %}

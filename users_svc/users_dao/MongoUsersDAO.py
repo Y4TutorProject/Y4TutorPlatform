@@ -17,8 +17,9 @@ def _current_preferences(stored):
     if not stored:
         return None
     current = dict(stored) if "styles" in stored else {
-        "styles": {key: value for key, value in stored.items() if key not in ("availability", "location")},
-        **{key: stored[key] for key in ("availability", "location") if key in stored},
+        "styles": {key: value for key, value in stored.items()
+                   if key not in ("availability", "location", "budget")},
+        **{key: stored[key] for key in ("availability", "location", "budget") if key in stored},
     }
     styles = dict(current["styles"])
     verbal = styles.pop("verbal", None)

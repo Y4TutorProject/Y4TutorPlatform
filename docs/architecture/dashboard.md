@@ -121,7 +121,7 @@ the user's session cookie and fetches a users-service CSRF token for each PUT.
 
 The route compares the submitted values with the user's saved set and calls only
 the routes for what changed: `/users/me/preferences/styles/<kind>`,
-`/availability/<kind>` or `/location/<kind>`. Changing only availability makes a
+`/availability/<kind>` or `/location/<kind>` or `/budget/<kind>`. Changing only availability makes a
 single availability call. During onboarding all three are saved. Ratings must be
 0-10, availability `morning`, `afternoon`, `evening` or `flexible`, and location
 `in_person`, `online` or `flexible`; invalid input re-renders the form with HTTP 400. Upstream errors

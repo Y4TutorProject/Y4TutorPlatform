@@ -63,6 +63,7 @@ Users (`/api/users`):
 - `PUT /users/me/preferences/styles/<role>` — saves all four style ratings.
 - `PUT /users/me/preferences/availability/<role>` — saves availability.
 - `PUT /users/me/preferences/location/<role>` — saves location.
+- `PUT /users/me/preferences/budget/<role>` — sets or clears an optional budget.
 - `POST /users/me/college` — links an administrator to their own college.
 
 POSTs and PUTs need `X-CSRFToken` from the receiving service and its session cookie.
@@ -248,8 +249,11 @@ CSRF token, and update only the current account:
 | `PUT /users/me/preferences/styles/<role>` | `{"preferences": {"visual": 5, "auditory": 3, "reading_writing": 4, "kinesthetic": 8}}` — all four scores |
 | `PUT /users/me/preferences/availability/<role>` | `{"availability": "evening"}` |
 | `PUT /users/me/preferences/location/<role>` | `{"location": "in_person"}` |
+| `PUT /users/me/preferences/budget/<role>` | `{"budget": 25.5}` to set, or `{"budget": null}` to clear |
 
-Invalid roles, values or scores return 400. The dashboard's `/preferences` form
+Budgets must be non-negative finite numbers or `null`; each is stored separately
+for learning and teaching preferences. Invalid roles, values or scores return 400.
+The dashboard's `/preferences` form
 calls these routes from the server; see [Dashboard](dashboard.md#preference-saving).
 
 The users service can save learning preference scores for an existing user:

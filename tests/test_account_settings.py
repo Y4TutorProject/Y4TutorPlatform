@@ -5,7 +5,7 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
-from dashboard.app import create_app
+from dashboard_svc.app import create_app
 
 
 @pytest.fixture

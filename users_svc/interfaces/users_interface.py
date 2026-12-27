@@ -81,6 +81,11 @@ class UsersInterface(ABC):
         pass
 
     @abstractmethod
+    def set_budget(self, user_uuid, type, budget):
+        """Save a non-negative finite budget or None and return the updated user."""
+        pass
+
+    @abstractmethod
     def log_in(self, email, password):
         """Return an active user for valid credentials, or None when authentication
         fails.
