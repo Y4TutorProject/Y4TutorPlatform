@@ -24,6 +24,9 @@ class PaymentsClient:
         """Hold the payment. Returns its details, or raises PaymentRefused if this person cannot dispute it."""
         return self._post("/internal/disputes", {"sessionId": session_id, "userId": user_id, "ticketId": ticket_id})
 
+    def answer_complaint(self, session_id, ticket_id, accept):
+        return self._post("/internal/complaints/answer", {"sessionId": session_id, "ticketId": ticket_id, "accept": accept})
+
     def resolve_dispute(self, session_id, ticket_id, outcome, refund_amount):
         return self._post("/internal/disputes/resolve", {
             "sessionId": session_id, "ticketId": ticket_id, "outcome": outcome, "refundAmount": refund_amount})

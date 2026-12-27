@@ -78,13 +78,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const student = person(payment.studentUsername, payment.studentId);
     const tutor = person(payment.tutorUsername, payment.tutorId);
     const what = payment.kind === "complaint"
-      ? `${student} reported a problem with a session with ${tutor}.`
+      ? `${student} reported a problem with a session with ${tutor}, who rejected it.`
       : `${tutor} disputes refunding ${student}, who cancelled less than 24 hours before the session.`;
-    return node("p", `${what} The ${euro(payment.amount)} payment is on hold until this ticket is resolved.`, "ticket-payment");
+    return node("p", `${what} The ${euro(payment.amount)} payment is on hold until this ticket is resolved. Both of them can read and reply to this ticket.`, "ticket-payment");
   }
 
-  function paymentOutcomeText(decision, amount) {
+  function paymentOutcomeText(decision, amount, resolution) {
     if (!decision) return "";
+    if (resolution.byTutor) return ", by the tutor accepting the complaint and refunding the student";
+    if (resolution.tutorDidNotAnswer) return " because the tutor did not answer, refunding the student";
     if (decision.outcome === "refund") return ", refunding the student in full";
     if (decision.outcome === "partial_refund") return `, refunding ${euro(decision.refundAmount)} and paying the tutor the rest of ${euro(amount)}`;
     return ", paying the tutor";
@@ -289,7 +291,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!raisedByMe) parts.push(node("h4", "Internal notes"), noteList(ticket));
     if (ticket.resolution) {
       const by = person(ticket.resolution.byUsername, ticket.resolution.byId);
-      parts.push(node("p", `${STATUS_LABELS[ticket.status]} by ${by}${outcomeText(ticket.resolution, name)}${paymentOutcomeText(ticket.resolution.payment, ticket.payment && ticket.payment.amount)} · ${when(ticket.resolution.at)}`, "ticket-outcome"));
+      parts.push(node("p", `${STATUS_LABELS[ticket.status]} by ${by}${outcomeText(ticket.resolution, name)}${paymentOutcomeText(ticket.resolution.payment, ticket.payment && ticket.payment.amount, ticket.resolution)} · ${when(ticket.resolution.at)}`, "ticket-outcome"));
       if (ticket.resolution.userMessage) parts.push(node("h4", `Message sent to ${name}`), node("p", ticket.resolution.userMessage, "text-break"));
     } else if (raisedByMe) {
       parts.push(replyForm(ticket, "Reply to platform admins"));
@@ -298,7 +300,8 @@ document.addEventListener("DOMContentLoaded", () => {
         ? "This ticket is with the college's admins. You can act on it if they escalate it."
         : "This ticket is with platform admins. You can still read it.", "ticket-outcome"));
     } else {
-      if (isHelp) parts.push(replyForm(ticket, `Reply to ${person(ticket.requesterUsername, ticket.requesterId)} (they can see this)`));
+      if (isHelp) parts.push(replyForm(ticket, ticket.payment ? "Reply to the student and tutor (they can both see this)"
+        : `Reply to ${person(ticket.requesterUsername, ticket.requesterId)} (they can see this)`));
       parts.push(actions(ticket, name));
     }
     detail.replaceChildren(...parts);

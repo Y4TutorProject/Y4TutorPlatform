@@ -286,9 +286,24 @@ holds the session's payment:
 The service asks the [payments service](payments.md#disputes) to hold the payment first, and
 only opens the ticket if it can. It returns `409` if the session cannot be disputed and `503`
 if payments did not answer. Raising it again returns the same ticket with `200`. The ticket
-goes to the requester's college admins, and has a `payment` field: `sessionId`, `kind`
-(`complaint` or `refund_dispute`), `tutorId`, `studentId` and `amount`. Admins also get each
-person's username.
+belongs to the requester's college, and has a `payment` field: `sessionId`, `kind`
+(`complaint` or `refund_dispute`), `tutorId`, `studentId`, `amount`, `stage` and `answerBy`.
+Admins also get each person's username.
+
+Both the student and the tutor can read the ticket and reply, and see each other's replies
+and the admins'. They never see notes.
+
+A complaint starts at the `tutor` stage, hidden from admins and from the ticket counts.
+The tutor answers with `POST /help-tickets/session-disputes/answer`, sending `sessionId`,
+`accept`, and a `message` when rejecting:
+
+- **Accept:** the student is refunded in full and the ticket is resolved, with
+  `resolution.byTutor`.
+- **Reject:** the message is added to the ticket and the stage becomes `admins`.
+
+If the tutor does not answer by `answerBy`, the payments worker calls
+`/internal/session-disputes/unanswered`, which resolves the ticket with
+`resolution.tutorDidNotAnswer`. A disputed refund starts at the `admins` stage.
 
 A dispute cannot be dismissed. Resolving it needs `paymentOutcome`: `refund`, `partial_refund`
 with `refundAmount` in cents, or `pay_tutor`. The payment is changed first. If payments refuses

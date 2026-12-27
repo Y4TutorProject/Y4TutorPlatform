@@ -18,7 +18,8 @@ PROPOSAL_FIELDS = ["id", "tutorId", "studentId"]
 DISPUTE_OUTCOMES = ("refund", "partial_refund", "pay_tutor")
 # What the dashboard may show about a payment.
 PUBLIC_FIELDS = ["sessionId", "status", "amount", "refundReason", "refundReviewEndsAt",
-                 "disputeEndsAt", "disputeKind", "disputeDecision", "refundedAmount"]
+                 "disputeEndsAt", "disputeKind", "disputeDecision", "refundedAmount",
+                 "complaintReviewEndsAt"]
 
 
 def make_provider(config):
@@ -46,6 +47,7 @@ def create_app(config=None, dao=None, provider=None):
         DASHBOARD_SHARED_SECRET=os.environ.get("DASHBOARD_SHARED_SECRET"),
         EVENTS_SHARED_SECRET=os.environ.get("EVENTS_SHARED_SECRET"),
         MODERATION_SHARED_SECRET=os.environ.get("MODERATION_SHARED_SECRET"),
+        MODERATION_API_URL=os.environ.get("MODERATION_API_URL"),
         SESSIONS_API_URL=os.environ.get("SESSIONS_API_URL"),
         # Turns on the routes behind the test buttons. Keep it off in deployment.
         DEV_MODE=os.environ.get("DEV_MODE", "false").lower() == "true",
@@ -183,8 +185,23 @@ def create_app(config=None, dao=None, provider=None):
         payment = dao.open_dispute(data["sessionId"], data["userId"], data["ticketId"], datetime.now(timezone.utc))
         if payment is None:
             return jsonify({"error": "This payment cannot be disputed now."}), 409
-        return jsonify({field: payment[field] for field in (
-            "sessionId", "tutorId", "studentId", "amount", "disputeKind", "disputeTicketId")}), 200
+        details = {field: payment[field] for field in (
+            "sessionId", "tutorId", "studentId", "amount", "disputeKind", "disputeTicketId")}
+        # When a complaint stops waiting for the tutor. Disputed refunds go straight to an admin.
+        return jsonify({**details, "answerBy": payment.get("complaintReviewEndsAt")}), 200
+
+    @app.route("/internal/complaints/answer", methods=["POST"])
+    def answer_complaint():
+        """The tutor's answer to a complaint, which the moderation service has checked is theirs."""
+        data = _moderation_json()
+        if data is None:
+            return jsonify({"error": "Unauthorized"}), 401
+        session_id, ticket_id, accept = data.get("sessionId"), data.get("ticketId"), data.get("accept")
+        if not isinstance(session_id, str) or not isinstance(ticket_id, str) or not isinstance(accept, bool):
+            return jsonify({"error": "sessionId, ticketId and accept are required"}), 400
+        if not dao.answer_complaint(session_id, ticket_id, accept):
+            return jsonify({"error": "This complaint is no longer waiting for the tutor."}), 409
+        return jsonify({"accepted": accept}), 200
 
     @app.route("/internal/disputes/resolve", methods=["POST"])
     def resolve_dispute():

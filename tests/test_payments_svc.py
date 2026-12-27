@@ -375,7 +375,8 @@ def test_lookup_hides_provider_details(client, dao):
     found = dashboard_post(client, "/payments/lookup", {"sessionIds": ["session-1", "other"]}).json["payments"]
     assert found == {"session-1": {"sessionId": "session-1", "status": "held", "amount": 2500,
                                    "refundReason": None, "refundReviewEndsAt": None, "disputeEndsAt": None,
-                                   "disputeKind": None, "disputeDecision": None, "refundedAmount": None}}
+                                   "disputeKind": None, "disputeDecision": None, "refundedAmount": None,
+                                   "complaintReviewEndsAt": None}}
 
 
 # Providers and settings

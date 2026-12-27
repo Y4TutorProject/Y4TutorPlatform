@@ -2831,6 +2831,61 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/moderation/help-tickets/session-disputes/answer:
+    post:
+      tags:
+      - Moderation
+      summary: Answer a complaint about your session
+      operationId: answerSessionComplaint
+      description: The tutor accepts the complaint, refunding the student in full, or rejects it with a reason, passing it to the college's admins.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sessionId:
+                  type: string
+                accept:
+                  type: boolean
+                message:
+                  type: string
+                  maxLength: 2000
+                  description: Required when rejecting.
+              required: [sessionId, accept]
+      responses:
+        '200':
+          description: The ticket after the answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No complaint about this session for this tutor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The complaint has already been answered or closed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The payments service did not answer, so nothing changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/moderation/help-tickets/{ticket_id}:
     get:
       tags:
@@ -3584,6 +3639,13 @@ components:
               type: string
             amount:
               type: integer
+            stage:
+              type: string
+              enum: [tutor, admins]
+              description: A complaint is with the tutor, and hidden from admins, until the tutor rejects it.
+            answerBy:
+              type: [string, 'null']
+              description: When an unanswered complaint refunds the student.
         canAct:
           type: boolean
           description: Whether this user can change the ticket. Left out of lists.

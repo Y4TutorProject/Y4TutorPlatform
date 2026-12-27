@@ -212,32 +212,108 @@ def dispute(client, auth, user=STUDENT, session_id="session-1", message=" The tu
     return post(client, "/help-tickets/session-disputes", {"sessionId": session_id, "message": message})
 
 
+def tutor_answers(client, auth, accept, message=None, user=TUTOR):
+    auth.user = user
+    body = {"sessionId": "session-1", "accept": accept, **({"message": message} if message is not None else {})}
+    return post(client, "/help-tickets/session-disputes/answer", body)
+
+
+def with_admins(client, auth):
+    """A complaint the tutor rejected."""
+    ticket = dispute(client, auth).json
+    assert tutor_answers(client, auth, False, "I was there the whole hour.").status_code == 200
+    return ticket
+
+
 def settle(client, auth, ticket, **body):
     auth.user = COLLEGE_ADMIN
     return post(client, f"/help-tickets/{ticket['id']}/status", {"status": "resolved", **body})
 
 
-def test_a_complaint_holds_the_payment_and_goes_to_the_college(client, auth, payments):
+def test_a_complaint_waits_for_the_tutor_before_admins_see_it(client, auth, payments):
     response = dispute(client, auth)
     assert response.status_code == 201
     ticket = response.json
     assert (ticket["subject"], ticket["level"], ticket["collegeId"]) == ("Complaint about a session", "college", "college-1")
     assert ticket["messages"][0]["text"] == "The tutor never joined."
-    assert ticket["payment"] == {"sessionId": "session-1", "kind": "complaint", "tutorId": "t1", "studentId": "s1", "amount": 2500}
+    assert ticket["payment"] == {"sessionId": "session-1", "kind": "complaint", "tutorId": "t1", "studentId": "s1",
+                                 "amount": 2500, "stage": "tutor", "answerBy": "2999-01-01T00:00:00+00:00"}
     assert payments.ticket_ids == {"session-1": ticket["id"]}
-    assert listed(client, auth, COLLEGE_ADMIN) == [ticket["id"]]
+    assert listed(client, auth, COLLEGE_ADMIN) == []
+    auth.user = COLLEGE_ADMIN
+    assert client.get(f"/help-tickets/{ticket['id']}").status_code == 404
+    assert client.get("/tickets/summary").json  # still answers
+    # The tutor can already read it, from their Help page.
+    assert listed(client, auth, TUTOR, "") == [ticket["id"]]
     # Raising it again gives back the same ticket.
     again = dispute(client, auth)
     assert (again.status_code, again.json["id"]) == (200, ticket["id"])
 
 
-def test_a_tutor_disputes_a_refund(client, auth):
+def test_tutor_accepts_the_complaint(client, auth, payments):
+    ticket = dispute(client, auth).json
+    assert tutor_answers(client, auth, True, user=STUDENT).status_code == 404  # only their tutor
+    answered = tutor_answers(client, auth, True)
+    assert answered.status_code == 200
+    assert answered.json["status"] == "resolved"
+    assert answered.json["resolution"]["byTutor"] is True
+    assert answered.json["resolution"]["payment"] == {"outcome": "refund", "refundAmount": None}
+    assert payments.decisions == [("session-1", ticket["id"], "accepted", None)]
+    assert tutor_answers(client, auth, False, "Changed my mind").status_code == 409
+
+
+def test_tutor_rejects_and_both_can_talk_to_admins(client, auth, payments):
+    ticket = dispute(client, auth).json
+    assert tutor_answers(client, auth, False).status_code == 400  # needs a reason
+    assert tutor_answers(client, auth, False, " I was there. ").status_code == 200
+    assert listed(client, auth, COLLEGE_ADMIN) == [ticket["id"]]
+    path = f"/help-tickets/{ticket['id']}"
+    auth.user = COLLEGE_ADMIN
+    detail = client.get(path).json
+    assert (detail["payment"]["stage"], detail["canAct"]) == ("admins", True)
+    assert [m["text"] for m in detail["messages"]] == ["The tutor never joined.", "I was there."]
+    post(client, path + "/notes", {"note": "Checking the call log."})
+    assert post(client, path + "/replies", {"message": "Can you both send screenshots?"}).status_code == 201
+    for person in (STUDENT, TUTOR):
+        auth.user = person
+        seen = client.get(path).json
+        assert "Can you both send screenshots?" in [m["text"] for m in seen["messages"]]
+        assert "notes" not in seen
+        assert post(client, path + "/replies", {"message": f"From {person['username']}"}).status_code == 201
+        assert post(client, path + "/status", {"status": "resolved"}).status_code == 403
+    auth.user = {**STUDENT, "id": "someone-else"}
+    assert client.get(path).status_code == 404
+
+
+def test_an_unanswered_complaint_is_closed_by_payments(client, auth):
+    from test_moderation_svc import SECRET
+    import hashlib, hmac, json
+    ticket = dispute(client, auth).json
+
+    def unanswered(ticket_id):
+        body = json.dumps({"ticketId": ticket_id}).encode()
+        return client.post("/internal/session-disputes/unanswered", data=body, content_type="application/json",
+                           headers={"X-Moderation-Signature": hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()})
+    assert client.post("/internal/session-disputes/unanswered", json={"ticketId": ticket["id"]}).status_code == 401
+    assert unanswered("missing").json == {"closed": False}
+    assert unanswered(ticket["id"]).status_code == 200
+    assert unanswered(ticket["id"]).status_code == 200
+    auth.user = STUDENT
+    closed = client.get(f"/help-tickets/{ticket['id']}").json
+    assert (closed["status"], closed["resolution"]["tutorDidNotAnswer"]) == ("resolved", True)
+    assert tutor_answers(client, auth, True).status_code == 409
+
+
+def test_a_tutor_disputes_a_refund_straight_to_admins(client, auth):
     ticket = dispute(client, auth, TUTOR).json
-    assert (ticket["subject"], ticket["payment"]["kind"]) == ("Tutor disputes a cancellation refund", "refund_dispute")
+    assert (ticket["subject"], ticket["payment"]["kind"], ticket["payment"]["stage"]) == (
+        "Tutor disputes a cancellation refund", "refund_dispute", "admins")
+    assert listed(client, auth, COLLEGE_ADMIN) == [ticket["id"]]
+    assert listed(client, auth, STUDENT, "") == [ticket["id"]]  # the student can follow it
 
 
 def test_admins_see_both_names(client, auth):
-    ticket = dispute(client, auth).json
+    ticket = with_admins(client, auth)
     auth.user = COLLEGE_ADMIN
     auth.check_reply = (200, {"user": {"username": "someone"}})
     detail = client.get(f"/help-tickets/{ticket['id']}").json
@@ -250,7 +326,16 @@ def test_admins_see_both_names(client, auth):
 def test_no_ticket_when_the_payment_cannot_be_held(client, auth, payments, problem, code):
     payments.answer = problem
     assert dispute(client, auth).status_code == code
-    assert listed(client, auth, COLLEGE_ADMIN) == []
+    assert listed(client, auth, TUTOR, "") == []
+
+
+@pytest.mark.parametrize("problem, code", [(PaymentRefused("no"), 409), (PaymentsUnavailable("down"), 503)])
+def test_the_tutor_answer_waits_for_payments(client, auth, payments, problem, code):
+    ticket = dispute(client, auth).json
+    payments.answer = problem
+    assert tutor_answers(client, auth, True).status_code == code
+    auth.user = STUDENT
+    assert client.get(f"/help-tickets/{ticket['id']}").json["payment"]["stage"] == "tutor"
 
 
 @pytest.mark.parametrize("body", [{"sessionId": ""}, {"sessionId": 5}, {"sessionId": "s", "message": " "}])
@@ -265,7 +350,8 @@ def test_accounts_without_a_college_cannot_dispute(client, auth, user):
 
 
 def test_resolving_needs_a_payment_decision(client, auth, payments):
-    ticket = dispute(client, auth).json
+    ticket = with_admins(client, auth)
+    payments.decisions.clear()
     assert settle(client, auth, ticket).status_code == 400
     assert settle(client, auth, ticket, status="dismissed").status_code == 400
     for amount in (0, 2500, "100", None):
@@ -280,9 +366,10 @@ def test_resolving_needs_a_payment_decision(client, auth, payments):
 
 @pytest.mark.parametrize("problem, code", [(PaymentRefused("no"), 409), (PaymentsUnavailable("down"), 503)])
 def test_ticket_stays_open_if_the_payment_cannot_change(client, auth, payments, problem, code):
-    ticket = dispute(client, auth).json
+    ticket = with_admins(client, auth)
     payments.answer = problem
     assert settle(client, auth, ticket, paymentOutcome="refund").status_code == code
+    auth.user = STUDENT
     assert client.get(f"/help-tickets/{ticket['id']}").json["status"] == "open"
 
 

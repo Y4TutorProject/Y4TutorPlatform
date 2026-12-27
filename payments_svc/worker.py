@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from threading import Event
 
 from payments_svc.app import create_app
+from payments_svc.moderation_client import ModerationClient, ModerationUnavailable
 from payments_svc.payouts import start_monthly_payouts
 from payments_svc.providers.PaymentProvider import PayoutRefused, ProviderError
 from payments_svc.sessions_client import SessionsClient, SessionsUnavailable
@@ -59,6 +60,20 @@ def make_refunds(dao, provider, now):
     return all_done
 
 
+def close_unanswered_complaints(dao, moderation, now):
+    """Refund the student when the tutor did not answer their complaint in time, once its ticket is closed."""
+    all_done = True
+    for payment in dao.list_unanswered_complaints(now):
+        try:
+            moderation.complaint_unanswered(payment["disputeTicketId"])
+        except ModerationUnavailable as error:
+            logger.warning("Could not close the complaint for session %s (%s)", payment["sessionId"], error)
+            all_done = False
+            continue
+        dao.complaint_unanswered(payment["sessionId"])
+    return all_done
+
+
 def save_card_fees(dao, provider):
     """Look up what Stripe charged for each payment, and when its money can be paid out."""
     all_done = True
@@ -95,16 +110,18 @@ def main():
     app = create_app()
     dao, provider = app.extensions["payments_dao"], app.extensions["payment_provider"]
     sessions = SessionsClient(app.config["SESSIONS_API_URL"], app.config["EVENTS_SHARED_SECRET"])
+    moderation = ModerationClient(app.config["MODERATION_API_URL"], app.config["MODERATION_SHARED_SECRET"])
     while not stopping.is_set():
         all_done = False
         try:
             now = datetime.now(timezone.utc)
+            closed = close_unanswered_complaints(dao, moderation, now)
             booked = book_paid_sessions(dao, sessions)
             refunded = make_refunds(dao, provider, now)
             dao.end_dispute_periods(now)
             fees_saved = save_card_fees(dao, provider)
             started = start_monthly_payouts(dao, provider, now)
-            all_done = send_payouts(dao, provider, now) and booked and refunded and fees_saved and started
+            all_done = send_payouts(dao, provider, now) and booked and refunded and fees_saved and started and closed
         except Exception as error:
             logger.error("Payments worker could not finish (%s).", type(error).__name__)
         stopping.wait(2 if all_done else 15)

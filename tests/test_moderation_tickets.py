@@ -57,7 +57,14 @@ class FakePayments:
             raise self.answer
         kind = "refund_dispute" if user_id == "t1" else "complaint"
         return {"sessionId": session_id, "tutorId": "t1", "studentId": "s1", "amount": 2500, "disputeKind": kind,
-                "disputeTicketId": self.ticket_ids.setdefault(session_id, ticket_id)}
+                "disputeTicketId": self.ticket_ids.setdefault(session_id, ticket_id),
+                "answerBy": "2999-01-01T00:00:00+00:00" if kind == "complaint" else None}
+
+    def answer_complaint(self, session_id, ticket_id, accept):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        self.decisions.append((session_id, ticket_id, "accepted" if accept else "rejected", None))
+        return {"accepted": accept}
 
     def resolve_dispute(self, session_id, ticket_id, outcome, refund_amount):
         if isinstance(self.answer, Exception):

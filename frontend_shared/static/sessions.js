@@ -33,17 +33,22 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // Disputes are help tickets in the moderation service, which checks the users CSRF token.
-  async function dispute(path, message) {
+  async function moderation(route, body) {
     const { csrf_token: token } = await requestJSON("/api/users/auth/csrf");
-    return requestJSON("/api/moderation/help-tickets/session-disputes", {
+    return requestJSON("/api/moderation/help-tickets/session-disputes" + route, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRFToken": token },
-      body: JSON.stringify({ sessionId: decodeURIComponent(path), message }),
+      body: JSON.stringify(body),
     });
   }
+  const dispute = (path, message) => moderation("", { sessionId: decodeURIComponent(path), message });
+  const answer = (path, accept, message) => moderation("/answer", { sessionId: decodeURIComponent(path), accept, message });
 
   // What an admin decided about a disputed payment, or "".
-  function decisionText(payment) {
+  function decisionText(payment, tutor) {
+    const reason = payment && payment.refundReason;
+    if (reason === "complaint_accepted") return tutor ? "You accepted the student's complaint." : "Your tutor accepted your complaint.";
+    if (reason === "complaint_unanswered") return tutor ? "You did not answer the student's complaint in time." : "Your tutor did not answer your complaint in time.";
     const decision = payment && payment.disputeDecision;
     if (!decision) return "";
     if (decision.outcome === "refund") return "An admin decided the student is refunded in full.";
@@ -60,7 +65,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const refund = {
       refund_pending: ["Refunding", "refund", "The refund is being made.", []],
       refunded: ["Refunded", "refund", tutor ? "The student was refunded." : "Your payment was refunded. It can take a few days to reach your account.", []],
-      disputed: ["Refund disputed", "disputed", "The tutor disputed the refund. The payment is on hold until an admin decides.", []],
+      disputed: ["Refund disputed", "disputed", "The tutor disputed the refund. The payment is on hold until an admin decides. You can follow it and reply on the Help page.", []],
     }[payment];
 
     if (item.session && item.session.status === "booked") {
@@ -73,10 +78,17 @@ document.addEventListener("DOMContentLoaded", () => {
         ...(testButtons ? [{ label: "Test: complete now", run: () => send(`/sessions/${path}/test-complete`) }] : [])]];
     }
     if (item.session && item.session.status === "completed") {
-      const decided = decisionText(item.payment);
+      const decided = decisionText(item.payment, tutor);
+      if (payment === "complaint_review") {
+        const until = when(item.payment.complaintReviewEndsAt);
+        if (!tutor) return ["On hold", "disputed", `You reported a problem. Your tutor has until ${until} to accept it and refund you, or pass it to an admin. If they do not answer, you are refunded.`, []];
+        return ["On hold", "disputed", `The student reported a problem with this session. You can read it on the Help page. Accept it to refund them in full, or reject it to pass it to an admin. If you do not answer by ${until}, the student is refunded.`, [
+          { label: "Accept and refund", question: `Refund the student ${euro(item.price)} in full?`, run: () => answer(path, true) },
+          { label: "Reject", asksText: "Why do you disagree? An admin will read this, and the student will see it too.",
+            sendLabel: "Send to admins", run: message => answer(path, false, message) }]];
+      }
       if (payment === "disputed") {
-        return ["On hold", "disputed", tutor ? "The student reported a problem with this session. The payment is on hold until an admin decides."
-          : "You reported a problem. The payment is on hold until an admin decides. You can follow it on the Help page.", []];
+        return ["On hold", "disputed", `${tutor ? "You rejected the student's complaint" : "Your tutor rejected your complaint"}, so an admin will decide. The payment is on hold until then. You can follow it and reply on the Help page.`, []];
       }
       if (refund) return [refund[0], refund[1], `${decided} ${refund[2]}`.trim(), []];
       if (payment === "partial_refund_pending") return ["Completed", "refund", `${decided} The refund is being made.`, []];
@@ -105,7 +117,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (item.session) {
       const [label, style, text] = refund || ["Cancelled", "", ""];
       const by = { admin: "Cancelled by an admin.", tutor: "Cancelled by the tutor.", student: "Cancelled by the student." }[item.session.cancelledBy] || "";
-      return [label, style, `${by} ${decisionText(item.payment) || text}`.trim(), []];
+      return [label, style, `${by} ${decisionText(item.payment, tutor) || text}`.trim(), []];
     }
     if (refund) return [refund[0], refund[1], `This session could not be booked. ${refund[2]}`, []];
     if (payment !== "awaiting_payment") return ["Confirming", "waiting", "Payment received. The session is being booked.", []];
@@ -200,6 +212,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const busy = sessions.some(item => {
         const payment = item.payment && item.payment.status;
         return payment === "confirming" || payment === "refund_pending" || payment === "partial_refund_pending"
+          || (payment === "complaint_review" && new Date(item.payment.complaintReviewEndsAt) <= new Date())
           || (payment === "held" && (!item.session || item.session.status === "cancelled"
             || (item.session.status === "completed" && !item.payment.disputeEndsAt)));
       });

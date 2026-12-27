@@ -221,7 +221,8 @@ async function openDispute(ticket = DISPUTE, answers = []) {
 test('a dispute shows the held payment and cannot be dismissed', async () => {
   const { document } = await openDispute();
   assert.match(document.getElementById('ticket-detail').textContent,
-    /student reported a problem with a session with tutor\. The €25\.00 payment is on hold/);
+    /student reported a problem with a session with tutor, who rejected it\. The €25\.00 payment is on hold.*Both of them can read and reply/);
+  assert.match(document.getElementById('ticket-detail').textContent, /Reply to the student and tutor/);
   const labels = [...document.querySelectorAll('#ticket-detail button')].map(button => button.textContent);
   assert.ok(labels.includes('Resolve'));
   assert.ok(!labels.includes('Dismiss'));

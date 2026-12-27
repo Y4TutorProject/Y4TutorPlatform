@@ -1,11 +1,13 @@
 import os
 from datetime import datetime, timedelta
 
+from payments_svc.refund_policy import REVIEW_TIME
+
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.errors import DuplicateKeyError
 
 # Payments the tutor may still be paid for, which need their card fee for the payout.
-OWED_STATUSES = ["held", "payout_due", "refund_review", "disputed", "partial_refund_pending"]
+OWED_STATUSES = ["held", "payout_due", "refund_review", "complaint_review", "disputed", "partial_refund_pending"]
 CHECKOUT_TIME = timedelta(minutes=60)
 # Stripe needs a new checkout to stay open for at least 30 minutes.
 MIN_CHECKOUT_TIME = timedelta(minutes=31)
@@ -131,23 +133,48 @@ class MongoPaymentsDAO:
     def open_dispute(self, session_id, user_id, ticket_id, now):
         """Hold the payment for an admin. Returns it, or None if this person cannot dispute it.
 
-        A student can complain about a completed session during its dispute period. A tutor can
-        dispute the refund for a late cancellation. Asking again returns the dispute already open.
+        A student can complain about a completed session during its dispute period. The tutor
+        then has 24 hours to accept it, which refunds the student, or reject it, which passes it
+        to an admin. A tutor can dispute the refund for a late cancellation, which goes straight
+        to an admin. Asking again returns the dispute already open.
         """
         found = self.payments.find_one({"sessionId": session_id}, {"_id": 0})
         if found is None:
             return None
-        if found["status"] == "disputed":
+        if found["status"] in ("disputed", "complaint_review"):
             return found if found.get("disputeOpenedBy") == user_id else None
-        complaint = {"studentId": user_id, "status": "held", "sessionStatus": "completed",
-                     "disputeEndsAt": {"$gt": timestamp(now)}}
-        refund = {"tutorId": user_id, "status": "refund_review"}
-        for kind, rule in (("complaint", complaint), ("refund_dispute", refund)):
+        complaint = ({"studentId": user_id, "status": "held", "sessionStatus": "completed",
+                      "disputeEndsAt": {"$gt": timestamp(now)}},
+                     {"status": "complaint_review", "complaintReviewEndsAt": timestamp(now + REVIEW_TIME)})
+        refund = ({"tutorId": user_id, "status": "refund_review"}, {"status": "disputed"})
+        for kind, (rule, changes) in (("complaint", complaint), ("refund_dispute", refund)):
             if self.payments.update_one({"sessionId": session_id, **rule}, {"$set": {
-                    "status": "disputed", "disputeKind": kind, "disputeTicketId": ticket_id,
+                    **changes, "disputeKind": kind, "disputeTicketId": ticket_id,
                     "disputeOpenedBy": user_id, "disputedAt": timestamp(now)}}).modified_count == 1:
                 return self.payments.find_one({"sessionId": session_id}, {"_id": 0})
         return None
+
+    def answer_complaint(self, session_id, ticket_id, accept):
+        """The tutor accepts, refunding the student in full, or rejects, passing it to an admin.
+
+        Returns whether that answer was made, including by an earlier request.
+        """
+        changes = {"status": "refund_pending", "refundReason": "complaint_accepted"} if accept else {"status": "disputed"}
+        if self.payments.update_one({"sessionId": session_id, "disputeTicketId": ticket_id, "status": "complaint_review"},
+                                    {"$set": changes}).modified_count == 1:
+            return True
+        found = self.payments.find_one({"sessionId": session_id, "disputeTicketId": ticket_id}) or {}
+        if accept:
+            return found.get("refundReason") == "complaint_accepted"
+        return found.get("status") == "disputed" or found.get("disputeDecision") is not None
+
+    def list_unanswered_complaints(self, now):
+        return list(self.payments.find(
+            {"status": "complaint_review", "complaintReviewEndsAt": {"$lte": timestamp(now)}}, {"_id": 0}))
+
+    def complaint_unanswered(self, session_id):
+        """The tutor did not answer in time, so the student is refunded."""
+        self._move(session_id, ["complaint_review"], "refund_pending", refundReason="complaint_unanswered")
 
     def resolve_dispute(self, session_id, ticket_id, outcome, refund_amount, now):
         """Carry out an admin's decision. Returns whether it was made, including by an earlier request."""

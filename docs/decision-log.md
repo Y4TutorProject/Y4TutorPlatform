@@ -366,10 +366,10 @@ These entries record implemented decisions. Reasons and alternatives were writte
 
 **Date:** 2026-12-27
 
-**Decision:** A student can report a problem with a session during its 24-hour dispute period, and a tutor can dispute a late cancellation's refund. Either opens a help ticket for the college's admins and holds the payment until it is resolved. Resolving it means choosing to refund the student in full, refund part of the price and pay the tutor the rest, or pay the tutor straight away. It cannot be dismissed.
+**Decision:** A student can report a problem with a session during its 24-hour dispute period. The tutor can accept it, refunding the student, or reject it, passing it to the college's admins. If the tutor does not answer within 24 hours, the student is refunded. A tutor can also dispute a late cancellation's refund, which goes straight to admins. Each dispute is a help ticket that both people can read and reply to, and the payment is held until it is settled. Resolving it means choosing to refund the student in full, refund part of the price and pay the tutor the rest, or pay the tutor straight away. It cannot be dismissed.
 
-**Why:** Admins already work on help tickets, with replies, notes and escalation. Holding the payment before the ticket opens means money cannot leave while a problem is being looked into. Once an admin has decided for the tutor, waiting out the rest of the dispute period would only delay their pay.
+**Why:** Many complaints can be settled between the two people, so admins only see the ones the tutor disagrees with. Admins already work on help tickets, with replies, notes and escalation. Holding the payment before the ticket opens means money cannot leave while a problem is being looked into. Once an admin has decided for the tutor, waiting out the rest of the dispute period would only delay their pay.
 
 **Other options:** A separate disputes queue in the payments service, resuming the dispute period after a decision for the tutor, or only allowing full refunds.
 
-**Trade-off:** Moderation and payments must both be running to open or settle a dispute. The other person in the session cannot read or reply to the ticket. Stripe keeps its card fee on a partial refund, so it comes out of what is split. Stripe chargebacks are left for later.
+**Trade-off:** Moderation and payments must both be running to open, answer or settle a dispute. Stripe keeps its card fee on a partial refund, so it comes out of what is split. Stripe chargebacks are left for later.

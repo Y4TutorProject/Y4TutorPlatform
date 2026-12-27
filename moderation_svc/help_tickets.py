@@ -57,6 +57,8 @@ def register_help_ticket_routes(app, dao, auth, payments):
 
     def _can_act(user, ticket):
         """Whether this admin works on the ticket. Escalated tickets are read-only for colleges."""
+        if _with_tutor(ticket):
+            return False
         if ticket.level == TicketLevel.PLATFORM:
             return _is_platform_admin(user)
         return _is_admin_of(user, ticket)
@@ -69,12 +71,23 @@ def register_help_ticket_routes(app, dao, auth, payments):
         """Platform admins see every ticket. A college keeps sight of ones it escalated, but a ticket
         its own admin raised is only seen as the requester, without notes.
         """
+        if _with_tutor(ticket):
+            return False
         return _is_platform_admin(user) or _can_act(user, ticket) or (ticket.escalatedAt is not None and _is_admin_of(user, ticket))
 
+    def _is_party(user, ticket):
+        """The person who raised it, or for a session dispute either person in the session."""
+        return ticket.requesterId == user["id"] or bool(
+            ticket.payment and user["id"] in (ticket.payment["tutorId"], ticket.payment["studentId"]))
+
+    def _with_tutor(ticket):
+        """A complaint the tutor has not answered yet. Admins do not see it until they reject it."""
+        return bool(ticket.payment and ticket.payment.get("stage") == "tutor")
+
     def _find(user, ticket_id):
-        """The ticket, if this user raised it or sees it as an admin."""
+        """The ticket, if this user is part of it or sees it as an admin."""
         ticket = dao.get_help_ticket(ticket_id)
-        if ticket and (ticket.requesterId == user["id"] or _sees_as_admin(user, ticket)):
+        if ticket and (_is_party(user, ticket) or _sees_as_admin(user, ticket)):
             return ticket
         return None
 
@@ -186,8 +199,8 @@ def register_help_ticket_routes(app, dao, auth, payments):
         existing = dao.get_help_ticket(payment["disputeTicketId"])
         if existing:
             return jsonify(_detail(user, existing)), 200
-        now = _now()
         complaint = payment["disputeKind"] == "complaint"
+        now = _now()
         ticket = HelpTicket({
             "id": payment["disputeTicketId"],
             "requesterId": user["id"],
@@ -198,12 +211,64 @@ def register_help_ticket_routes(app, dao, auth, payments):
             "status": TicketStatus.OPEN.value,
             "messages": [{**_entry(user, text, now), "fromAdmin": False}],
             "payment": {"sessionId": session_id, "kind": payment["disputeKind"], "tutorId": payment["tutorId"],
-                        "studentId": payment["studentId"], "amount": payment["amount"]},
+                        "studentId": payment["studentId"], "amount": payment["amount"],
+                        "stage": "tutor" if complaint else "admins", "answerBy": payment.get("answerBy")},
             "createdAt": now,
             "updatedAt": now,
         })
         dao.add_help_ticket(ticket)
         return jsonify(_detail(user, ticket)), 201
+
+    @app.route('/help-tickets/session-disputes/answer', methods=['POST'])
+    def answer_complaint():
+        """The tutor accepts a complaint, refunding the student in full, or rejects it with a reason for the admins."""
+        user = _user(write=True)
+        data = request.get_json(silent=True)
+        session_id = data.get("sessionId") if isinstance(data, dict) else None
+        accept = data.get("accept") if isinstance(data, dict) else None
+        if not isinstance(session_id, str) or not isinstance(accept, bool):
+            return jsonify({"error": "sessionId and accept are required"}), 400
+        text, error = _text(data, "message", MAX_MESSAGE_LENGTH, required=not accept)
+        if error:
+            return jsonify({"error": error}), 400
+        ticket = dao.find_session_complaint(session_id)
+        if ticket is None or ticket.payment["tutorId"] != user["id"]:
+            return _not_found()
+        if not _with_tutor(ticket) or ticket.status not in ACTIVE_STATUSES:
+            return jsonify({"error": "This complaint has already been answered."}), 409
+        try:
+            payments.answer_complaint(session_id, ticket.id, accept)
+        except PaymentRefused:
+            return jsonify({"error": "This complaint has already been answered."}), 409
+        except PaymentsUnavailable as problem:
+            app.logger.warning("Answering a complaint failed (%s)", problem)
+            return jsonify({"error": "Disputes are unavailable right now. Try again soon."}), 503
+        now = _now()
+        stage = {**ticket.payment, "stage": "admins"}
+        if accept:
+            changes = {"payment": stage, "status": TicketStatus.RESOLVED.value, "updatedAt": now, "resolution": {
+                "byId": user["id"], "byUsername": user.get("username"), "at": now, "byTutor": True,
+                "payment": {"outcome": "refund", "refundAmount": None}}}
+        else:
+            changes = {"payment": stage, "updatedAt": now}
+        message = {**_entry(user, text, now), "fromAdmin": False} if text else None
+        return _save(user, ticket, changes, message=message)
+
+    @app.route('/internal/session-disputes/unanswered', methods=['POST'])
+    def complaint_unanswered():
+        """Payments closes a complaint the tutor did not answer in 24 hours, then refunds the student."""
+        data = request.get_json(silent=True)
+        ticket = dao.get_help_ticket(data.get("ticketId")) if isinstance(data, dict) and isinstance(data.get("ticketId"), str) else None
+        if ticket is None or not ticket.payment:
+            # A ticket that was never saved has nothing to close, so the student can still be refunded.
+            return jsonify({"closed": False}), 200
+        if _with_tutor(ticket) and ticket.status in ACTIVE_STATUSES:
+            now = _now()
+            dao.update_help_ticket(ticket, {
+                "payment": {**ticket.payment, "stage": "admins"}, "status": TicketStatus.RESOLVED.value, "updatedAt": now,
+                "resolution": {"byId": None, "byUsername": None, "at": now, "tutorDidNotAnswer": True,
+                               "payment": {"outcome": "refund", "refundAmount": None}}})
+        return jsonify({"closed": True}), 200
 
     @app.route('/help-tickets', methods=['GET'])
     def list_help_tickets():
@@ -216,7 +281,7 @@ def register_help_ticket_routes(app, dao, auth, payments):
         if status is not None and status not in {s.value for s in TicketStatus}:
             return jsonify({"error": f"status must be one of: {', '.join(s.value for s in TicketStatus)}"}), 400
         if view == "mine":
-            query = {"requesterId": user["id"]}
+            query = {"$or": [{"requesterId": user["id"]}, {"payment.tutorId": user["id"]}, {"payment.studentId": user["id"]}]}
         elif _is_platform_admin(user):
             query = {}
         elif _is_college_admin(user):
@@ -225,6 +290,8 @@ def register_help_ticket_routes(app, dao, auth, payments):
                              {"requesterId": user["id"]}]}
         else:
             raise AuthenticationError("Administrator access required.", 403)
+        if view == "queue":
+            query = {"$and": [query, {"payment.stage": {"$ne": "tutor"}}]}
         if status is not None:
             query["status"] = status
         return jsonify({"tickets": [
@@ -246,7 +313,7 @@ def register_help_ticket_routes(app, dao, auth, payments):
         ticket = _find(user, ticket_id)
         if ticket is None:
             return _not_found()
-        is_requester = ticket.requesterId == user["id"]
+        is_requester = _is_party(user, ticket)
         if not is_requester and not _can_act(user, ticket):
             return jsonify({"error": "Only the admins handling this ticket can reply"}), 403
         if ticket.status not in ACTIVE_STATUSES:

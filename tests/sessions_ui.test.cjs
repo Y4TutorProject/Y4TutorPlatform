@@ -205,10 +205,33 @@ test('a student can report a problem during the dispute period', async () => {
   assert.deepEqual((await load([done({ status: 'held', disputeEndsAt: hours(-1) })])).labels(), []);
 });
 
+test('the tutor accepts or rejects a complaint', async () => {
+  const review = { status: 'complaint_review', complaintReviewEndsAt: hours(20) };
+  const student = await load([done(review)]);
+  assert.match(student.text(), /Your tutor has until .* If they do not answer, you are refunded/);
+  assert.deepEqual(student.labels(), []);
+
+  const tutor = await load([done(review, 'tutor')], { role: 'tutor' });
+  assert.match(tutor.text(), /read it on the Help page/);
+  assert.deepEqual(tutor.labels(), ['Accept and refund', 'Reject']);
+  await tutor.click('Accept and refund');
+  assert.match(tutor.questions[0], /Refund the student €25\.00 in full/);
+  assert.deepEqual(tutor.posts[0], { url: '/api/moderation/help-tickets/session-disputes/answer', token: 'users-token',
+    body: { sessionId: 'p1', accept: true } });
+
+  const rejecting = await load([done(review, 'tutor')], { role: 'tutor' });
+  await rejecting.click('Reject');
+  rejecting.document.querySelector('.session-message textarea').value = 'I was there.';
+  await rejecting.click('Send to admins');
+  assert.deepEqual(rejecting.posts[0].body, { sessionId: 'p1', accept: false, message: 'I was there.' });
+});
+
 test('a dispute and its outcome are explained to both people', async () => {
   for (const [payment, role, expected] of [
-    [{ status: 'disputed', disputeKind: 'complaint' }, 'student', /You reported a problem.*Help page/],
-    [{ status: 'disputed', disputeKind: 'complaint' }, 'tutor', /The student reported a problem/],
+    [{ status: 'disputed', disputeKind: 'complaint' }, 'student', /Your tutor rejected your complaint, so an admin will decide.*reply on the Help page/],
+    [{ status: 'disputed', disputeKind: 'complaint' }, 'tutor', /You rejected the student's complaint/],
+    [{ status: 'refunded', refundReason: 'complaint_accepted' }, 'student', /Your tutor accepted your complaint\. Your payment was refunded/],
+    [{ status: 'refund_pending', refundReason: 'complaint_unanswered' }, 'tutor', /You did not answer the student's complaint in time/],
     [{ status: 'refunded', disputeDecision: { outcome: 'refund' } }, 'student', /refunded in full\. Your payment was refunded/],
     [{ status: 'partial_refund_pending', disputeDecision: { outcome: 'partial_refund', refundAmount: 1000 } }, 'tutor', /refunded €10\.00 and the tutor is paid the rest\. The refund is being made/],
     [{ status: 'payout_due', disputeDecision: { outcome: 'pay_tutor' } }, 'tutor', /the tutor is paid\. See Payouts/],

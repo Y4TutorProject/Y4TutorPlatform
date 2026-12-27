@@ -26,7 +26,9 @@ stateDiagram-v2
     held --> refund_review: Student cancelled late
     refund_review --> refund_pending: Tutor accepts or does not answer
     refund_review --> disputed: Tutor disputes
-    held --> disputed: Student reports a problem
+    held --> complaint_review: Student reports a problem
+    complaint_review --> refund_pending: Tutor accepts or does not answer
+    complaint_review --> disputed: Tutor rejects
     disputed --> refund_pending: Admin refunds in full
     disputed --> partial_refund_pending: Admin refunds part
     partial_refund_pending --> payout_due: Part refunded
@@ -58,15 +60,19 @@ time, saved as `disputeEndsAt`. The worker then marks it `payout_due`.
 
 ## Disputes
 
-A payment is held, with status `disputed`, while an admin looks into it:
+Both kinds of dispute hold the payment, and the
+[moderation service](moderation.md#session-disputes) opens a help ticket for each. It calls
+`/internal/disputes`, which saves the ticket's ID as `disputeTicketId`.
 
 - **Complaint:** a student selects **Report a problem** on a completed session during its
-  dispute period.
-- **Disputed refund:** a tutor disputes the refund after a student cancels late.
+  dispute period. The payment becomes `complaint_review`, and the tutor has 24 hours
+  (`complaintReviewEndsAt`) to answer through `/internal/complaints/answer`. Accepting refunds
+  the student in full. Rejecting makes it `disputed`, for an admin. If the tutor does not
+  answer, the worker asks moderation to close the ticket, then refunds the student.
+- **Disputed refund:** a tutor disputes the refund after a student cancels late. It goes
+  straight to `disputed`.
 
-Either way the [moderation service](moderation.md#session-disputes) opens a help ticket and
-calls `/internal/disputes`, which saves the ticket's ID as `disputeTicketId`. Nothing moves
-the payment on until the ticket is resolved. When it is, the admin chooses one of:
+Nothing moves a `disputed` payment on until an admin resolves the ticket, choosing one of:
 
 | Outcome | What happens |
 |---|---|
@@ -131,6 +137,7 @@ payout, so the tutor is not paid twice.
 | `POST` | `/payments/lookup` | Dashboard | `200` with the payments for `sessionIds` |
 | `POST` | `/refund-reviews` | Dashboard | `200` when the tutor accepts, or `409` if this tutor has no refund to answer |
 | `POST` | `/internal/disputes` | Moderation | `200` with the payment held, or `409` if this person cannot dispute it now |
+| `POST` | `/internal/complaints/answer` | Moderation | `200` with the tutor's answer, or `409` if the complaint is not waiting for them |
 | `POST` | `/internal/disputes/resolve` | Moderation | `200`, `400` if the outcome or refund is invalid, or `409` if it was not disputed or was decided differently |
 | `POST` | `/payouts/summary` | Dashboard | `200` with what the tutor is owed and their past payouts |
 | `POST` | `/payouts/account-link` | Dashboard | `200` with Stripe's page for the tutor's details, or `502` |
@@ -197,8 +204,8 @@ Connection to `payments_db`.
 DASHBOARD_SHARED_SECRET
 Checks requests from the dashboard.
 
-MODERATION_SHARED_SECRET
-Checks requests from the moderation service to hold and release disputed payments.
+MODERATION_SHARED_SECRET, MODERATION_API_URL
+For requests to and from the moderation service about disputes.
 
 EVENTS_SHARED_SECRET, SESSIONS_API_URL
 For checking session events and booking paid sessions.
