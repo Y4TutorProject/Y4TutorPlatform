@@ -75,6 +75,7 @@ services:
       - MONGO_COLLECTION_NAME=users
       - LMS_API_URL=http://lms_svc:5000
       - COLLEGE_SYNC_TOKEN=${COLLEGE_SYNC_TOKEN:-}
+      - NOTIFICATION_USER_LOOKUP_TOKEN=${NOTIFICATION_USER_LOOKUP_TOKEN:-}
     depends_on:
       users_db:
         condition: service_healthy
@@ -297,6 +298,9 @@ services:
       - MAIL_FROM=${MAIL_FROM:-no-reply@tutorplatform.com}
       - NOTIFICATIONS_KEY=${NOTIFICATIONS_KEY:-}
       - DASHBOARD_SHARED_SECRET=${DASHBOARD_SHARED_SECRET}
+      - USERS_API_URL=http://users_svc:5000
+      - NOTIFICATION_USER_LOOKUP_TOKEN=${NOTIFICATION_USER_LOOKUP_TOKEN:-}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8080}
 
 # DATABASES
 
