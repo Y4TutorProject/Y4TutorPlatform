@@ -11,6 +11,7 @@ Set these in `.env`, then run `docker compose up -d --build`:
 - `SESSION_COOKIE_SECURE=false` for local HTTP; `true` with HTTPS.
 - `PUBLIC_BASE_URL=http://localhost:8080` for verification links.
 - `COLLEGE_SYNC_TOKEN`: the same service token used by the college, LMS and sessions services.
+- `NOTIFICATION_USER_LOOKUP_TOKEN`: a separate token shared with the notification service for internal email lookups.
 - `LMS_API_URL`: the internal LMS API base URL; Compose sets `http://lms_svc:5000`.
 
 Generate a secret with:

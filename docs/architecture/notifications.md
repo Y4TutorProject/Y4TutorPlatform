@@ -32,7 +32,7 @@ Caller / future dashboard API
 ## Data-layer files
 
 - `Models/NotificationType.py` defines the supported notification type values.
-- `Models/NotificationDefinitions.py` is the single source for each type's roles, delivery channels, and title/body templates. `build_notification_content(type, payload)` formats available context and supplies defaults.
+- `Models/NotificationDefinitions.py` is the single source for each type's roles, delivery channels, title/body templates, and optional fixed link. A fixed link takes precedence over a payload link. `build_notification_content(type, payload)` formats available context and supplies defaults.
 - `Models/NotificationBody.py` and `Models/NotificationPolicy.py` remain thin compatibility exports for the renderer and channel lookup.
 - `Models/NotificationEvent.py` describes one notification event for one recipient. It validates its identifiers, type, role, and data fields. `actor_id` identifies who triggered it; it may be null for system-generated notifications.
 - `Models/NotificationStore.py` defines the storage contract independently of MongoDB.
@@ -100,9 +100,9 @@ service.send_notification(
 )
 ```
 
-`recipient_email` is separate from the template payload and is required only for notification types whose definition enables email. Online-presence-based email suppression is not implemented yet; enabled email is sent regardless of whether the recipient is online.
+`recipient_email` is separate from the template payload. When email is enabled and no address is supplied, the notification service looks it up by recipient ID using a private users-service endpoint. Configure the same non-empty `NOTIFICATION_USER_LOOKUP_TOKEN` on both services; the public profile does not expose email. Online-presence-based email suppression is not implemented yet; enabled email is sent regardless of whether the recipient is online.
 
-New-message notifications are currently in-app only. After the messaging socket acknowledges that a message was persisted, the browser calls the authenticated dashboard callback. The dashboard verifies the chat against the messaging service, looks up the other participant's role, and signs the request to the notification service. It does not send the message text or require the participant's email.
+New-message notifications are sent both in-app and by email. They always link to `/messages` on `PUBLIC_BASE_URL`, regardless of a supplied payload link. After the messaging socket acknowledges that a text message was persisted, the browser calls the authenticated dashboard callback. The dashboard verifies the chat against the messaging service, looks up the other participant's role, and signs the request to the notification service. It does not send the message text or require the participant's email. The callback is best-effort; delivery is not retried if the browser closes or a service is unavailable.
 
 `save_event()` inserts a separate unread notification for each event. Event-based documents store the type, actor, template payload, link, and read metadata; they do not store the rendered title or body. The `Notification` object generates those display strings from the type and payload when documents are fetched.
 
@@ -117,7 +117,7 @@ MongoDB stores its generated identifier as `_id`; the `Notification` object expo
 | `actor_id` | User who caused the event, or `null` for system events |
 | `type` | A value from `NotificationType` |
 | `title`, `body` | Display text generated from type and payload when an event-based notification is serialized. Direct `create_many()` records retain their supplied text. |
-| `link` | Optional relative destination path |
+| `link` | Optional destination URL, prefixed with `PUBLIC_BASE_URL` for event-based notifications |
 | `payload` | Stored display context derived from the event's named fields |
 | `read_at` | UTC timestamp when read; `null` means unread |
 | `created_at` | UTC creation timestamp |
