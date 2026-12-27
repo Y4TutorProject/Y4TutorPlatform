@@ -10,6 +10,8 @@ class Session:
         self.endTime: str = sessionData['endTime']
         self.status: SessionStatus = SessionStatus(sessionData['status'])
         self.price: int = sessionData['price'] ## price in cents
+        self.cancelledBy: str | None = sessionData.get('cancelledBy')  # student, tutor or admin
+        self.cancelledAt: str | None = sessionData.get('cancelledAt')
 
     def to_dict(self):
         return {
@@ -21,4 +23,6 @@ class Session:
             "endTime": self.endTime,
             "status": self.status.value,  # store the string, not the Enum
             "price": self.price,
+            "cancelledBy": self.cancelledBy,
+            "cancelledAt": self.cancelledAt,
         }

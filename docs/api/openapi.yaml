@@ -975,13 +975,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '503':
           $ref: '#/components/responses/Unavailable'
-  /api/sessions/sessions:
+  /api/sessions/proposals:
     post:
       tags: [Sessions]
-      summary: Create a booked session
-      operationId: createSession
-      description: Called by dashboard_svc, not by browsers. The body must be signed with the shared
-        dashboard secret. Sends a session.booked event to payments.
+      summary: Request a session
+      operationId: createSessionProposal
+      description: Called by dashboard_svc for a student. It has no price until the tutor accepts.
       security:
       - DashboardSignature: []
       requestBody:
@@ -989,17 +988,16 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SessionCreate'
+              $ref: '#/components/schemas/SessionProposalCreate'
       responses:
         '201':
-          description: Session created with status booked.
+          description: Request saved.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Session'
+                $ref: '#/components/schemas/SessionProposal'
         '400':
-          description: A field is missing, tutorId and studentId match, or price is not a whole number of
-            cents.
+          description: A field is missing or invalid.
           content:
             application/json:
               schema:
@@ -1011,13 +1009,294 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The student is suspended, banned or unknown.
+          description: The student cannot book sessions.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: The tutor is suspended, banned, removed or unknown.
+          description: The tutor is not available for booking.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The users service could not check the accounts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sessions/proposals/{session_id}:
+    get:
+      tags: [Sessions]
+      summary: Get a session request
+      operationId: getSessionProposal
+      description: Called by dashboard_svc. Sign the empty request body with the shared dashboard secret.
+      security:
+      - DashboardSignature: []
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: The request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionProposal'
+        '401':
+          description: Missing or invalid dashboard signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sessions/proposals/{session_id}/accept:
+    post:
+      tags: [Sessions]
+      summary: Accept a session request
+      operationId: acceptSessionProposal
+      description: Called by dashboard_svc for the tutor. Sets the price, which cannot change afterwards.
+      security:
+      - DashboardSignature: []
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, price]
+              properties:
+                userId:
+                  type: string
+                price:
+                  $ref: '#/components/schemas/SessionPrice'
+      responses:
+        '200':
+          description: Accepted. The student can now pay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionProposal'
+        '400':
+          description: The price is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid dashboard signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: This person is not the tutor, or cannot take sessions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The request was already answered, its start has passed, or the student is not available.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The users service could not check the accounts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sessions/proposals/{session_id}/close:
+    post:
+      tags: [Sessions]
+      summary: Turn down or cancel a session request
+      operationId: closeSessionProposal
+      description: Called by dashboard_svc. Either person can do this until it is paid for.
+      security:
+      - DashboardSignature: []
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId:
+                  type: string
+      responses:
+        '200':
+          description: Request closed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionProposal'
+        '401':
+          description: Missing or invalid dashboard signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: This person is not part of the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The request is already booked or closed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sessions/users/{user_id}/sessions:
+    get:
+      tags: [Sessions]
+      summary: List someone's session requests and sessions
+      operationId: listUserSessions
+      description: Called by dashboard_svc. Sign the empty request body with the shared dashboard secret.
+      security:
+      - DashboardSignature: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        description: The student or tutor.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Their requests, latest session first. Each has its session, or null if it was not booked.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  proposals:
+                    type: array
+                    items:
+                      allOf:
+                      - $ref: '#/components/schemas/SessionProposal'
+                      - type: object
+                        properties:
+                          session:
+                            oneOf:
+                            - $ref: '#/components/schemas/Session'
+                            - type: 'null'
+        '401':
+          description: Missing or invalid dashboard signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sessions/test/sessions/{session_id}/complete:
+    post:
+      tags: [Sessions]
+      summary: Complete a session early, for testing
+      operationId: completeSessionEarly
+      description: Called by dashboard_svc. Returns 404 unless DEV_MODE is on.
+      security:
+      - DashboardSignature: []
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId:
+                  type: string
+      responses:
+        '200':
+          description: Session completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: Missing or invalid dashboard signature.
+        '403':
+          description: This person is not part of the session.
+        '404':
+          description: Session not found, or DEV_MODE is off.
+        '409':
+          description: The session is not booked.
+  /api/sessions/internal/payments/confirm:
+    post:
+      tags: [Sessions]
+      summary: Book a session that has been paid for
+      operationId: confirmSessionProposal
+      description: Called by payments_worker. Safe to repeat. After a 404 or 409 the student is refunded.
+      security:
+      - PaymentsSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proposalId]
+              properties:
+                proposalId:
+                  type: string
+      responses:
+        '200':
+          description: The session was already booked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '201':
+          description: Session booked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          description: proposalId is missing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid payments signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The session can no longer be booked.
           content:
             application/json:
               schema:
@@ -1104,53 +1383,27 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /api/sessions/sessions/{session_id}/complete:
-    post:
-      tags: [Sessions]
-      summary: Mark a session as completed
-      operationId: completeSession
-      description: Called by dashboard_svc. Only a booked session can be completed. Sends a
-        session.completed event to reviews and payments.
-      security:
-      - DashboardSignature: []
-      parameters:
-      - $ref: '#/components/parameters/SessionId'
-      responses:
-        '200':
-          description: Session completed.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Session'
-        '401':
-          description: Missing or invalid dashboard signature.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Session not found.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '409':
-          description: Session is already completed or cancelled.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /api/sessions/sessions/{session_id}/cancel:
     post:
       tags: [Sessions]
       summary: Cancel a session
       operationId: cancelSession
-      description: Called by dashboard_svc. Only a booked session can be cancelled. Sends a
+      description: Called by dashboard_svc. A session can be cancelled until it starts. Sends a
         session.cancelled event to payments.
       security:
       - DashboardSignature: []
       parameters:
       - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId:
+                  type: string
       responses:
         '200':
           description: Session cancelled.
@@ -1164,6 +1417,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '403':
+          description: This person is not part of the session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Session not found.
           content:
@@ -1171,7 +1430,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Session is already completed or cancelled.
+          description: The session has started, or is already completed or cancelled.
           content:
             application/json:
               schema:
@@ -2972,6 +3231,11 @@ components:
       name: X-Dashboard-Signature
       description: Hex HMAC-SHA256 of the exact request body using DASHBOARD_SHARED_SECRET. Only
         dashboard_svc can produce it.
+    PaymentsSignature:
+      type: apiKey
+      in: header
+      name: X-Payments-Signature
+      description: HMAC-SHA256 hex digest of the raw request body using EVENTS_SHARED_SECRET.
     StripeSignature:
       type: apiKey
       in: header
@@ -3264,15 +3528,14 @@ components:
         - id
         - status
         - createdAt
-    SessionCreate:
+    SessionPrice:
+      type: integer
+      minimum: 50
+      maximum: 100000
+      description: Price in cents. 2500 is €25.00.
+    SessionDetails:
       type: object
-      required:
-      - tutorId
-      - studentId
-      - moduleId
-      - startTime
-      - endTime
-      - price
+      required: [tutorId, studentId, moduleId, startTime, endTime]
       properties:
         tutorId:
           type: string
@@ -3287,17 +3550,39 @@ components:
         endTime:
           type: string
           example: '2026-12-01T11:00:00+00:00'
-        price:
-          type: integer
-          minimum: 0
-          description: Price in cents. 2500 is €25.00.
+    SessionProposalCreate:
+      allOf:
+      - $ref: '#/components/schemas/SessionDetails'
+      - type: object
+        required: [moduleName]
+        properties:
+          moduleName:
+            type: string
+    SessionProposal:
+      allOf:
+      - $ref: '#/components/schemas/SessionProposalCreate'
+      - type: object
+        required: [id, status, price, createdAt]
+        properties:
+          id:
+            type: string
+            format: uuid
+          status:
+            type: string
+            enum: [requested, open, confirmed, closed, failed]
+          price:
+            type: [integer, 'null']
+            description: Cents. Null until the tutor accepts.
+          closedBy:
+            type: [string, 'null']
+            enum: [tutor, student, null]
+          createdAt:
+            type: string
     Session:
       allOf:
-      - $ref: '#/components/schemas/SessionCreate'
+      - $ref: '#/components/schemas/SessionDetails'
       - type: object
-        required:
-        - id
-        - status
+        required: [id, status, price]
         properties:
           id:
             type: string
@@ -3305,6 +3590,13 @@ components:
           status:
             type: string
             enum: [booked, completed, cancelled]
+          price:
+            $ref: '#/components/schemas/SessionPrice'
+          cancelledBy:
+            type: [string, 'null']
+            enum: [student, tutor, admin, null]
+          cancelledAt:
+            type: [string, 'null']
     MatchingRequest:
       type: object
       required:

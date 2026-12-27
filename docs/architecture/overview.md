@@ -35,6 +35,9 @@ flowchart LR
     messaging --> chatdb[(Messaging database)]
     sessions --> sessionsdb[(Sessions database)]
     sessions -->|Signed session events| payments
+    payments -->|Book paid sessions| sessions
+    dashboard -->|Signed payment requests| payments
+    payments -->|Checkout and refunds| stripe[Stripe]
     payments --> paymentsdb[(Payments database)]
     moderation --> moderationdb[(Moderation database)]
     messaging -->|Signed reports| moderation
@@ -58,8 +61,8 @@ The diagram omits individual route prefixes for readability. See the API overvie
 | LMS API and worker | Connections, imports, scheduled syncs and module participation | LMS database, college API and Moodle |
 | Messaging | Stored chats, messages, read state, message reports and [Socket.IO](http://Socket.IO) delivery | Messaging database and moderation API |
 | Matching | Standalone preference-vector ranking endpoint | Supplied vectors |
-| Sessions | Tutoring session records and signed session events for reviews and payments | Sessions database |
-| Payments | Payment record for each session and provider webhooks | Payments database and Stripe |
+| Sessions and worker | Session requests, booked sessions and signed session events for reviews and payments | Sessions database |
+| Payments and worker | Checkout, held payments, refunds and provider webhooks | Payments database and Stripe |
 | Moderation | Reports about messages and reviews, and admin tickets | Moderation database |
 
 ## Registration flow

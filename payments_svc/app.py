@@ -1,17 +1,22 @@
 import hashlib
 import hmac
 import os
+from datetime import datetime, timezone
 
 from flask import Flask, jsonify, request
 
-from payments_svc.providers.PaymentProvider import InvalidWebhook
+from payments_svc.providers.PaymentProvider import InvalidWebhook, ProviderError
+from payments_svc.refund_policy import REVIEW_TIME, dispute_period_end, needs_tutor_review
 
 SESSION_STATUSES = {
     "session.booked": "booked",
     "session.completed": "completed",
     "session.cancelled": "cancelled",
 }
-SESSION_FIELDS = ["id", "tutorId", "studentId", "price"]
+PROPOSAL_FIELDS = ["id", "tutorId", "studentId"]
+# What the dashboard may show about a payment.
+PUBLIC_FIELDS = ["sessionId", "status", "amount", "platformFee", "refundReason", "refundReviewEndsAt",
+                 "disputeEndsAt"]
 
 
 def make_provider(config):
@@ -22,10 +27,27 @@ def make_provider(config):
     raise RuntimeError(f"Unknown payment provider: {config['PAYMENT_PROVIDER']}")
 
 
+def fee_percent(value):
+    """The platform's share of each payment, as a whole percentage."""
+    try:
+        percent = int(value)
+    except (TypeError, ValueError):
+        percent = -1
+    if not 0 <= percent <= 100:
+        raise RuntimeError("PLATFORM_FEE_PERCENT must be a whole number from 0 to 100")
+    return percent
+
+
 def create_app(config=None, dao=None, provider=None):
     app = Flask(__name__)
     app.config.from_mapping(
+        DASHBOARD_SHARED_SECRET=os.environ.get("DASHBOARD_SHARED_SECRET"),
         EVENTS_SHARED_SECRET=os.environ.get("EVENTS_SHARED_SECRET"),
+        SESSIONS_API_URL=os.environ.get("SESSIONS_API_URL"),
+        # Turns on the routes behind the test buttons. Keep it off in deployment.
+        DEV_MODE=os.environ.get("DEV_MODE", "false").lower() == "true",
+        PUBLIC_BASE_URL=os.environ.get("PUBLIC_BASE_URL") or "http://localhost:8080",
+        PLATFORM_FEE_PERCENT=os.environ.get("PLATFORM_FEE_PERCENT") or 15,
         PAYMENT_PROVIDER=os.environ.get("PAYMENT_PROVIDER") or "stripe",
         STRIPE_SECRET_KEY=os.environ.get("STRIPE_SECRET_KEY"),
         STRIPE_WEBHOOK_SECRET=os.environ.get("STRIPE_WEBHOOK_SECRET"),
@@ -33,6 +55,7 @@ def create_app(config=None, dao=None, provider=None):
     if config:
         app.config.update(config)
 
+    percent = fee_percent(app.config["PLATFORM_FEE_PERCENT"])
     if provider is None:
         provider = make_provider(app.config)
 
@@ -41,14 +64,15 @@ def create_app(config=None, dao=None, provider=None):
         dao = MongoPaymentsDAO()
         dao.connect_to_database()
         dao.setup_database()
+    app.extensions.update(payments_dao=dao, payment_provider=provider)
 
     @app.route("/health", methods=["GET"])
     def health():
         return jsonify({"status": "healthy"}), 200
 
-    def _from_sessions_svc():
-        secret = app.config["EVENTS_SHARED_SECRET"]
-        signature = request.headers.get("X-Sessions-Signature")
+    def _signed_by(caller, secret):
+        """Whether the calling service signed this request body with the secret we share with it."""
+        signature = request.headers.get(f"X-{caller}-Signature")
         if not secret or not signature:
             return False
         expected = hmac.new(secret.encode(),
@@ -58,7 +82,7 @@ def create_app(config=None, dao=None, provider=None):
 
     @app.route("/events/sessions", methods=["POST"])
     def session_event():
-        if not _from_sessions_svc():
+        if not _signed_by("Sessions", app.config["EVENTS_SHARED_SECRET"]):
             return jsonify({"error": "Unauthorized"}), 401
 
         data = request.get_json(silent=True)
@@ -68,15 +92,101 @@ def create_app(config=None, dao=None, provider=None):
 
         if not isinstance(event, str) or event not in SESSION_STATUSES:
             return jsonify({"error": "Unknown event"}), 400
-        if not isinstance(session, dict) or any(session.get(field) is None for field in SESSION_FIELDS):
+        if not isinstance(session, dict) or not isinstance(session.get("id"), str):
             return jsonify({"error": "Session details are missing"}), 400
 
-        dao.record_sessions(session, SESSION_STATUSES[event])
+        dao.record_session_status(session["id"], SESSION_STATUSES[event])
+        if event == "session.completed":
+            dao.start_dispute_period(session["id"], dispute_period_end(session, datetime.now(timezone.utc)))
+        if event == "session.cancelled":
+            if needs_tutor_review(session):
+                dao.start_refund_review(session["id"], datetime.now(timezone.utc) + REVIEW_TIME)
+            else:
+                dao.start_refund(session["id"], ["confirming", "held"], "cancelled")
         return jsonify({"received": True}), 200
 
+    def _dashboard_json():
+        """The body of a dashboard request, or None if it is not signed or not a JSON object."""
+        if not _signed_by("Dashboard", app.config["DASHBOARD_SHARED_SECRET"]):
+            return None
+        data = request.get_json(silent=True)
+        return data if isinstance(data, dict) else None
+
+    @app.route("/checkouts", methods=["POST"])
+    def create_checkout():
+        """Start or continue paying for a proposal. The dashboard has checked who is asking."""
+        data = _dashboard_json()
+        if data is None:
+            return jsonify({"error": "Unauthorized"}), 401
+        proposal = data.get("proposal")
+        if (not isinstance(proposal, dict) or type(proposal.get("price")) is not int or proposal["price"] <= 0
+                or not all(isinstance(proposal.get(field), str) for field in PROPOSAL_FIELDS)):
+            return jsonify({"error": "Proposal details are missing"}), 400
+
+        fee = (proposal["price"] * percent + 50) // 100
+        payment = dao.start_checkout(proposal, fee, datetime.now(timezone.utc))
+        if payment["status"] != "awaiting_payment":
+            return jsonify({"error": "This session has already been paid for."}), 409
+        if not payment.get("checkoutUrl"):
+            page = app.config["PUBLIC_BASE_URL"].rstrip("/") + "/dashboard"
+            try:
+                payment["checkoutUrl"] = provider.create_checkout(payment, f"{page}?paid={payment['sessionId']}", page)
+            except ProviderError as error:
+                app.logger.warning("Checkout failed (%s)", error)
+                return jsonify({"error": "Payments are unavailable right now. Try again soon."}), 502
+            dao.save_checkout(payment, payment["checkoutUrl"])
+        return jsonify({"url": payment["checkoutUrl"]}), 200
+
+    @app.route("/payments/lookup", methods=["POST"])
+    def lookup_payments():
+        """The payments for a list of sessions, by session ID."""
+        data = _dashboard_json()
+        if data is None:
+            return jsonify({"error": "Unauthorized"}), 401
+        session_ids = data.get("sessionIds")
+        if not isinstance(session_ids, list) or not all(isinstance(item, str) for item in session_ids):
+            return jsonify({"error": "sessionIds is required"}), 400
+        return jsonify({"payments": {
+            payment["sessionId"]: {field: payment.get(field) for field in PUBLIC_FIELDS}
+            for payment in dao.get_payments(session_ids)
+        }}), 200
+
+    @app.route("/refund-reviews", methods=["POST"])
+    def answer_refund_review():
+        """The tutor accepts or disputes the refund for a late cancellation."""
+        data = _dashboard_json()
+        if data is None:
+            return jsonify({"error": "Unauthorized"}), 401
+        session_id, tutor_id, accept = data.get("sessionId"), data.get("tutorId"), data.get("accept")
+        if not isinstance(session_id, str) or not isinstance(tutor_id, str) or not isinstance(accept, bool):
+            return jsonify({"error": "sessionId, tutorId and accept are required"}), 400
+        status = dao.answer_refund_review(session_id, tutor_id, accept)
+        if status is None:
+            return jsonify({"error": "There is no refund waiting for your answer."}), 409
+        return jsonify({"status": status}), 200
+
+    @app.route("/test/skip-dispute-period", methods=["POST"])
+    def skip_dispute_period():
+        """Test button: end the dispute period now. Only in development."""
+        if not app.config["DEV_MODE"]:
+            return jsonify({"error": "Not found"}), 404
+        data = _dashboard_json()
+        if data is None:
+            return jsonify({"error": "Unauthorized"}), 401
+        session_id, user_id = data.get("sessionId"), data.get("userId")
+        if not isinstance(session_id, str) or not isinstance(user_id, str):
+            return jsonify({"error": "sessionId and userId are required"}), 400
+        if not dao.skip_dispute_period(session_id, user_id):
+            return jsonify({"error": "This session has no dispute period to skip."}), 409
+        return jsonify({"status": "payout_due"}), 200
+
     def _handle_payment_event(event):
-        # YGPT-92 adds the real handling, such as marking a payment as paid.
-        app.logger.info("Received payment event %s", event.type)
+        """Only records the payment. worker.py books the session, so a slow service cannot hold up the webhook."""
+        if event.type != "payment.succeeded":
+            return
+        if not event.session_id or not event.provider_payment_id or not dao.mark_paid(
+                event.session_id, event.provider_payment_id, datetime.now(timezone.utc)):
+            app.logger.warning("Payment event %s does not match a session", event.id)
 
     @app.route("/webhooks/<provider_name>", methods=["POST"])
     def payment_webhook(provider_name):

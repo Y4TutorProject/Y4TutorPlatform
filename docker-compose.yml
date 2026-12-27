@@ -181,6 +181,8 @@ services:
       - LMS_API_URL=http://lms_svc:5000
       - MATCHING_API_URL=http://matching_svc:5000
       - SESSIONS_API_URL=http://sessions_svc:5000
+      - DEV_MODE=${DEV_MODE:-false}
+      - PAYMENTS_API_URL=http://payments_svc:5000
       - MODERATION_API_URL=http://moderation_svc:5000
       - SESSION_SECRET=${SESSION_SECRET}
     depends_on:
@@ -219,7 +221,8 @@ services:
       dockerfile: Dockerfile
     ports:
       - "5056:5000"
-    environment:
+    environment: &sessions_environment
+      - DEV_MODE=${DEV_MODE:-false}
       - FLASK_ENV=development
       - MONGO_URI=mongodb://admin:password@sessions_db:27017/?authSource=admin
       - MONGO_DB_NAME=sessions_db
@@ -231,6 +234,18 @@ services:
       - EVENTS_SHARED_SECRET=${EVENTS_SHARED_SECRET:-}
       - REVIEWS_API_URL=${REVIEWS_API_URL:-}
       - PAYMENTS_API_URL=http://payments_svc:5000
+    depends_on:
+      sessions_db:
+        condition: service_healthy
+
+  sessions_worker:
+    container_name: sessions_worker
+    build:
+      context: ./sessions_svc
+      dockerfile: Dockerfile
+    command: ["python", "-m", "sessions_svc.worker"]
+    restart: unless-stopped
+    environment: *sessions_environment
     depends_on:
       sessions_db:
         condition: service_healthy
@@ -262,7 +277,8 @@ services:
       dockerfile: Dockerfile
     ports:
       - "5058:5000"
-    environment:
+    environment: &payments_environment
+      - DEV_MODE=${DEV_MODE:-false}
       - FLASK_ENV=development
       - PAYMENT_PROVIDER=${PAYMENT_PROVIDER:-stripe}
       - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY:-}
@@ -270,6 +286,23 @@ services:
       - MONGO_URI=mongodb://admin:password@payments_db:27017/?authSource=admin
       - MONGO_DB_NAME=payments_db
       - EVENTS_SHARED_SECRET=${EVENTS_SHARED_SECRET:-}
+      - DASHBOARD_SHARED_SECRET=${DASHBOARD_SHARED_SECRET}
+      - SESSIONS_API_URL=http://sessions_svc:5000
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8080}
+      - PLATFORM_FEE_PERCENT=${PLATFORM_FEE_PERCENT:-15}
+    depends_on:
+      payments_db:
+        condition: service_healthy
+
+  payments_worker:
+    container_name: payments_worker
+    build:
+      context: ./payments_svc
+      dockerfile: Dockerfile
+    command: ["python", "-m", "payments_svc.worker"]
+    # Stops after a few attempts if the Stripe settings are missing.
+    restart: on-failure:5
+    environment: *payments_environment
     depends_on:
       payments_db:
         condition: service_healthy

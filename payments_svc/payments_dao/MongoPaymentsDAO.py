@@ -1,8 +1,26 @@
 import os
+from datetime import datetime, timedelta
+
 from pymongo import ASCENDING, MongoClient
+from pymongo.errors import DuplicateKeyError
+
+CHECKOUT_TIME = timedelta(minutes=60)
+# Stripe needs a new checkout to stay open for at least 30 minutes.
+MIN_CHECKOUT_TIME = timedelta(minutes=31)
+
+
+def timestamp(when):
+    """UTC times in one format, so the strings compare in time order."""
+    return when.replace(microsecond=0).isoformat()
+
 
 class MongoPaymentsDAO:
-    """MongoDB access for payments and handled provider events."""
+    """MongoDB access for payments and handled provider events.
+
+    Every change of `status` checks the old status in the same write, so two
+    requests at once cannot both act on a payment. The steps are in
+    docs/architecture/payments.md.
+    """
 
     def __init__(self, uri=None, db_name=None):
         self.client = MongoClient(uri or os.environ["MONGO_URI"],
@@ -16,21 +34,133 @@ class MongoPaymentsDAO:
 
     def setup_database(self):
         self.payments.create_index([("sessionId", ASCENDING)], unique=True)
+        self.payments.create_index([("status", ASCENDING)])
+        self.payments.create_index([("duplicatePayments", ASCENDING)], sparse=True)
         self.provider_events.create_index([("provider", ASCENDING), ("id", ASCENDING)], unique=True)
 
-    def record_sessions(self, session, status):
-        """Create the session's payment record if needed, then save its status"""
-        details = {
-            "tutorId": session["tutorId"],
-            "studentId": session["studentId"],
-            "amount": session["price"],
-        }
-        if status == "booked":
-            # Only for a new record, so a repeated booking can't undo a cancellation.
-            change = {"$setOnInsert": {**details, "sessionStatus": status}}
-        else:
-            change = {"$setOnInsert": details, "$set": {"sessionStatus": status}}
-        self.payments.update_one({"sessionId": session["id"]}, change, upsert=True)
+    def get_payments(self, session_ids):
+        return list(self.payments.find({"sessionId": {"$in": session_ids}}, {"_id": 0}))
+
+    def list_by_status(self, status):
+        return list(self.payments.find({"status": status}, {"_id": 0}))
+
+    def start_checkout(self, proposal, platform_fee, now):
+        """Return the payment for a proposal, ready for a checkout unless it was already paid.
+
+        An expired checkout is replaced by raising checkoutAttempt. Only one is open at a time.
+        """
+        expires_at = timestamp(now + CHECKOUT_TIME)
+        try:
+            self.payments.update_one({"sessionId": proposal["id"]}, {"$setOnInsert": {
+                "tutorId": proposal["tutorId"],
+                "studentId": proposal["studentId"],
+                "amount": proposal["price"],
+                "platformFee": platform_fee,
+                "status": "awaiting_payment",
+                "checkoutAttempt": 1,
+                "checkoutExpiresAt": expires_at,
+                "createdAt": timestamp(now),
+            }}, upsert=True)
+        except DuplicateKeyError:
+            pass  # another request created it first
+        payment = self.payments.find_one({"sessionId": proposal["id"]}, {"_id": 0})
+        if payment["status"] != "awaiting_payment":
+            return payment
+        time_left = datetime.fromisoformat(payment["checkoutExpiresAt"]) - now
+        if time_left > (timedelta(0) if payment.get("checkoutUrl") else MIN_CHECKOUT_TIME):
+            return payment
+        self.payments.update_one(
+            {"sessionId": proposal["id"], "status": "awaiting_payment", "checkoutAttempt": payment["checkoutAttempt"]},
+            {"$set": {"checkoutExpiresAt": expires_at}, "$inc": {"checkoutAttempt": 1}, "$unset": {"checkoutUrl": ""}},
+        )
+        return self.payments.find_one({"sessionId": proposal["id"]}, {"_id": 0})
+
+    def save_checkout(self, payment, url):
+        self.payments.update_one(
+            {"sessionId": payment["sessionId"], "checkoutAttempt": payment["checkoutAttempt"]},
+            {"$set": {"checkoutUrl": url}},
+        )
+
+    def mark_paid(self, session_id, provider_payment_id, now):
+        """Record a payment. A second one for the same session is listed to be refunded."""
+        if self._move(session_id, ["awaiting_payment"], "confirming",
+                      providerPaymentId=provider_payment_id, paidAt=timestamp(now)):
+            return True
+        return self.payments.update_one(
+            {"sessionId": session_id, "providerPaymentId": {"$nin": [provider_payment_id, None]}},
+            {"$addToSet": {"duplicatePayments": provider_payment_id}},
+        ).matched_count == 1
+
+    def record_session_status(self, session_id, status):
+        """Save the session's status. A late event cannot undo a completed or cancelled one."""
+        earlier = {"booked": [None], "completed": [None, "booked"], "cancelled": [None, "booked", "completed"]}
+        self.payments.update_one(
+            {"sessionId": session_id, "sessionStatus": {"$in": earlier[status]}},
+            {"$set": {"sessionStatus": status}},
+        )
+
+    def session_confirmed(self, session_id):
+        return self._move(session_id, ["confirming"], "held")
+
+    def start_refund(self, session_id, allowed, reason):
+        return self._move(session_id, allowed, "refund_pending", refundReason=reason)
+
+    def start_refund_review(self, session_id, ends_at):
+        """Give the tutor until `ends_at` to dispute the refund."""
+        return self._move(session_id, ["confirming", "held"], "refund_review",
+                          refundReason="late_cancellation", refundReviewEndsAt=timestamp(ends_at))
+
+    def answer_refund_review(self, session_id, tutor_id, accept):
+        """Returns the new status, or None if this tutor has no refund to answer."""
+        new_status = "refund_pending" if accept else "disputed"
+        changed = self.payments.update_one(
+            {"sessionId": session_id, "tutorId": tutor_id, "status": "refund_review"},
+            {"$set": {"status": new_status}},
+        ).modified_count == 1
+        return new_status if changed else None
+
+    def end_refund_reviews(self, now):
+        """Refund the student where the tutor did not answer in time."""
+        self.payments.update_many(
+            {"status": "refund_review", "refundReviewEndsAt": {"$lte": timestamp(now)}},
+            {"$set": {"status": "refund_pending"}},
+        )
+
+    def start_dispute_period(self, session_id, ends_at):
+        """Save when the tutor can be paid. A repeated event does not change it."""
+        self.payments.update_one(
+            {"sessionId": session_id, "sessionStatus": "completed", "disputeEndsAt": None},
+            {"$set": {"disputeEndsAt": timestamp(ends_at)}},
+        )
+
+    def end_dispute_periods(self, now):
+        """Mark payments as due to the tutor once the dispute period is over."""
+        self.payments.update_many(
+            {"status": "held", "disputeEndsAt": {"$lte": timestamp(now)}}, {"$set": {"status": "payout_due"}},
+        )
+
+    def skip_dispute_period(self, session_id, user_id):
+        """For testing. Returns whether this person had a dispute period to skip."""
+        return self.payments.update_one(
+            {"sessionId": session_id, "status": "held", "disputeEndsAt": {"$type": "string"},
+             "$or": [{"tutorId": user_id}, {"studentId": user_id}]},
+            {"$set": {"status": "payout_due"}},
+        ).modified_count == 1
+
+    def refund_made(self, session_id, now):
+        return self._move(session_id, ["refund_pending"], "refunded", refundedAt=timestamp(now))
+
+    def list_duplicates(self):
+        """(session ID, provider payment ID) for each extra payment to refund."""
+        return [(payment["sessionId"], provider_payment_id)
+                for payment in self.payments.find({"duplicatePayments": {"$exists": True}})
+                for provider_payment_id in payment["duplicatePayments"]]
+
+    def duplicate_refunded(self, session_id, provider_payment_id):
+        self.payments.update_one({"sessionId": session_id}, {
+            "$pull": {"duplicatePayments": provider_payment_id},
+            "$addToSet": {"refundedDuplicates": provider_payment_id},
+        })
 
     def event_handled(self, provider, event_id):
         return self.provider_events.find_one({"provider": provider, "id": event_id}) is not None
@@ -41,3 +171,10 @@ class MongoPaymentsDAO:
             {"$set": {"type": event_type}},
             upsert=True,
         )
+
+    def _move(self, session_id, allowed, new_status, **details):
+        """Change the status if it is one of `allowed`. Returns whether it changed."""
+        return self.payments.update_one(
+            {"sessionId": session_id, "status": {"$in": allowed}},
+            {"$set": {"status": new_status, **details}},
+        ).modified_count == 1
