@@ -16,7 +16,9 @@ class HelpTicket:
         self.messages: list = list(ticketData.get('messages') or [])
         self.notes: list = list(ticketData.get('notes') or [])  # only admins see these, as on Ticket
         self.escalatedAt: str = ticketData.get('escalatedAt')
-        self.resolution: dict = ticketData.get('resolution')  # {byId, byUsername, at}
+        self.resolution: dict = ticketData.get('resolution')  # {byId, byUsername, at}, and payment for disputes
+        # For a session dispute: {sessionId, kind, tutorId, studentId, amount}. The payment is held until it is resolved.
+        self.payment: dict = ticketData.get('payment')
         self.createdAt: str = ticketData['createdAt']
         self.updatedAt: str = ticketData['updatedAt']
 
@@ -33,6 +35,7 @@ class HelpTicket:
             "notes": self.notes,
             "escalatedAt": self.escalatedAt,
             "resolution": self.resolution,
+            "payment": self.payment,
             "createdAt": self.createdAt,
             "updatedAt": self.updatedAt,
         }

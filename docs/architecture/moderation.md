@@ -266,13 +266,33 @@ its notes, but only change ones raised or escalated to them. Anyone else gets
 | `messages` | The request and its replies: `text` (up to 2000 characters), `authorId`, `authorUsername`, `fromAdmin` and `createdAt`. Left out of lists |
 | `notes` | Internal notes, as on report tickets. Left out of lists and for the requester |
 | `escalatedAt` | When a college admin escalated it |
-| `resolution` | Who resolved or dismissed it, and when |
+| `resolution` | Who resolved or dismissed it, and when, with the `payment` decision for a dispute |
+| `payment` | For a [session dispute](#session-disputes) only: the payment it holds |
 | `createdAt`, `updatedAt` | UTC timestamps |
 
 Resolved and dismissed are final, and end replies. Each person can raise 10 help
 tickets in any rolling hour. Changes need the users-session CSRF token. If
 another admin finishes or escalates a ticket first, the change returns `409`.
 `/tickets/summary` counts help tickets as well as report tickets.
+
+### Session disputes
+
+`POST /help-tickets/session-disputes` with `sessionId` and `message` opens a help ticket that
+holds the session's payment:
+
+- A student complaining about a completed session during its dispute period.
+- A tutor disputing the refund after a student cancelled less than 24 hours before.
+
+The service asks the [payments service](payments.md#disputes) to hold the payment first, and
+only opens the ticket if it can. It returns `409` if the session cannot be disputed and `503`
+if payments did not answer. Raising it again returns the same ticket with `200`. The ticket
+goes to the requester's college admins, and has a `payment` field: `sessionId`, `kind`
+(`complaint` or `refund_dispute`), `tutorId`, `studentId` and `amount`. Admins also get each
+person's username.
+
+A dispute cannot be dismissed. Resolving it needs `paymentOutcome`: `refund`, `partial_refund`
+with `refundAmount` in cents, or `pay_tutor`. The payment is changed first. If payments refuses
+or does not answer, the ticket stays open. The decision is saved in `resolution.payment`.
 
 ## Database
 
@@ -301,8 +321,11 @@ going through the gateway keeps the users session binding the same as at login.
 SESSIONS_API_URL
 Sessions service used to cancel sessions. Without it, bans and tutor removals cannot be completed.
 
+PAYMENTS_API_URL
+Payments service used to hold and release payments for [session disputes](#session-disputes).
+
 MODERATION_SHARED_SECRET
-Shared with the sessions service and the services that file reports (messaging, and later reviews). Generate it with:
+Shared with the sessions and payments services and the services that file reports (messaging, and later reviews). Generate it with:
 
 ```sh
 python3 -c 'import secrets; print(secrets.token_hex(32))'

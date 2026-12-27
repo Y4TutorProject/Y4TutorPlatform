@@ -40,10 +40,10 @@ class FakeProvider(StripeProvider):
         self.checkouts.append((payment["sessionId"], payment["checkoutAttempt"], payment["amount"], success_url, cancel_url))
         return f"https://pay.test/{payment['checkoutAttempt']}"
 
-    def refund(self, provider_payment_id):
+    def refund(self, provider_payment_id, amount=None):
         if self.down:
             raise ProviderError("down")
-        self.refunds.append(provider_payment_id)
+        self.refunds.append(provider_payment_id if amount is None else (provider_payment_id, amount))
 
 
 class FakeSessions:
@@ -330,17 +330,16 @@ def test_tutor_can_accept_a_late_refund(client, dao, provider):
     assert answer(client, True).json == {"status": "refund_pending"}
     worker.make_refunds(dao, provider, NOW)
     assert provider.refunds == ["pi_1"]
-    assert answer(client, False).status_code == 409
+    assert answer(client, True).status_code == 409
 
 
-def test_disputed_refund_is_paused(client, dao, provider):
+def test_refund_reviews_only_accept(client, dao):
+    """Disputing a refund opens a help ticket instead. See test_disputes.py."""
     held_payment(client, dao)
-    assert answer(client, False).status_code == 409  # nothing to answer yet
     cancel(client, "student", LATE)
-    assert answer(client, False, tutor_id="tutor-2").status_code == 409
-    assert answer(client, False).json == {"status": "disputed"}
-    worker.make_refunds(dao, provider, NOW + timedelta(days=30))
-    assert (provider.refunds, payment(dao)["status"]) == ([], "disputed")
+    assert answer(client, False).status_code == 400
+    assert answer(client, True, tutor_id="tutor-2").status_code == 409
+    assert payment(dao)["status"] == "refund_review"
 
 
 # Session events and lookup
@@ -375,7 +374,8 @@ def test_lookup_hides_provider_details(client, dao):
     held_payment(client, dao)
     found = dashboard_post(client, "/payments/lookup", {"sessionIds": ["session-1", "other"]}).json["payments"]
     assert found == {"session-1": {"sessionId": "session-1", "status": "held", "amount": 2500,
-                                   "refundReason": None, "refundReviewEndsAt": None, "disputeEndsAt": None}}
+                                   "refundReason": None, "refundReviewEndsAt": None, "disputeEndsAt": None,
+                                   "disputeKind": None, "disputeDecision": None, "refundedAmount": None}}
 
 
 # Providers and settings

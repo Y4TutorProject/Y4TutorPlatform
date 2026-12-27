@@ -42,12 +42,12 @@ class StripeProvider(PaymentProvider):
         except stripe.StripeError as error:
             raise ProviderError(type(error).__name__) from error
 
-    def refund(self, provider_payment_id):
+    def refund(self, provider_payment_id, amount=None):
+        params, key = {"payment_intent": provider_payment_id}, f"refund-{provider_payment_id}"
+        if amount is not None:
+            params["amount"], key = amount, f"{key}-{amount}"
         try:
-            self.client.v1.refunds.create(
-                params={"payment_intent": provider_payment_id},
-                options={"idempotency_key": f"refund-{provider_payment_id}"},
-            )
+            self.client.v1.refunds.create(params=params, options={"idempotency_key": key})
         except stripe.StripeError as error:
             if error.code != "charge_already_refunded":
                 raise ProviderError(type(error).__name__) from error

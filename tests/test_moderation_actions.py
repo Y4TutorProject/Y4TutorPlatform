@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from test_moderation_svc import SECRET, dao  # noqa: F401
-from test_moderation_tickets import COLLEGE_ADMIN, CSRF, OTHER_ADMIN, PLATFORM_ADMIN, STUDENT, auth, client, post, report, sessions, ticket  # noqa: F401
+from test_moderation_tickets import COLLEGE_ADMIN, CSRF, OTHER_ADMIN, PLATFORM_ADMIN, STUDENT, auth, client, payments, post, report, sessions, ticket  # noqa: F401
 
 REPORTED = {"id": "tutor-1", "username": "tutor", "roles": ["tutor"], "college_id": "college-1", "email_verified": True}
 

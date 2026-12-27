@@ -198,3 +198,61 @@ test('nothing is shown without notices or when moderation is down', async () => 
     assert.equal(document.getElementById('moderation-notices').hidden, true);
   }
 });
+
+const DISPUTE = {
+  id: 'h1', subject: 'Complaint about a session', requesterId: 's1', requesterUsername: 'student', collegeId: 'c1', level: 'college',
+  status: 'open', canAct: true, notes: [], createdAt: AT, updatedAt: AT, resolution: null,
+  messages: [{ authorId: 's1', authorUsername: 'student', fromAdmin: false, text: 'The tutor never joined.', createdAt: AT }],
+  payment: { sessionId: 'p1', kind: 'complaint', tutorId: 't1', studentId: 's1', amount: 2500, tutorUsername: 'tutor', studentUsername: 'student' },
+};
+
+async function openDispute(ticket = DISPUTE, answers = []) {
+  const page = await load('tickets.js', ticketsPage('college'), url => {
+    if (url.includes('/restrictions')) return { restrictions: [] };
+    if (url.includes('/mutes')) return { mutes: [] };
+    if (url.includes('help-tickets')) return url.split('?')[0].endsWith('/help-tickets') ? { tickets: [ticket] } : ticket;
+    return { tickets: [] };
+  });
+  page.window.confirm = () => answers.length ? answers.shift() : true;
+  await page.click('Complaint about a session');
+  return page;
+}
+
+test('a dispute shows the held payment and cannot be dismissed', async () => {
+  const { document } = await openDispute();
+  assert.match(document.getElementById('ticket-detail').textContent,
+    /student reported a problem with a session with tutor\. The €25\.00 payment is on hold/);
+  const labels = [...document.querySelectorAll('#ticket-detail button')].map(button => button.textContent);
+  assert.ok(labels.includes('Resolve'));
+  assert.ok(!labels.includes('Dismiss'));
+});
+
+test('resolving a dispute sends the payment decision', async () => {
+  const page = await openDispute();
+  await page.click('Resolve');
+  assert.deepEqual(page.posts.at(-1).body, { status: 'resolved', note: '', paymentOutcome: 'pay_tutor' });
+
+  const partial = await openDispute();
+  const outcome = partial.document.getElementById('ticket-payment-outcome');
+  outcome.value = 'partial_refund';
+  outcome.dispatchEvent(new partial.window.Event('change'));
+  const amount = partial.document.getElementById('ticket-refund-amount');
+  assert.equal(amount.parentElement.hidden, false);
+  amount.value = '25';
+  await partial.click('Resolve');
+  assert.equal(partial.posts.length, 0);
+  assert.match(partial.document.getElementById('ticket-detail').textContent, /less than €25\.00/);
+  amount.value = '10.50';
+  await partial.click('Resolve');
+  assert.deepEqual(partial.posts.at(-1).body, { status: 'resolved', note: '', paymentOutcome: 'partial_refund', refundAmount: 1050 });
+
+  const refused = await openDispute(DISPUTE, [false]);
+  await refused.click('Resolve');
+  assert.equal(refused.posts.length, 0);
+});
+
+test('a resolved dispute says what happened to the payment', async () => {
+  const resolution = { byId: 'a1', byUsername: 'admin', at: AT, payment: { outcome: 'partial_refund', refundAmount: 1000 } };
+  const { document } = await openDispute({ ...DISPUTE, status: 'resolved', canAct: false, resolution });
+  assert.match(document.getElementById('ticket-detail').textContent, /refunding €10\.00 and paying the tutor the rest of €25\.00/);
+});

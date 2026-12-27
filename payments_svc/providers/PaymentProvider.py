@@ -29,8 +29,11 @@ class PaymentProvider(ABC):
         """
 
     @abstractmethod
-    def refund(self, provider_payment_id) -> None:
-        """Refund a payment in full. Does nothing if it was already refunded. Raises ProviderError."""
+    def refund(self, provider_payment_id, amount=None) -> None:
+        """Refund a payment, in full unless `amount` in cents is given. Raises ProviderError.
+
+        Asking again for the same refund must not refund twice.
+        """
 
     @abstractmethod
     def card_fee(self, provider_payment_id) -> tuple:

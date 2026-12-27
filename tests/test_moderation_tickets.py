@@ -46,6 +46,26 @@ class FakeAuth:
         return self.change_reply
 
 
+class FakePayments:
+    """Stands in for the payments service. `answer` can be an exception to raise."""
+
+    def __init__(self):
+        self.answer, self.ticket_ids, self.decisions = None, {}, []
+
+    def open_dispute(self, session_id, user_id, ticket_id):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        kind = "refund_dispute" if user_id == "t1" else "complaint"
+        return {"sessionId": session_id, "tutorId": "t1", "studentId": "s1", "amount": 2500, "disputeKind": kind,
+                "disputeTicketId": self.ticket_ids.setdefault(session_id, ticket_id)}
+
+    def resolve_dispute(self, session_id, ticket_id, outcome, refund_amount):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        self.decisions.append((session_id, ticket_id, outcome, refund_amount))
+        return {"outcome": outcome, "refundAmount": refund_amount}
+
+
 class FakeSessions:
     """Stands in for the sessions service. Records (user ID, ticket ID, tutor only)."""
 
@@ -72,10 +92,15 @@ def auth():
 
 
 @pytest.fixture
-def client(dao, auth, sessions):
+def payments():
+    return FakePayments()
+
+
+@pytest.fixture
+def client(dao, auth, sessions, payments):
     dao.setup_database()
     app = create_app({"TESTING": True, "MODERATION_SHARED_SECRET": SECRET}, dao=dao, auth_client=auth,
-                     sessions_client=sessions)
+                     sessions_client=sessions, payments_client=payments)
     client = app.test_client()
     client.set_cookie("tutor_session", "signed-session")
     return client

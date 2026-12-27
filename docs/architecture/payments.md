@@ -1,8 +1,7 @@
 # Payments Service
 
 `payments_svc` takes payment for sessions, holds the money on the platform, makes refunds
-and pays tutors. Resolving disputes (YGPT-93) is not built yet, so disputed payments stay
-on the platform.
+and pays tutors. Disputed payments are held until an admin decides them.
 
 From Docker containers use `http://payments_svc:5000`. From the host machine use
 `http://localhost:5058`. The gateway only exposes the webhook.
@@ -27,6 +26,11 @@ stateDiagram-v2
     held --> refund_review: Student cancelled late
     refund_review --> refund_pending: Tutor accepts or does not answer
     refund_review --> disputed: Tutor disputes
+    held --> disputed: Student reports a problem
+    disputed --> refund_pending: Admin refunds in full
+    disputed --> partial_refund_pending: Admin refunds part
+    partial_refund_pending --> payout_due: Part refunded
+    disputed --> payout_due: Admin pays the tutor
     refund_pending --> refunded
 ```
 
@@ -42,7 +46,7 @@ old status in the same write, so a repeated request cannot refund twice.
 | Student, 24 hours or more before the start | In full |
 | Student, less than 24 hours before | The tutor has 24 hours to dispute it. Otherwise it is made in full |
 
-A disputed refund is paused for an admin. The rule is in `refund_policy.py`.
+A disputed refund is held for an admin, as [below](#disputes). The rule is in `refund_policy.py`.
 
 A checkout stays open for 60 minutes and only one is open at a time. If a student still
 manages to pay twice, the second payment is refunded.
@@ -50,8 +54,29 @@ manages to pay twice, the second payment is refunded.
 ## Dispute period
 
 When a session is completed, the payment stays held until 24 hours after the scheduled end
-time, saved as `disputeEndsAt`. The worker then marks it `payout_due`. Raising a dispute
-(YGPT-93) is not built yet.
+time, saved as `disputeEndsAt`. The worker then marks it `payout_due`.
+
+## Disputes
+
+A payment is held, with status `disputed`, while an admin looks into it:
+
+- **Complaint:** a student selects **Report a problem** on a completed session during its
+  dispute period.
+- **Disputed refund:** a tutor disputes the refund after a student cancels late.
+
+Either way the [moderation service](moderation.md#session-disputes) opens a help ticket and
+calls `/internal/disputes`, which saves the ticket's ID as `disputeTicketId`. Nothing moves
+the payment on until the ticket is resolved. When it is, the admin chooses one of:
+
+| Outcome | What happens |
+|---|---|
+| `refund` | The student is refunded in full |
+| `partial_refund` | The worker refunds `refundAmount`, saved as `refundedAmount`, then the rest is owed to the tutor straight away |
+| `pay_tutor` | The tutor is owed the payment straight away, without the rest of the dispute period |
+
+The decision is saved as `disputeDecision`. Asking again with the same decision is safe, but
+it cannot be changed. After a partial refund, the payout is worked out on what is left, and
+Stripe keeps the whole card fee. Stripe chargebacks (YGPT-147) are not handled yet.
 
 ## Payouts
 
@@ -104,7 +129,9 @@ payout, so the tutor is not paid twice.
 |---|---|---|---|
 | `POST` | `/checkouts` | Dashboard | `200` with the payment page address, `409` if already paid, or `502` if Stripe is unavailable |
 | `POST` | `/payments/lookup` | Dashboard | `200` with the payments for `sessionIds` |
-| `POST` | `/refund-reviews` | Dashboard | `200`, or `409` if this tutor has no refund to answer |
+| `POST` | `/refund-reviews` | Dashboard | `200` when the tutor accepts, or `409` if this tutor has no refund to answer |
+| `POST` | `/internal/disputes` | Moderation | `200` with the payment held, or `409` if this person cannot dispute it now |
+| `POST` | `/internal/disputes/resolve` | Moderation | `200`, `400` if the outcome or refund is invalid, or `409` if it was not disputed or was decided differently |
 | `POST` | `/payouts/summary` | Dashboard | `200` with what the tutor is owed and their past payouts |
 | `POST` | `/payouts/account-link` | Dashboard | `200` with Stripe's page for the tutor's details, or `502` |
 | `POST` | `/payouts` | Dashboard | `201`, or `409` if `amount` is no longer right or nothing can be paid |
@@ -169,6 +196,9 @@ Connection to `payments_db`.
 
 DASHBOARD_SHARED_SECRET
 Checks requests from the dashboard.
+
+MODERATION_SHARED_SECRET
+Checks requests from the moderation service to hold and release disputed payments.
 
 EVENTS_SHARED_SECRET, SESSIONS_API_URL
 For checking session events and booking paid sessions.

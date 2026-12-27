@@ -32,3 +32,5 @@
 .payout-breakdown dt:last-of-type, .payout-breakdown dd:last-of-type { padding-top: 4px; border-top: 1px solid #ded5e5; font-weight: 700; }
 #payouts h3 { margin: 20px 0 8px; }
 .payout-past { padding: 8px 0; border-top: 1px solid #e5e5e5; font-size: .9rem; }
+.session-message { display: block; margin: 12px 0 0; font-size: .9rem; }
+.session-message textarea { margin-top: 6px; }

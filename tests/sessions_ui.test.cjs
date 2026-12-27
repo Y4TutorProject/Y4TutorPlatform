@@ -35,6 +35,7 @@ async function load(sessions, { confirm = true, fail = false, search = '', role 
       if (fail) return { ok: false, status: 409, json: async () => ({ error: 'Too late' }) };
       return { ok: true, json: async () => ({ url: 'http://localhost/dashboard#pay' }) };
     }
+    if (url.endsWith('/auth/csrf')) return { ok: true, json: async () => ({ csrf_token: 'users-token' }) };
     return { ok: true, json: async () => url.endsWith('/modules') ? { modules } : { sessions } };
   };
   window.eval(['auth.js', 'sessions.js', 'session_request.js'].map(file =>
@@ -178,7 +179,46 @@ test('only the tutor answers a late refund', async () => {
   const tutor = await load([cancelled(review, { role: 'tutor' })]);
   assert.deepEqual(tutor.labels(), ['Accept refund', 'Dispute refund']);
   await tutor.click('Dispute refund');
-  assert.deepEqual(tutor.posts[0], { url: '/api/dashboard/sessions/p1/refund', token: 'token', body: { accept: false } });
+  assert.equal(tutor.posts.length, 0); // the first click asks why
+  await tutor.click('Send to admins');
+  assert.equal(tutor.posts.length, 0);
+  assert.match(tutor.text(), /Write what happened first/);
+  tutor.document.querySelector('.session-message textarea').value = ' They cancelled an hour before. ';
+  await tutor.click('Send to admins');
+  assert.deepEqual(tutor.posts[0], { url: '/api/moderation/help-tickets/session-disputes', token: 'users-token',
+    body: { sessionId: 'p1', message: 'They cancelled an hour before.' } });
+});
+
+const done = (payment, role = 'student') => booked({ role, session: { status: 'completed' }, payment });
+
+test('a student can report a problem during the dispute period', async () => {
+  const held = { status: 'held', disputeEndsAt: hours(20) };
+  const page = await load([done(held)]);
+  assert.deepEqual(page.labels(), ['Report a problem']);
+  await page.click('Report a problem');
+  assert.match(page.text(), /payment is held until they decide/);
+  page.document.querySelector('.session-message textarea').value = 'The tutor never joined.';
+  await page.click('Send to admins');
+  assert.deepEqual(page.posts[0], { url: '/api/moderation/help-tickets/session-disputes', token: 'users-token',
+    body: { sessionId: 'p1', message: 'The tutor never joined.' } });
+  assert.deepEqual((await load([done(held, 'tutor')], { role: 'tutor' })).labels(), []);
+  assert.deepEqual((await load([done({ status: 'held', disputeEndsAt: hours(-1) })])).labels(), []);
+});
+
+test('a dispute and its outcome are explained to both people', async () => {
+  for (const [payment, role, expected] of [
+    [{ status: 'disputed', disputeKind: 'complaint' }, 'student', /You reported a problem.*Help page/],
+    [{ status: 'disputed', disputeKind: 'complaint' }, 'tutor', /The student reported a problem/],
+    [{ status: 'refunded', disputeDecision: { outcome: 'refund' } }, 'student', /refunded in full\. Your payment was refunded/],
+    [{ status: 'partial_refund_pending', disputeDecision: { outcome: 'partial_refund', refundAmount: 1000 } }, 'tutor', /refunded €10\.00 and the tutor is paid the rest\. The refund is being made/],
+    [{ status: 'payout_due', disputeDecision: { outcome: 'pay_tutor' } }, 'tutor', /the tutor is paid\. See Payouts/],
+  ]) {
+    const page = await load([done(payment, role)], { role });
+    assert.match(page.text(), expected);
+    assert.deepEqual(page.labels(), []);
+  }
+  const cancelledForTutor = await load([cancelled({ status: 'payout_due', disputeDecision: { outcome: 'pay_tutor' } }, { role: 'tutor' })]);
+  assert.match(cancelledForTutor.text(), /Cancelled by the student\. An admin decided the tutor is paid/);
 });
 
 test('each state is explained', async () => {
@@ -215,18 +255,19 @@ test('a refused change shows the reason and can be tried again', async () => {
 });
 
 test('test buttons complete a session and skip the dispute period in development only', async () => {
-  const completed = booked({ session: { status: 'completed' }, payment: { status: 'held', disputeEndsAt: hours(20) } });
+  // The tutor's card, which has no Report a problem button.
+  const completed = booked({ role: 'tutor', session: { status: 'completed' }, payment: { status: 'held', disputeEndsAt: hours(20) } });
   for (const [session, label, url] of [
     [booked({ startTime: hours(-1) }), 'Test: complete now', '/api/dashboard/sessions/p1/test-complete'],
     [completed, 'Test: skip dispute period', '/api/dashboard/sessions/p1/test-skip-dispute'],
   ]) {
-    assert.deepEqual((await load([session])).labels(), []);
-    const page = await load([session], { testButtons: true });
+    assert.deepEqual((await load([session], { role: session.role })).labels(), []);
+    const page = await load([session], { testButtons: true, role: session.role });
     assert.deepEqual(page.labels(), [label]);
     await page.click(label);
     assert.equal(page.posts[0].url, url);
   }
-  assert.match((await load([completed])).text(), /held until the dispute period ends/);
+  assert.match((await load([completed], { role: 'tutor' })).text(), /held until the dispute period ends/);
 });
 
 test('the tutor is pointed to their payouts', async () => {

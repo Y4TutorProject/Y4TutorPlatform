@@ -15,9 +15,10 @@ SESSION_STATUSES = {
     "session.cancelled": "cancelled",
 }
 PROPOSAL_FIELDS = ["id", "tutorId", "studentId"]
+DISPUTE_OUTCOMES = ("refund", "partial_refund", "pay_tutor")
 # What the dashboard may show about a payment.
 PUBLIC_FIELDS = ["sessionId", "status", "amount", "refundReason", "refundReviewEndsAt",
-                 "disputeEndsAt"]
+                 "disputeEndsAt", "disputeKind", "disputeDecision", "refundedAmount"]
 
 
 def make_provider(config):
@@ -44,6 +45,7 @@ def create_app(config=None, dao=None, provider=None):
     app.config.from_mapping(
         DASHBOARD_SHARED_SECRET=os.environ.get("DASHBOARD_SHARED_SECRET"),
         EVENTS_SHARED_SECRET=os.environ.get("EVENTS_SHARED_SECRET"),
+        MODERATION_SHARED_SECRET=os.environ.get("MODERATION_SHARED_SECRET"),
         SESSIONS_API_URL=os.environ.get("SESSIONS_API_URL"),
         # Turns on the routes behind the test buttons. Keep it off in deployment.
         DEV_MODE=os.environ.get("DEV_MODE", "false").lower() == "true",
@@ -153,17 +155,56 @@ def create_app(config=None, dao=None, provider=None):
 
     @app.route("/refund-reviews", methods=["POST"])
     def answer_refund_review():
-        """The tutor accepts or disputes the refund for a late cancellation."""
+        """The tutor accepts the refund for a late cancellation. Disputing it opens a help ticket instead."""
         data = _dashboard_json()
         if data is None:
             return jsonify({"error": "Unauthorized"}), 401
-        session_id, tutor_id, accept = data.get("sessionId"), data.get("tutorId"), data.get("accept")
-        if not isinstance(session_id, str) or not isinstance(tutor_id, str) or not isinstance(accept, bool):
-            return jsonify({"error": "sessionId, tutorId and accept are required"}), 400
-        status = dao.answer_refund_review(session_id, tutor_id, accept)
-        if status is None:
+        session_id, tutor_id = data.get("sessionId"), data.get("tutorId")
+        if not isinstance(session_id, str) or not isinstance(tutor_id, str) or data.get("accept") is not True:
+            return jsonify({"error": "sessionId, tutorId and accept: true are required"}), 400
+        if not dao.accept_refund_review(session_id, tutor_id):
             return jsonify({"error": "There is no refund waiting for your answer."}), 409
-        return jsonify({"status": status}), 200
+        return jsonify({"status": "refund_pending"}), 200
+
+    def _moderation_json():
+        if not _signed_by("Moderation", app.config["MODERATION_SHARED_SECRET"]):
+            return None
+        data = request.get_json(silent=True)
+        return data if isinstance(data, dict) else None
+
+    @app.route("/internal/disputes", methods=["POST"])
+    def open_dispute():
+        """The moderation service holds a payment while its help ticket is open."""
+        data = _moderation_json()
+        if data is None:
+            return jsonify({"error": "Unauthorized"}), 401
+        if not all(isinstance(data.get(field), str) and data[field] for field in ("sessionId", "userId", "ticketId")):
+            return jsonify({"error": "sessionId, userId and ticketId are required"}), 400
+        payment = dao.open_dispute(data["sessionId"], data["userId"], data["ticketId"], datetime.now(timezone.utc))
+        if payment is None:
+            return jsonify({"error": "This payment cannot be disputed now."}), 409
+        return jsonify({field: payment[field] for field in (
+            "sessionId", "tutorId", "studentId", "amount", "disputeKind", "disputeTicketId")}), 200
+
+    @app.route("/internal/disputes/resolve", methods=["POST"])
+    def resolve_dispute():
+        """An admin's decision: refund the student, refund part of the price, or pay the tutor."""
+        data = _moderation_json()
+        if data is None:
+            return jsonify({"error": "Unauthorized"}), 401
+        session_id, ticket_id, outcome = data.get("sessionId"), data.get("ticketId"), data.get("outcome")
+        refund_amount = data.get("refundAmount")
+        if not isinstance(session_id, str) or not isinstance(ticket_id, str) or outcome not in DISPUTE_OUTCOMES:
+            return jsonify({"error": "sessionId, ticketId and outcome are required"}), 400
+        found = dao.get_payments([session_id])
+        if outcome == "partial_refund":
+            if not found or type(refund_amount) is not int or not 0 < refund_amount < found[0]["amount"]:
+                return jsonify({"error": "refundAmount must be more than nothing and less than the price"}), 400
+        else:
+            refund_amount = None
+        if not dao.resolve_dispute(session_id, ticket_id, outcome, refund_amount, datetime.now(timezone.utc)):
+            return jsonify({"error": "This dispute is not open, or was decided differently."}), 409
+        return jsonify({"outcome": outcome, "refundAmount": refund_amount}), 200
 
     def _tutor_request(*fields):
         """(body, error) for a dashboard request about the signed-in tutor."""

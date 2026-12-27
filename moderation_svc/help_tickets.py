@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from flask import jsonify, request
 
 from moderation_svc.models.HelpTicket import HelpTicket
+from moderation_svc.payments_client import PaymentRefused, PaymentsUnavailable
 from moderation_svc.objects.TicketLevel import TicketLevel
 from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES, TicketStatus
 from moderation_svc.tickets import MAX_NOTE_LENGTH, NEXT_STATUSES
@@ -35,7 +36,7 @@ def _text(data, field, limit, required=True):
     return value, None
 
 
-def register_help_ticket_routes(app, dao, auth):
+def register_help_ticket_routes(app, dao, auth, payments):
     """Tickets people raise themselves: students with their college admins, college admins with platform admins.
 
     Admins work on them the same way as tickets made from reports (tickets.py).
@@ -110,7 +111,19 @@ def register_help_ticket_routes(app, dao, auth):
         detail = {**ticket.to_dict(), "canAct": _can_act(user, ticket)}
         if not _sees_as_admin(user, ticket):
             del detail["notes"]
+        elif ticket.payment:
+            detail["payment"] = {**ticket.payment, "tutorUsername": _name(ticket.payment["tutorId"]),
+                                 "studentUsername": _name(ticket.payment["studentId"])}
         return detail
+
+    def _name(user_id):
+        """A name for the admin to read, looked up with their own session. None if it cannot be."""
+        try:
+            code, body = auth.check_can_moderate(
+                request.cookies.get("tutor_session"), request.headers.get("User-Agent", ""), user_id)
+        except AuthenticationError:
+            return None
+        return (body.get("user") or {}).get("username") if code == 200 else None
 
     @app.route('/help-tickets', methods=['POST'])
     def open_help_ticket():
@@ -141,6 +154,51 @@ def register_help_ticket_routes(app, dao, auth):
             "subject": subject,
             "status": TicketStatus.OPEN.value,
             "messages": [{**_entry(user, text, now), "fromAdmin": False}],
+            "createdAt": now,
+            "updatedAt": now,
+        })
+        dao.add_help_ticket(ticket)
+        return jsonify(_detail(user, ticket)), 201
+
+    @app.route('/help-tickets/session-disputes', methods=['POST'])
+    def open_session_dispute():
+        """A student complains about a session, or a tutor disputes a late cancellation's refund.
+
+        The payment is held until an admin resolves the ticket. Raising it again returns the same ticket.
+        """
+        user = _user(write=True)
+        if _is_platform_admin(user) or not user.get("college_id"):
+            return jsonify({"error": "Your account needs a college before you can raise a dispute"}), 403
+        data = request.get_json(silent=True)
+        session_id = data.get("sessionId") if isinstance(data, dict) else None
+        if not isinstance(session_id, str) or not session_id:
+            return jsonify({"error": "sessionId is required"}), 400
+        text, error = _text(data, "message", MAX_MESSAGE_LENGTH)
+        if error:
+            return jsonify({"error": error}), 400
+        try:
+            payment = payments.open_dispute(session_id, user["id"], str(uuid.uuid4()))
+        except PaymentRefused:
+            return jsonify({"error": "This session can no longer be disputed."}), 409
+        except PaymentsUnavailable as problem:
+            app.logger.warning("Opening a dispute failed (%s)", problem)
+            return jsonify({"error": "Disputes are unavailable right now. Try again soon."}), 503
+        existing = dao.get_help_ticket(payment["disputeTicketId"])
+        if existing:
+            return jsonify(_detail(user, existing)), 200
+        now = _now()
+        complaint = payment["disputeKind"] == "complaint"
+        ticket = HelpTicket({
+            "id": payment["disputeTicketId"],
+            "requesterId": user["id"],
+            "requesterUsername": user.get("username"),
+            "collegeId": user["college_id"],
+            "level": TicketLevel.COLLEGE.value,
+            "subject": "Complaint about a session" if complaint else "Tutor disputes a cancellation refund",
+            "status": TicketStatus.OPEN.value,
+            "messages": [{**_entry(user, text, now), "fromAdmin": False}],
+            "payment": {"sessionId": session_id, "kind": payment["disputeKind"], "tutorId": payment["tutorId"],
+                        "studentId": payment["studentId"], "amount": payment["amount"]},
             "createdAt": now,
             "updatedAt": now,
         })
@@ -229,7 +287,35 @@ def register_help_ticket_routes(app, dao, auth):
         changes = {"status": status, "updatedAt": now}
         if status != TicketStatus.IN_PROGRESS.value:
             changes["resolution"] = {"byId": user["id"], "byUsername": user.get("username"), "at": now}
+        if ticket.payment and status != TicketStatus.IN_PROGRESS.value:
+            decision, error = _decide_payment(ticket, data, status)
+            if error:
+                return error
+            changes["resolution"]["payment"] = decision
         return _save(user, ticket, changes, note=_entry(user, text, now) if text else None)
+
+    def _decide_payment(ticket, data, status):
+        """Carry out the admin's decision on a held payment before the ticket is closed.
+
+        Returns (decision, None) or (None, error response). Safe to repeat if saving the ticket fails.
+        """
+        if status == TicketStatus.DISMISSED.value:
+            return None, (jsonify({"error": "Decide what happens to the payment, then resolve the ticket"}), 400)
+        outcome, refund_amount = data.get("paymentOutcome"), data.get("refundAmount")
+        if outcome not in ("refund", "partial_refund", "pay_tutor"):
+            return None, (jsonify({"error": "paymentOutcome must be refund, partial_refund or pay_tutor"}), 400)
+        if outcome != "partial_refund":
+            refund_amount = None
+        elif type(refund_amount) is not int or not 0 < refund_amount < ticket.payment["amount"]:
+            return None, (jsonify({"error": "The partial refund must be more than nothing and less than the price"}), 400)
+        try:
+            payments.resolve_dispute(ticket.payment["sessionId"], ticket.id, outcome, refund_amount)
+        except PaymentRefused as problem:
+            return None, (jsonify({"error": f"The payment could not be changed: {problem}"}), 409)
+        except PaymentsUnavailable as problem:
+            app.logger.warning("Resolving a dispute failed (%s)", problem)
+            return None, (jsonify({"error": "Payments are unavailable right now. The ticket was not changed."}), 503)
+        return {"outcome": outcome, "refundAmount": refund_amount}, None
 
     @app.route('/help-tickets/<ticket_id>/escalate', methods=['POST'])
     def escalate_help_ticket(ticket_id):

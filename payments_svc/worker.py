@@ -40,6 +40,14 @@ def make_refunds(dao, provider, now):
             all_done = False
             continue
         dao.refund_made(payment["sessionId"], now)
+    for payment in dao.list_by_status("partial_refund_pending"):
+        try:
+            provider.refund(payment["providerPaymentId"], payment["refundAmount"])
+        except ProviderError as error:
+            logger.warning("Could not make a partial refund for session %s (%s)", payment["sessionId"], error)
+            all_done = False
+            continue
+        dao.partial_refund_made(payment["sessionId"], now)
     for session_id, provider_payment_id in dao.list_duplicates():
         try:
             provider.refund(provider_payment_id)

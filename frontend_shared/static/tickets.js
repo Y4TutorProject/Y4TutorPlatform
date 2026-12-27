@@ -71,6 +71,57 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  const euro = cents => new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR" }).format(cents / 100);
+
+  // The session payment a dispute is holding, for the admins deciding it.
+  function paymentFacts(payment) {
+    const student = person(payment.studentUsername, payment.studentId);
+    const tutor = person(payment.tutorUsername, payment.tutorId);
+    const what = payment.kind === "complaint"
+      ? `${student} reported a problem with a session with ${tutor}.`
+      : `${tutor} disputes refunding ${student}, who cancelled less than 24 hours before the session.`;
+    return node("p", `${what} The ${euro(payment.amount)} payment is on hold until this ticket is resolved.`, "ticket-payment");
+  }
+
+  function paymentOutcomeText(decision, amount) {
+    if (!decision) return "";
+    if (decision.outcome === "refund") return ", refunding the student in full";
+    if (decision.outcome === "partial_refund") return `, refunding ${euro(decision.refundAmount)} and paying the tutor the rest of ${euro(amount)}`;
+    return ", paying the tutor";
+  }
+
+  // What happens to the payment when a dispute is resolved.
+  function paymentFields(payment) {
+    const outcome = choice("ticket-payment-outcome", "When resolving, what happens to the payment?", [
+      ["pay_tutor", "Pay the tutor"], ["refund", `Refund the student in full (${euro(payment.amount)})`],
+      ["partial_refund", "Refund part of it, and pay the tutor the rest"],
+    ]);
+    const label = node("label", "Refund to the student (€)", "form-label mt-3");
+    label.htmlFor = "ticket-refund-amount";
+    const amount = node("input", null, "form-control");
+    Object.assign(amount, { id: "ticket-refund-amount", type: "number", min: "0.01", step: "0.01", max: String((payment.amount - 1) / 100) });
+    const amountBox = node("div");
+    amountBox.append(label, amount);
+    const update = () => { amountBox.hidden = outcome.select.value !== "partial_refund"; };
+    outcome.select.addEventListener("change", update);
+    update();
+    return {
+      parts: [...outcome.parts, amountBox],
+      read() {
+        const paymentOutcome = outcome.select.value;
+        if (paymentOutcome !== "partial_refund") {
+          const question = paymentOutcome === "refund" ? `Refund the student ${euro(payment.amount)}?` : "Pay the tutor for this session?";
+          if (!window.confirm(question)) throw new Error("Not resolved.");
+          return { paymentOutcome };
+        }
+        const refundAmount = Math.round(Number(amount.value) * 100);
+        if (!(refundAmount > 0 && refundAmount < payment.amount)) throw new Error(`Enter a refund of less than ${euro(payment.amount)}.`);
+        if (!window.confirm(`Refund the student ${euro(refundAmount)} and pay the tutor the rest?`)) throw new Error("Not resolved.");
+        return { paymentOutcome, refundAmount };
+      },
+    };
+  }
+
   function badge(text, kind) {
     return node("span", text, `ticket-badge ticket-badge-${kind}`);
   }
@@ -230,14 +281,15 @@ document.addEventListener("DOMContentLoaded", () => {
     if (ticket.escalatedAt) facts.textContent += ` · Escalated ${when(ticket.escalatedAt)}`;
     if (isPlatform && !ticket.collegeId) facts.textContent += " · No college";
 
-    const parts = [heading, facts, node("h4", isHelp ? "Messages" : "Reports"), isHelp ? messageList(ticket) : reportList(ticket)];
+    const parts = [heading, facts, ...(ticket.payment ? [paymentFacts(ticket.payment)] : []),
+      node("h4", isHelp ? "Messages" : "Reports"), isHelp ? messageList(ticket) : reportList(ticket)];
     if (!isHelp) parts.push(node("h4", "Report history"), historyList(ticket, name));
     // A college admin reads a ticket they raised as its requester, so it comes without notes.
     const raisedByMe = !ticket.notes;
     if (!raisedByMe) parts.push(node("h4", "Internal notes"), noteList(ticket));
     if (ticket.resolution) {
       const by = person(ticket.resolution.byUsername, ticket.resolution.byId);
-      parts.push(node("p", `${STATUS_LABELS[ticket.status]} by ${by}${outcomeText(ticket.resolution, name)} · ${when(ticket.resolution.at)}`, "ticket-outcome"));
+      parts.push(node("p", `${STATUS_LABELS[ticket.status]} by ${by}${outcomeText(ticket.resolution, name)}${paymentOutcomeText(ticket.resolution.payment, ticket.payment && ticket.payment.amount)} · ${when(ticket.resolution.at)}`, "ticket-outcome"));
       if (ticket.resolution.userMessage) parts.push(node("h4", `Message sent to ${name}`), node("p", ticket.resolution.userMessage, "text-break"));
     } else if (raisedByMe) {
       parts.push(replyForm(ticket, "Reply to platform admins"));
@@ -427,7 +479,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function actions(ticket, name) {
     const isHelp = ticket.base === HELP; // nobody is reported, so there is nobody to act against
-    const userAction = isHelp ? null : userActionFields(name);
+    const userAction = isHelp ? (ticket.payment ? paymentFields(ticket.payment) : null) : userActionFields(name);
     const form = node("form", null, "ticket-actions");
     form.noValidate = true;
     const label = node("label", "Note (only admins see this)", "form-label");
@@ -474,8 +526,11 @@ document.addEventListener("DOMContentLoaded", () => {
       buttons.append(button("Escalate to platform admins", "btn-outline-secondary",
         () => change(`${path}/escalate`, { note: text() })));
     }
-    buttons.append(button("Dismiss", "btn-outline-secondary",
-      () => change(`${path}/status`, { status: "dismissed", note: text() })));
+    // A held payment needs a decision, so a dispute can only be resolved.
+    if (!ticket.payment) {
+      buttons.append(button("Dismiss", "btn-outline-secondary",
+        () => change(`${path}/status`, { status: "dismissed", note: text() })));
+    }
     buttons.append(button("Resolve", "btn-dark", async () => {
       const chosen = userAction ? userAction.read() : {};
       await change(`${path}/status`, { status: "resolved", note: text(), ...chosen });

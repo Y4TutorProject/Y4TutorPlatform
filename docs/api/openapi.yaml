@@ -2777,6 +2777,60 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/moderation/help-tickets/session-disputes:
+    post:
+      tags:
+      - Moderation
+      summary: Dispute a session payment
+      operationId: openSessionDispute
+      description: A student complains about a completed session during its dispute period, or a tutor disputes a late cancellation's refund. The payment is held until an admin resolves the help ticket. Raising it again returns the same ticket.
+      security:
+      - UsersSession: []
+        CsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sessionId:
+                  type: string
+                message:
+                  type: string
+                  maxLength: 2000
+              required: [sessionId, message]
+      responses:
+        '200':
+          description: The ticket already open for this dispute.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '201':
+          description: The new ticket. The payment is held.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: This session cannot be disputed now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The payments service did not answer, so no ticket was opened.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/moderation/help-tickets/{ticket_id}:
     get:
       tags:
@@ -2928,9 +2982,17 @@ paths:
                 status:
                   type: string
                   enum: [in_progress, resolved, dismissed]
+                  description: A session dispute cannot be dismissed.
                 note:
                   type: string
                   maxLength: 2000
+                paymentOutcome:
+                  type: string
+                  enum: [refund, partial_refund, pay_tutor]
+                  description: Required to resolve a session dispute.
+                refundAmount:
+                  type: integer
+                  description: Cents, for partial_refund. More than 0 and less than the price.
               required:
               - status
       responses:
@@ -3498,6 +3560,30 @@ components:
             at:
               type: string
               format: date-time
+            payment:
+              type: object
+              description: The payment decision, for a session dispute.
+              properties:
+                outcome:
+                  type: string
+                  enum: [refund, partial_refund, pay_tutor]
+                refundAmount:
+                  type: [integer, 'null']
+        payment:
+          type: [object, 'null']
+          description: For a session dispute, the payment it holds. Admins also get tutorUsername and studentUsername.
+          properties:
+            sessionId:
+              type: string
+            kind:
+              type: string
+              enum: [complaint, refund_dispute]
+            tutorId:
+              type: string
+            studentId:
+              type: string
+            amount:
+              type: integer
         canAct:
           type: boolean
           description: Whether this user can change the ticket. Left out of lists.

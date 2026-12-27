@@ -265,6 +265,7 @@ services:
       - MODERATION_KEY=${MODERATION_KEY}
       - USERS_API_URL=http://gateway/api/users
       - SESSIONS_API_URL=http://sessions_svc:5000
+      - PAYMENTS_API_URL=http://payments_svc:5000
       - MODERATION_REPORT_LIMIT=${MODERATION_REPORT_LIMIT:-10}
     depends_on:
       moderation_db:
@@ -287,6 +288,7 @@ services:
       - MONGO_DB_NAME=payments_db
       - EVENTS_SHARED_SECRET=${EVENTS_SHARED_SECRET:-}
       - DASHBOARD_SHARED_SECRET=${DASHBOARD_SHARED_SECRET}
+      - MODERATION_SHARED_SECRET=${MODERATION_SHARED_SECRET:-}
       - SESSIONS_API_URL=http://sessions_svc:5000
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8080}
       - PLATFORM_FEE_PERCENT=${PLATFORM_FEE_PERCENT:-15}

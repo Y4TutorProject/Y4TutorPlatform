@@ -258,6 +258,11 @@ Students and tutors work with sessions inside the pages they already use:
 the student's module, then calls the [sessions](sessions.md) and [payments](payments.md)
 services. The price always comes from the saved request, not the student's browser.
 
+During a session's dispute period, a student can select **Report a problem** and say what
+went wrong. A tutor disputing a late cancellation's refund is asked why. Both open a
+[session dispute](moderation.md#session-disputes) that holds the payment, and both people see
+it is on hold and, later, what the admin decided. Admins decide it from their **Tickets** tab.
+
 `_sessions.html` and `sessions.js` show the list, and refresh it while a booking or refund is
 in progress. `_request_session.html` and `session_request.js` are the request form and the
 button in Messages. Scheduling (YGPT-34) can reuse the same routes.

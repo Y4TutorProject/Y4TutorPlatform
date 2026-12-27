@@ -32,6 +32,25 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  // Disputes are help tickets in the moderation service, which checks the users CSRF token.
+  async function dispute(path, message) {
+    const { csrf_token: token } = await requestJSON("/api/users/auth/csrf");
+    return requestJSON("/api/moderation/help-tickets/session-disputes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": token },
+      body: JSON.stringify({ sessionId: decodeURIComponent(path), message }),
+    });
+  }
+
+  // What an admin decided about a disputed payment, or "".
+  function decisionText(payment) {
+    const decision = payment && payment.disputeDecision;
+    if (!decision) return "";
+    if (decision.outcome === "refund") return "An admin decided the student is refunded in full.";
+    if (decision.outcome === "partial_refund") return `An admin decided the student is refunded ${euro(decision.refundAmount)} and the tutor is paid the rest.`;
+    return "An admin decided the tutor is paid.";
+  }
+
   // What to show for a request or session: [label, badge style, explanation, buttons].
   function describe(item) {
     const tutor = item.role === "tutor";
@@ -54,26 +73,39 @@ document.addEventListener("DOMContentLoaded", () => {
         ...(testButtons ? [{ label: "Test: complete now", run: () => send(`/sessions/${path}/test-complete`) }] : [])]];
     }
     if (item.session && item.session.status === "completed") {
-      if (payment === "payout_due") {
-        return ["Completed", "booked", tutor ? "The dispute period is over. See Payouts for what you are owed." : "", []];
+      const decided = decisionText(item.payment);
+      if (payment === "disputed") {
+        return ["On hold", "disputed", tutor ? "The student reported a problem with this session. The payment is on hold until an admin decides."
+          : "You reported a problem. The payment is on hold until an admin decides. You can follow it on the Help page.", []];
       }
-      if (payment === "paid_out") return ["Completed", "booked", tutor ? "Paid out to you." : "", []];
+      if (refund) return [refund[0], refund[1], `${decided} ${refund[2]}`.trim(), []];
+      if (payment === "partial_refund_pending") return ["Completed", "refund", `${decided} The refund is being made.`, []];
+      if (payment === "payout_due") {
+        return ["Completed", "booked", `${decided || "The dispute period is over."} ${tutor ? "See Payouts for what you are owed." : ""}`.trim(), []];
+      }
+      if (payment === "paid_out") return ["Completed", "booked", `${decided} ${tutor ? "Paid out to you." : ""}`.trim(), []];
       const ends = payment === "held" && item.payment.disputeEndsAt;
       if (!ends) return ["Completed", "", "", []];
-      return ["Completed", "", `The payment is held until the dispute period ends on ${when(ends)}.`,
-        testButtons ? [{ label: "Test: skip dispute period", run: () => send(`/sessions/${path}/test-skip-dispute`) }] : []];
+      const open = new Date(ends) > new Date();
+      return ["Completed", "", `The payment is held until the dispute period ends on ${when(ends)}.`, [
+        ...(!tutor && open ? [{
+          label: "Report a problem", asksText: "What went wrong? Your college's admins will read this, and the payment is held until they decide.",
+          sendLabel: "Send to admins", run: message => dispute(path, message),
+        }] : []),
+        ...(testButtons ? [{ label: "Test: skip dispute period", run: () => send(`/sessions/${path}/test-skip-dispute`) }] : [])]];
     }
     if (item.session && payment === "refund_review") {
       const until = when(item.payment.refundReviewEndsAt);
       if (!tutor) return ["Cancelled", "refund", `You cancelled less than 24 hours before the start. You will be refunded unless your tutor disputes it by ${until}.`, []];
       return ["Cancelled", "refund", `The student cancelled less than 24 hours before the start. They will be refunded unless you dispute it by ${until}.`, [
         { label: "Accept refund", question: "Refund the student in full?", run: () => send(`/sessions/${path}/refund`, { accept: true }) },
-        { label: "Dispute refund", question: "Dispute this refund? The payment stays on hold until an admin decides.", run: () => send(`/sessions/${path}/refund`, { accept: false }) }]];
+        { label: "Dispute refund", asksText: "Why should the student not be refunded? Your college's admins will read this, and the payment is held until they decide.",
+          sendLabel: "Send to admins", run: message => dispute(path, message) }]];
     }
     if (item.session) {
       const [label, style, text] = refund || ["Cancelled", "", ""];
       const by = { admin: "Cancelled by an admin.", tutor: "Cancelled by the tutor.", student: "Cancelled by the student." }[item.session.cancelledBy] || "";
-      return [label, style, `${by} ${text}`.trim(), []];
+      return [label, style, `${by} ${decisionText(item.payment) || text}`.trim(), []];
     }
     if (refund) return [refund[0], refund[1], `This session could not be booked. ${refund[2]}`, []];
     if (payment !== "awaiting_payment") return ["Confirming", "waiting", "Payment received. The session is being booked.", []];
@@ -111,16 +143,37 @@ document.addEventListener("DOMContentLoaded", () => {
       label.append(price);
       buttons.append(label);
     }
+    let message = null;
+    const asking = actions.find(action => action.asksText);
+    if (asking) {
+      const label = node("label", asking.asksText, "session-message");
+      label.hidden = true;
+      message = node("textarea", "", "form-control");
+      Object.assign(message, { rows: 3, maxLength: 2000, required: true });
+      label.append(message);
+      row.append(label);
+    }
     for (const action of actions) {
       const button = node("button", action.label, action.primary ? "btn btn-dark" : "btn btn-outline-secondary");
       button.type = "button";
       button.addEventListener("click", async () => {
+        if (action.asksText && message.parentElement.hidden) {
+          // The first click opens the box. The second sends what was written.
+          message.parentElement.hidden = false;
+          button.textContent = action.sendLabel;
+          message.focus();
+          return;
+        }
         if (action.question && !window.confirm(action.question)) return;
         if (action.asksPrice && !price.reportValidity()) return;
+        if (action.asksText && !message.value.trim()) {
+          error.textContent = "Write what happened first.";
+          return;
+        }
         buttons.querySelectorAll("button").forEach(other => { other.disabled = true; });
         error.textContent = "";
         try {
-          await action.run(price && Math.round(Number(price.value) * 100));
+          await action.run(action.asksText ? message.value.trim() : price && Math.round(Number(price.value) * 100));
           refreshes = 0;
           if (!action.leaves) {
             await load();
@@ -146,7 +199,7 @@ document.addEventListener("DOMContentLoaded", () => {
       list.replaceChildren(...sessions.map(card));
       const busy = sessions.some(item => {
         const payment = item.payment && item.payment.status;
-        return payment === "confirming" || payment === "refund_pending"
+        return payment === "confirming" || payment === "refund_pending" || payment === "partial_refund_pending"
           || (payment === "held" && (!item.session || item.session.status === "cancelled"
             || (item.session.status === "completed" && !item.payment.disputeEndsAt)));
       });

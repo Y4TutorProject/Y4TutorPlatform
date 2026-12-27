@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documented session disputes, partial refunds after a dispute and decision log entry 031.
 - Documented tutor payouts, the order charges are taken in and decision log entry 030.
 - Documented requesting, accepting and paying for a session, refunds, the platform fee and decision log entry 029. Removed the session test controls.
 - Added the payments service guide, API reference, setup values and decision log entry 027.

@@ -3,8 +3,9 @@ import pytest
 from moderation_svc import help_tickets
 from test_moderation_svc import dao  # noqa: F401
 from test_moderation_tickets import (  # noqa: F401
-    COLLEGE_ADMIN, OTHER_ADMIN, PLATFORM_ADMIN, STUDENT, auth, client, post, sessions,
+    COLLEGE_ADMIN, OTHER_ADMIN, PLATFORM_ADMIN, STUDENT, auth, client, payments, post, sessions,
 )
+from moderation_svc.payments_client import PaymentRefused, PaymentsUnavailable
 
 OTHER_STUDENT = {**STUDENT, "id": "s2", "username": "student2"}
 REQUEST = {"subject": " Missing module ", "message": " I cannot see Databases. "}
@@ -199,3 +200,93 @@ def test_sign_in_and_csrf_are_required(client, auth):
     assert client.post("/help-tickets", json=REQUEST).status_code == 400
     client.delete_cookie("tutor_session")
     assert client.get("/help-tickets").status_code == 401
+
+
+# Session disputes (YGPT-93)
+
+TUTOR = {"id": "t1", "username": "tutor", "roles": ["tutor", "student"], "college_id": "college-1", "email_verified": True}
+
+
+def dispute(client, auth, user=STUDENT, session_id="session-1", message=" The tutor never joined. "):
+    auth.user = user
+    return post(client, "/help-tickets/session-disputes", {"sessionId": session_id, "message": message})
+
+
+def settle(client, auth, ticket, **body):
+    auth.user = COLLEGE_ADMIN
+    return post(client, f"/help-tickets/{ticket['id']}/status", {"status": "resolved", **body})
+
+
+def test_a_complaint_holds_the_payment_and_goes_to_the_college(client, auth, payments):
+    response = dispute(client, auth)
+    assert response.status_code == 201
+    ticket = response.json
+    assert (ticket["subject"], ticket["level"], ticket["collegeId"]) == ("Complaint about a session", "college", "college-1")
+    assert ticket["messages"][0]["text"] == "The tutor never joined."
+    assert ticket["payment"] == {"sessionId": "session-1", "kind": "complaint", "tutorId": "t1", "studentId": "s1", "amount": 2500}
+    assert payments.ticket_ids == {"session-1": ticket["id"]}
+    assert listed(client, auth, COLLEGE_ADMIN) == [ticket["id"]]
+    # Raising it again gives back the same ticket.
+    again = dispute(client, auth)
+    assert (again.status_code, again.json["id"]) == (200, ticket["id"])
+
+
+def test_a_tutor_disputes_a_refund(client, auth):
+    ticket = dispute(client, auth, TUTOR).json
+    assert (ticket["subject"], ticket["payment"]["kind"]) == ("Tutor disputes a cancellation refund", "refund_dispute")
+
+
+def test_admins_see_both_names(client, auth):
+    ticket = dispute(client, auth).json
+    auth.user = COLLEGE_ADMIN
+    auth.check_reply = (200, {"user": {"username": "someone"}})
+    detail = client.get(f"/help-tickets/{ticket['id']}").json
+    assert (detail["payment"]["tutorUsername"], detail["payment"]["studentUsername"]) == ("someone", "someone")
+    auth.user = STUDENT
+    assert "tutorUsername" not in client.get(f"/help-tickets/{ticket['id']}").json["payment"]
+
+
+@pytest.mark.parametrize("problem, code", [(PaymentRefused("no"), 409), (PaymentsUnavailable("down"), 503)])
+def test_no_ticket_when_the_payment_cannot_be_held(client, auth, payments, problem, code):
+    payments.answer = problem
+    assert dispute(client, auth).status_code == code
+    assert listed(client, auth, COLLEGE_ADMIN) == []
+
+
+@pytest.mark.parametrize("body", [{"sessionId": ""}, {"sessionId": 5}, {"sessionId": "s", "message": " "}])
+def test_bad_disputes_are_refused(client, auth, body):
+    auth.user = STUDENT
+    assert post(client, "/help-tickets/session-disputes", {"message": "x", **body}).status_code == 400
+
+
+@pytest.mark.parametrize("user", [PLATFORM_ADMIN, {**STUDENT, "college_id": None}])
+def test_accounts_without_a_college_cannot_dispute(client, auth, user):
+    assert dispute(client, auth, user).status_code == 403
+
+
+def test_resolving_needs_a_payment_decision(client, auth, payments):
+    ticket = dispute(client, auth).json
+    assert settle(client, auth, ticket).status_code == 400
+    assert settle(client, auth, ticket, status="dismissed").status_code == 400
+    for amount in (0, 2500, "100", None):
+        assert settle(client, auth, ticket, paymentOutcome="partial_refund", refundAmount=amount).status_code == 400
+    assert payments.decisions == []
+    assert post(client, f"/help-tickets/{ticket['id']}/status", {"status": "in_progress"}).status_code == 200
+    done = settle(client, auth, ticket, paymentOutcome="partial_refund", refundAmount=1000)
+    assert done.status_code == 200
+    assert done.json["resolution"]["payment"] == {"outcome": "partial_refund", "refundAmount": 1000}
+    assert payments.decisions == [("session-1", ticket["id"], "partial_refund", 1000)]
+
+
+@pytest.mark.parametrize("problem, code", [(PaymentRefused("no"), 409), (PaymentsUnavailable("down"), 503)])
+def test_ticket_stays_open_if_the_payment_cannot_change(client, auth, payments, problem, code):
+    ticket = dispute(client, auth).json
+    payments.answer = problem
+    assert settle(client, auth, ticket, paymentOutcome="refund").status_code == code
+    assert client.get(f"/help-tickets/{ticket['id']}").json["status"] == "open"
+
+
+def test_ordinary_help_tickets_can_still_be_dismissed(client, auth, payments):
+    ticket = ask(client, auth)
+    assert settle(client, auth, ticket, status="dismissed").status_code == 200
+    assert payments.decisions == []

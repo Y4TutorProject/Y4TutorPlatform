@@ -4,6 +4,8 @@ from datetime import datetime, timedelta
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.errors import DuplicateKeyError
 
+# Payments the tutor may still be paid for, which need their card fee for the payout.
+OWED_STATUSES = ["held", "payout_due", "refund_review", "disputed", "partial_refund_pending"]
 CHECKOUT_TIME = timedelta(minutes=60)
 # Stripe needs a new checkout to stay open for at least 30 minutes.
 MIN_CHECKOUT_TIME = timedelta(minutes=31)
@@ -117,14 +119,59 @@ class MongoPaymentsDAO:
         return self._move(session_id, ["confirming", "held"], "refund_review",
                           refundReason="late_cancellation", refundReviewEndsAt=timestamp(ends_at))
 
-    def answer_refund_review(self, session_id, tutor_id, accept):
-        """Returns the new status, or None if this tutor has no refund to answer."""
-        new_status = "refund_pending" if accept else "disputed"
-        changed = self.payments.update_one(
+    def accept_refund_review(self, session_id, tutor_id):
+        """Returns whether this tutor had a refund to accept. Disputing it is open_dispute."""
+        return self.payments.update_one(
             {"sessionId": session_id, "tutorId": tutor_id, "status": "refund_review"},
-            {"$set": {"status": new_status}},
+            {"$set": {"status": "refund_pending"}},
         ).modified_count == 1
-        return new_status if changed else None
+
+    # Disputes. Each one has a help ticket in the moderation service, where an admin decides it.
+
+    def open_dispute(self, session_id, user_id, ticket_id, now):
+        """Hold the payment for an admin. Returns it, or None if this person cannot dispute it.
+
+        A student can complain about a completed session during its dispute period. A tutor can
+        dispute the refund for a late cancellation. Asking again returns the dispute already open.
+        """
+        found = self.payments.find_one({"sessionId": session_id}, {"_id": 0})
+        if found is None:
+            return None
+        if found["status"] == "disputed":
+            return found if found.get("disputeOpenedBy") == user_id else None
+        complaint = {"studentId": user_id, "status": "held", "sessionStatus": "completed",
+                     "disputeEndsAt": {"$gt": timestamp(now)}}
+        refund = {"tutorId": user_id, "status": "refund_review"}
+        for kind, rule in (("complaint", complaint), ("refund_dispute", refund)):
+            if self.payments.update_one({"sessionId": session_id, **rule}, {"$set": {
+                    "status": "disputed", "disputeKind": kind, "disputeTicketId": ticket_id,
+                    "disputeOpenedBy": user_id, "disputedAt": timestamp(now)}}).modified_count == 1:
+                return self.payments.find_one({"sessionId": session_id}, {"_id": 0})
+        return None
+
+    def resolve_dispute(self, session_id, ticket_id, outcome, refund_amount, now):
+        """Carry out an admin's decision. Returns whether it was made, including by an earlier request."""
+        decision = {"outcome": outcome, "refundAmount": refund_amount}
+        changes = {
+            "refund": {"status": "refund_pending", "refundReason": "dispute"},
+            "partial_refund": {"status": "partial_refund_pending", "refundAmount": refund_amount},
+            # The admin has looked into it, so the tutor does not wait for the rest of the dispute period.
+            "pay_tutor": {"status": "payout_due", "disputeEndsAt": timestamp(now)},
+        }[outcome]
+        if self.payments.update_one(
+                {"sessionId": session_id, "status": "disputed", "disputeTicketId": ticket_id},
+                {"$set": {**changes, "disputeDecision": {**decision, "at": timestamp(now)}}}).modified_count == 1:
+            return True
+        found = self.payments.find_one({"sessionId": session_id, "disputeTicketId": ticket_id}) or {}
+        made = found.get("disputeDecision") or {}
+        return (made.get("outcome"), made.get("refundAmount")) == (outcome, refund_amount)
+
+    def partial_refund_made(self, session_id, now):
+        """The tutor is then owed the rest, straight away."""
+        found = self.payments.find_one({"sessionId": session_id, "status": "partial_refund_pending"})
+        if found:
+            self._move(session_id, ["partial_refund_pending"], "payout_due", refundedAmount=found["refundAmount"],
+                       refundedAt=timestamp(now), disputeEndsAt=timestamp(now))
 
     def end_refund_reviews(self, now):
         """Refund the student where the tutor did not answer in time."""
@@ -158,7 +205,7 @@ class MongoPaymentsDAO:
 
     def list_missing_card_fees(self):
         return list(self.payments.find(
-            {"status": {"$in": ["held", "payout_due"]}, "cardFee": {"$exists": False}}, {"_id": 0}))
+            {"status": {"$in": OWED_STATUSES}, "cardFee": {"$exists": False}}, {"_id": 0}))
 
     def save_card_fee(self, session_id, card_fee, funds_available_at):
         self.payments.update_one({"sessionId": session_id}, {"$set": {

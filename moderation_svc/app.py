@@ -13,6 +13,7 @@ from moderation_svc.objects.ReportReason import ReportReason
 from moderation_svc.objects.ReportSource import ReportSource
 from moderation_svc.objects.ReportStatus import ReportStatus
 from moderation_svc.sanctions import register_sanction_routes
+from moderation_svc.payments_client import PaymentsClient
 from moderation_svc.sessions_client import SessionsClient
 from moderation_svc.tickets import add_report_to_ticket, register_ticket_routes
 from moderation_svc.users_auth import AuthenticationError, UsersAuthClient, admin_college
@@ -43,7 +44,7 @@ def _content_from_request(content, required):
     return {"text": text, "fileName": file_name or None, "sentAt": sent_at}, None
 
 
-def create_app(config=None, dao=None, auth_client=None, sessions_client=None):
+def create_app(config=None, dao=None, auth_client=None, sessions_client=None, payments_client=None):
     """Create the moderation API. Tickets are added in YGPT-78."""
     app = Flask(__name__)
     app.config.from_mapping(
@@ -53,6 +54,7 @@ def create_app(config=None, dao=None, auth_client=None, sessions_client=None):
         USERS_API_URL=os.environ.get("USERS_API_URL", "http://gateway/api/users"),
         # For cancelling sessions after a ban or tutor removal.
         SESSIONS_API_URL=os.environ.get("SESSIONS_API_URL"),
+        PAYMENTS_API_URL=os.environ.get("PAYMENTS_API_URL"),
         # Most reports one person can file in an hour.
         MODERATION_REPORT_LIMIT=int(os.environ.get("MODERATION_REPORT_LIMIT", "10")),
     )
@@ -195,7 +197,8 @@ def create_app(config=None, dao=None, auth_client=None, sessions_client=None):
         return jsonify(report.to_dict()), 200
 
     register_ticket_routes(app, dao, auth, sessions)
-    register_help_ticket_routes(app, dao, auth)
+    payments = payments_client or PaymentsClient(app.config["PAYMENTS_API_URL"], app.config["MODERATION_SHARED_SECRET"])
+    register_help_ticket_routes(app, dao, auth, payments)
     register_sanction_routes(app, dao, auth)
 
     @app.errorhandler(AuthenticationError)

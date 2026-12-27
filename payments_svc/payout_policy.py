@@ -18,12 +18,14 @@ def work_out_payout(payments, account_fee, automatic):
     The payout fee is one of those charges for the monthly payout. A tutor who takes money
     out early pays it from their own share.
     """
-    charged = sum(payment["amount"] for payment in payments)
+    # A partial refund after a dispute leaves less to split.
+    kept = [payment["amount"] - payment.get("refundedAmount", 0) for payment in payments]
+    charged = sum(kept)
     card_fees = sum(payment["cardFee"] for payment in payments)
-    weighted = sum(payment["amount"] * payment["platformPercent"] for payment in payments)
+    weighted = sum(amount * payment["platformPercent"] for amount, payment in zip(kept, payments))
 
     def share(left):
-        return (left * weighted + 50 * charged) // (100 * charged) if left > 0 else 0
+        return (left * weighted + 50 * charged) // (100 * charged) if left > 0 and charged > 0 else 0
 
     left = charged - card_fees - account_fee
     fee = payout_fee(max(left - share(left), 0))

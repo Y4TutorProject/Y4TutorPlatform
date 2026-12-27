@@ -361,3 +361,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Pay after every session, take 15% of the full price, or charge the payout fee to the platform every time.
 
 **Trade-off:** Tutors can wait up to a month, and the account fee is a large part of one small payout. The account and payout fees are written in the code, so they must be updated if Stripe changes its prices.
+
+## 031 - Session disputes are help tickets that hold the payment
+
+**Date:** 2026-12-27
+
+**Decision:** A student can report a problem with a session during its 24-hour dispute period, and a tutor can dispute a late cancellation's refund. Either opens a help ticket for the college's admins and holds the payment until it is resolved. Resolving it means choosing to refund the student in full, refund part of the price and pay the tutor the rest, or pay the tutor straight away. It cannot be dismissed.
+
+**Why:** Admins already work on help tickets, with replies, notes and escalation. Holding the payment before the ticket opens means money cannot leave while a problem is being looked into. Once an admin has decided for the tutor, waiting out the rest of the dispute period would only delay their pay.
+
+**Other options:** A separate disputes queue in the payments service, resuming the dispute period after a decision for the tutor, or only allowing full refunds.
+
+**Trade-off:** Moderation and payments must both be running to open or settle a dispute. The other person in the session cannot read or reply to the ticket. Stripe keeps its card fee on a partial refund, so it comes out of what is split. Stripe chargebacks are left for later.
