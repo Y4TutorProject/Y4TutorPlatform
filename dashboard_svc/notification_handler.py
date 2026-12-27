@@ -34,8 +34,7 @@ def send_new_message_notification(
         "recipient_role": recipient_role,
         "actor_id": actor_id,
         "payload": {
-            "actor_name": actor_name,
-            "link": f"/getmessages?{query}",
+            "actor_name": actor_name
         },
     }
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
