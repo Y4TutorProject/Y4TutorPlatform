@@ -3,9 +3,12 @@ import hmac
 import json
 
 import pytest
+import mongomock
+import requests
 
 from notification_svc import create_app
 from notification_svc.notification_service import NotificationService
+from notification_svc.notifications_dao.mongo_notification_dao import MongoNotificationDAO
 
 
 class StubStore:
@@ -50,6 +53,21 @@ def test_create_app_initializes_store_and_notification_service():
 def test_create_app_requires_a_secret():
     with pytest.raises(RuntimeError, match="SECRET_KEY"):
         create_app(config={}, dao=StubStore())
+
+
+def test_create_app_configures_notification_public_base_url():
+    app = create_app(
+        config={
+            "SECRET_KEY": "s" * 32,
+            "PUBLIC_BASE_URL": "https://tutor.example.test",
+        },
+        dao=StubStore(),
+    )
+
+    assert (
+        app.extensions["notification_service"].public_base_url
+        == "https://tutor.example.test/"
+    )
 
 
 def test_send_notification_route_passes_service_arguments_by_name():
@@ -129,3 +147,111 @@ def test_send_notification_route_requires_trusted_dashboard_signature():
     )
 
     assert response.status_code == 401
+
+
+def test_new_message_endpoint_resolves_user_and_sends_email(monkeypatch):
+    app = create_app(
+        config={
+            "SECRET_KEY": "s" * 32,
+            "DASHBOARD_SHARED_SECRET": "dashboard-secret",
+            "USERS_API_URL": "http://users-svc",
+            "NOTIFICATION_USER_LOOKUP_TOKEN": "lookup-secret",
+        },
+        dao=MongoNotificationDAO(collection=mongomock.MongoClient().db.notifications),
+    )
+    lookups = []
+    emails = []
+
+    class Response:
+        status_code = 200
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"email": "recipient@example.test"}
+
+    def get_user(url, **kwargs):
+        lookups.append((url, kwargs))
+        return Response()
+
+    monkeypatch.setattr("notification_svc.users_client.requests.get", get_user)
+    monkeypatch.setattr(
+        "notification_svc.notification_service.send_email_notification",
+        lambda *args: emails.append(args),
+    )
+    body = json.dumps({
+        "recipient_id": "student-42",
+        "recipient_role": "student",
+        "actor_id": "tutor-7",
+        "payload": {"actor_name": "Rory"},
+    }).encode()
+    response = app.test_client().post(
+        "/send_notification/message_new", data=body, headers=signed_headers(body)
+    )
+
+    assert response.status_code == 201
+    assert response.json["recipient_id"] == "student-42"
+    assert response.json["link"] == "http://localhost:8080/messages"
+    assert app.extensions["notification_dao"].unread_count("student-42") == 1
+    assert emails == [
+        (
+            "recipient@example.test",
+            "New message",
+            "Rory sent you a message: http://localhost:8080/messages",
+        )
+    ]
+    assert lookups == [(
+        "http://users-svc/internal/users/student-42/notification-email",
+        {
+            "headers": {"X-Notification-User-Lookup-Token": "lookup-secret"},
+            "timeout": 5,
+            "allow_redirects": False,
+        },
+    )]
+
+
+def test_new_message_returns_503_if_lookup_is_not_configured():
+    app = create_app(
+        config={
+            "SECRET_KEY": "s" * 32,
+            "DASHBOARD_SHARED_SECRET": "dashboard-secret",
+            "NOTIFICATION_USER_LOOKUP_TOKEN": "",
+        },
+        dao=MongoNotificationDAO(collection=mongomock.MongoClient().db.notifications),
+    )
+    body = json.dumps({"recipient_id": "student-42", "recipient_role": "student"}).encode()
+    response = app.test_client().post(
+        "/send_notification/message_new", data=body, headers=signed_headers(body)
+    )
+    assert response.status_code == 503
+    assert app.extensions["notification_dao"].unread_count("student-42") == 0
+
+
+@pytest.mark.parametrize("lookup_result", ["timeout", "invalid_response"])
+def test_new_message_returns_503_when_user_lookup_fails(monkeypatch, lookup_result):
+    app = create_app(
+        config={
+            "SECRET_KEY": "s" * 32,
+            "DASHBOARD_SHARED_SECRET": "dashboard-secret",
+            "NOTIFICATION_USER_LOOKUP_TOKEN": "lookup-secret",
+        },
+        dao=MongoNotificationDAO(collection=mongomock.MongoClient().db.notifications),
+    )
+
+    def get_user(*args, **kwargs):
+        if lookup_result == "timeout":
+            raise requests.Timeout()
+        return type("Response", (), {
+            "status_code": 200,
+            "raise_for_status": lambda self: None,
+            "json": lambda self: {"email": ""},
+        })()
+
+    monkeypatch.setattr("notification_svc.users_client.requests.get", get_user)
+    body = json.dumps({"recipient_id": "student-42", "recipient_role": "student"}).encode()
+    response = app.test_client().post(
+        "/send_notification/message_new", data=body, headers=signed_headers(body)
+    )
+    assert response.status_code == 503
+    assert app.extensions["notification_dao"].unread_count("student-42") == 0

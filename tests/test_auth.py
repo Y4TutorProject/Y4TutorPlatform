@@ -144,6 +144,24 @@ def test_login_me_and_logout(client, signup):
     assert client.get("/users/me").status_code == 401
 
 
+def test_notification_email_lookup_requires_service_token_and_active_user(app, client, signup):
+    user_id = signup().json["user"]["id"]
+    app.config["NOTIFICATION_USER_LOOKUP_TOKEN"] = "notification-test-token"
+    path = f"/internal/users/{user_id}/notification-email"
+    headers = {"X-Notification-User-Lookup-Token": "notification-test-token"}
+
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers={"X-Notification-User-Lookup-Token": "wrong"}).status_code == 401
+    response = client.get(path, headers=headers)
+    assert response.status_code == 200
+    assert response.json == {"email": ACCOUNT["email"]}
+    assert client.get("/internal/users/unknown/notification-email", headers=headers).status_code == 404
+    app.extensions["users_service"].change_status(user_id, UserStatus.SUSPENDED)
+    assert client.get(path, headers=headers).status_code == 404
+    app.config["NOTIFICATION_USER_LOOKUP_TOKEN"] = ""
+    assert client.get(path, headers=headers).status_code == 401
+
+
 @pytest.mark.parametrize("overrides", [
     {"password": "wrong password"}, {"email": "unknown@example.com"},
     {"email": "invalid"}, {"password": None},

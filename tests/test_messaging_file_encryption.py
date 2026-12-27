@@ -3,6 +3,7 @@ import io
 import os
 import secrets
 
+import mongomock
 import pytest
 from bson import ObjectId
 from cryptography.exceptions import InvalidTag
@@ -60,3 +61,15 @@ def test_tampered_file_is_rejected(bucket_dao):
 
     with pytest.raises(InvalidTag):
         bucket_dao.open_file(file_id)
+
+
+def test_message_ids_do_not_collide_with_existing_numeric_ids():
+    dao = MongoMessagesDAO.__new__(MongoMessagesDAO)
+    dao.messages = mongomock.MongoClient().messaging.messages
+    dao.messages.create_index("id", unique=True)
+    dao.messages.insert_many([{"id": str(number)} for number in range(1, 12)])
+
+    allocated = [dao.get_next_message_id() for _ in range(20)]
+    assert len(set(allocated)) == 20
+    for message_id in allocated:
+        dao.messages.insert_one({"id": message_id})

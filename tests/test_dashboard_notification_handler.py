@@ -39,7 +39,7 @@ def test_new_message_notification_posts_actor_and_conversation_context(app, monk
 
     assert result == {"id": "notification-1"}
     url, kwargs = calls[0]
-    assert url == "http://notifications.test/send_notification/message.new"
+    assert url == "http://notifications.test/send_notification/message_new"
     assert kwargs["timeout"] == 5
     expected_payload = {
         "recipient_id": "recipient-1",

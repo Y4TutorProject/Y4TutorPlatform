@@ -1,6 +1,9 @@
+from dataclasses import replace
+
 import mongomock
 import pytest
 
+from notification_svc.Models.NotificationDefinitions import NOTIFICATION_DEFINITIONS
 from notification_svc.Models.NotificationType import NotificationType
 from notification_svc.notification_service import NotificationService
 from notification_svc.notifications_dao.mongo_notification_dao import MongoNotificationDAO
@@ -36,6 +39,7 @@ def test_service_persists_actor_and_payload_but_renders_text_when_fetched(
     stored = store.col.find_one({"recipient_id": "student-42"})
     assert stored["actor_id"] == "tutor-7"
     assert stored["payload"]["student_name"] == "Aisling"
+    assert created["link"] == "http://localhost:8080/sessions/session-123"
     assert "title" not in stored
     assert "body" not in stored
     assert created["title"] == "Session updated"
@@ -91,8 +95,12 @@ def test_service_rejects_non_dictionary_message(service_and_store):
     assert store.col.count_documents({}) == 0
 
 
-def test_new_message_saves_in_app_without_email(service_and_store, monkeypatch):
+def test_new_message_resolves_email_and_sends_both_channels(service_and_store, monkeypatch):
     service, store = service_and_store
+    requested_ids = []
+    service.email_lookup = lambda user_id: (
+        requested_ids.append(user_id) or "student@example.test"
+    )
     sent_emails = []
     monkeypatch.setattr(
         "notification_svc.notification_service.send_email_notification",
@@ -109,11 +117,80 @@ def test_new_message_saves_in_app_without_email(service_and_store, monkeypatch):
     )
 
     assert created["recipient_id"] == "student-42"
+    assert created["link"] == "http://localhost:8080/messages"
+    assert created["body"] == "Rory sent you a message: http://localhost:8080/messages"
     assert store.unread_count("student-42") == 1
-    assert sent_emails == []
+    assert requested_ids == ["student-42"]
+    assert sent_emails == [
+        (
+            "student@example.test",
+            "New message",
+            "Rory sent you a message: http://localhost:8080/messages",
+        )
+    ]
 
 
-def test_new_message_channel_is_in_app_only():
-    from notification_svc.Models.NotificationDefinitions import channels_for
+def test_new_message_ignores_supplied_link_and_uses_configured_base_url(
+    service_and_store, monkeypatch
+):
+    service, store = service_and_store
+    service.public_base_url = "https://tutor.example.test/"
+    emails = []
+    monkeypatch.setattr(
+        "notification_svc.notification_service.send_email_notification",
+        lambda *args: emails.append(args),
+    )
 
-    assert channels_for("student", NotificationType.NEW_MESSAGE) == ("center",)
+    created = service.send_notification(
+        notification_type=NotificationType.NEW_MESSAGE,
+        recipient_id="student-42",
+        recipient_role="student",
+        recipient_email="student@example.test",
+        payload={"actor_name": "Rory", "link": "/somewhere-else"},
+    )
+
+    expected_link = "https://tutor.example.test/messages"
+    assert created["link"] == expected_link
+    assert store.list_for_user("student-42")["items"][0]["link"] == expected_link
+    assert emails == [
+        ("student@example.test", "New message", f"Rory sent you a message: {expected_link}")
+    ]
+
+
+def test_definition_link_takes_precedence_for_other_notification_types(
+    service_and_store, monkeypatch
+):
+    service, _ = service_and_store
+    notification_type = NotificationType.SESSION_UPDATED
+    monkeypatch.setitem(
+        NOTIFICATION_DEFINITIONS,
+        notification_type,
+        replace(NOTIFICATION_DEFINITIONS[notification_type], link="/sessions"),
+    )
+
+    created = service.send_notification(
+        notification_type=notification_type,
+        recipient_id="student-42",
+        recipient_role="student",
+        payload={"link": "/somewhere-else"},
+    )
+
+    assert created["link"] == "http://localhost:8080/sessions"
+
+
+def test_email_lookup_failure_does_not_save_notification(service_and_store):
+    from notification_svc.users_client import UserLookupError
+
+    service, store = service_and_store
+
+    def failed_lookup(user_id):
+        raise UserLookupError("User lookup failed.")
+
+    service.email_lookup = failed_lookup
+    with pytest.raises(UserLookupError):
+        service.send_notification(
+            notification_type=NotificationType.NEW_MESSAGE,
+            recipient_id="student-42",
+            recipient_role="student",
+        )
+    assert store.unread_count("student-42") == 0
