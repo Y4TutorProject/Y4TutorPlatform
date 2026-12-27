@@ -1,14 +1,14 @@
 import pytest
 
-from notification_svc.Models.NotificationBody import (
-    NOTIFICATION_TEMPLATES,
+from notification_svc.Models.NotificationDefinitions import (
+    NOTIFICATION_DEFINITIONS,
     build_notification_content,
 )
 from notification_svc.Models.NotificationType import NotificationType
 
 
 def test_every_notification_type_has_a_usable_template():
-    assert set(NOTIFICATION_TEMPLATES) == set(NotificationType)
+    assert set(NOTIFICATION_DEFINITIONS) == set(NotificationType)
 
     for notification_type in NotificationType:
         title, body = build_notification_content(notification_type)

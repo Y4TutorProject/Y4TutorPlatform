@@ -67,7 +67,8 @@ class NotificationService:
             raise ValueError("payload must be a dictionary")
         payload = dict(payload)
         supplied_link = payload.pop("link", None)
-        link = definition_for(notification_type).link
+        definition = definition_for(notification_type)
+        link = definition.link
         if link is None:
             link = supplied_link
         if link is not None and (
@@ -82,6 +83,8 @@ class NotificationService:
         channels = channels_for(recipient_role, notification_type)
         if not channels:
             raise ValueError("No channels enabled for this notification type and role.")
+        if definition.role_bodies:
+            payload["recipient_role"] = getattr(recipient_role, "value", recipient_role)
         if "email" in channels:
             if recipient_email is None and self.email_lookup is not None:
                 recipient_email = self.email_lookup(recipient_id)

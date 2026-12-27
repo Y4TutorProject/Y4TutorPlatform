@@ -2,9 +2,9 @@ import mongomock
 import pytest
 
 from notification_svc.Models.NotificationEvent import NotificationEvent
-from notification_svc.Models.NotificationPolicy import channels_for
+from notification_svc.Models.NotificationDefinitions import channels_for
 from notification_svc.Models.NotificationType import NotificationType
-from notification_svc.Objects.Notification import Notification
+from notification_svc.Models.Notification import Notification
 from notification_svc.notifications_dao.mongo_notification_dao import MongoNotificationDAO
 
 
