@@ -1,11 +1,12 @@
-"""Run as python -m payments_svc.worker. Books paid sessions and makes refunds, trying again if one fails."""
+"""Run as python -m payments_svc.worker. Books paid sessions, makes refunds and pays tutors, trying again if one fails."""
 import logging
 import signal
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Event
 
 from payments_svc.app import create_app
-from payments_svc.providers.PaymentProvider import ProviderError
+from payments_svc.payouts import start_monthly_payouts
+from payments_svc.providers.PaymentProvider import PayoutRefused, ProviderError
 from payments_svc.sessions_client import SessionsClient, SessionsUnavailable
 
 logger = logging.getLogger("payments_worker")
@@ -50,6 +51,34 @@ def make_refunds(dao, provider, now):
     return all_done
 
 
+def save_card_fees(dao, provider):
+    """Look up what Stripe charged for each payment, and when its money can be paid out."""
+    all_done = True
+    for payment in dao.list_missing_card_fees():
+        try:
+            dao.save_card_fee(payment["sessionId"], *provider.card_fee(payment["providerPaymentId"]))
+        except ProviderError as error:
+            logger.warning("Could not read the card fee for session %s (%s)", payment["sessionId"], error)
+            all_done = False
+    return all_done
+
+
+def send_payouts(dao, provider, now):
+    all_done = True
+    dao.remove_stale_locks(now - timedelta(minutes=5))
+    for payout in dao.list_pending_payouts():
+        try:
+            transfer_id = provider.send_payout(payout, dao.get_account(payout["tutorId"])["accountId"])
+        except ProviderError as error:
+            logger.warning("Could not send payout %s (%s)", payout["id"], error)
+            if isinstance(error, PayoutRefused):
+                dao.payout_refused(payout["id"])
+            all_done = False
+            continue
+        dao.payout_sent(payout, transfer_id, now)
+    return all_done
+
+
 def main():
     logging.basicConfig(level=logging.INFO)
     stopping = Event()
@@ -65,7 +94,9 @@ def main():
             booked = book_paid_sessions(dao, sessions)
             refunded = make_refunds(dao, provider, now)
             dao.end_dispute_periods(now)
-            all_done = booked and refunded
+            fees_saved = save_card_fees(dao, provider)
+            started = start_monthly_payouts(dao, provider, now)
+            all_done = send_payouts(dao, provider, now) and booked and refunded and fees_saved and started
         except Exception as error:
             logger.error("Payments worker could not finish (%s).", type(error).__name__)
         stopping.wait(2 if all_done else 15)

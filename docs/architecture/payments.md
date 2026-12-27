@@ -1,8 +1,8 @@
 # Payments Service
 
-`payments_svc` takes payment for sessions, holds the money on the platform and makes
-refunds. Paying tutors (YGPT-91 and YGPT-142) and resolving disputes (YGPT-93) are not
-built yet, so held and disputed payments stay on the platform.
+`payments_svc` takes payment for sessions, holds the money on the platform, makes refunds
+and pays tutors. Resolving disputes (YGPT-93) is not built yet, so disputed payments stay
+on the platform.
 
 From Docker containers use `http://payments_svc:5000`. From the host machine use
 `http://localhost:5058`. The gateway only exposes the webhook.
@@ -22,6 +22,7 @@ stateDiagram-v2
     confirming --> held: Session booked
     confirming --> refund_pending: Could not be booked
     held --> payout_due: Dispute period over
+    payout_due --> paid_out: Payout sent
     held --> refund_pending: Cancelled
     held --> refund_review: Student cancelled late
     refund_review --> refund_pending: Tutor accepts or does not answer
@@ -50,13 +51,52 @@ manages to pay twice, the second payment is refunded.
 
 When a session is completed, the payment stays held until 24 hours after the scheduled end
 time, saved as `disputeEndsAt`. The worker then marks it `payout_due`. Raising a dispute
-(YGPT-93) and sending the payout (YGPT-91, YGPT-142) are not built yet.
+(YGPT-93) is not built yet.
 
-## Platform fee
+## Payouts
 
-`PLATFORM_FEE_PERCENT` is saved on each payment as `platformFee` in cents, so changing it
-does not affect sessions already agreed. Stripe keeps its card fee when a payment is
-refunded, so each refund costs the platform that fee.
+Money can be paid out once its dispute period is over and Stripe has released it, which
+can take a few days after the student pays.
+
+- **Monthly:** on the 15th (UTC), everything that is ready is paid out.
+- **Early:** a tutor can take out everything that is ready at any time.
+
+Stripe's charges come off first. The platform keeps 15% of what is left and the tutor gets
+the rest:
+
+| Charge | Amount, with VAT | Taken |
+|---|---|---|
+| Card fee | What Stripe charged for that payment | Before the split |
+| Account fee | €2.46 | Before the split, from the tutor's first payout each month only |
+| Payout fee | 0.25% + €0.10, plus VAT | Once per payout. Before the split for a monthly payout, and from the tutor's share for an early one |
+
+For two €25 sessions paid for with EU cards and taken out early:
+
+| | |
+|---|---|
+| Paid by students | €50.00 |
+| Card fees | −€1.54 |
+| Account fee | −€2.46 |
+| Platform's 15% of €46.00 | −€6.90 |
+| Payout fee | −€0.25 |
+| **Tutor gets** | **€38.85** |
+
+The account and payout fees are in `payout_policy.py`. Update them if Stripe's prices change.
+`PLATFORM_FEE_PERCENT` is saved on each payment, so changing it does not affect sessions
+already agreed. Payouts under €1 wait until the tutor has earned more. Stripe keeps its card
+fee when a payment is refunded, so each refund costs the platform that fee.
+
+### Sending the money
+
+A tutor first gives Stripe their details on a page opened from their dashboard. Until then
+their money waits. Anything that was due by the last 15th is sent within an hour or so of
+their account being approved.
+
+Starting a payout saves it in `payouts` and locks the tutor's account with `openPayoutId`, so
+two payouts cannot include the same session or both take the account fee. The worker then
+transfers the money, and Stripe pays it into the tutor's bank on its daily schedule. If the
+transfer fails, the worker tries again. It first looks for a transfer already made for that
+payout, so the tutor is not paid twice.
 
 ## API
 
@@ -65,6 +105,10 @@ refunded, so each refund costs the platform that fee.
 | `POST` | `/checkouts` | Dashboard | `200` with the payment page address, `409` if already paid, or `502` if Stripe is unavailable |
 | `POST` | `/payments/lookup` | Dashboard | `200` with the payments for `sessionIds` |
 | `POST` | `/refund-reviews` | Dashboard | `200`, or `409` if this tutor has no refund to answer |
+| `POST` | `/payouts/summary` | Dashboard | `200` with what the tutor is owed and their past payouts |
+| `POST` | `/payouts/account-link` | Dashboard | `200` with Stripe's page for the tutor's details, or `502` |
+| `POST` | `/payouts` | Dashboard | `201`, or `409` if `amount` is no longer right or nothing can be paid |
+| `POST` | `/test/automatic-payout` | Dashboard, when `DEV_MODE` is on | `201`, or `409` if there is nothing to pay |
 | `POST` | `/test/skip-dispute-period` | Dashboard, when `DEV_MODE` is on | `200`, or `409` if there is nothing to skip |
 | `POST` | `/events/sessions` | `sessions_worker` | `200`, or `400` if the event is invalid |
 | `POST` | `/webhooks/stripe` | Stripe, through `/api/payments/webhooks/stripe` | `200`, or `400` if the webhook is invalid |
@@ -78,7 +122,7 @@ signed-in user is the right student or tutor.
 
 The rest of the service uses the `PaymentProvider` interface in
 `providers/PaymentProvider.py`. `StripeProvider` is the only provider so far.
-It creates checkouts, makes refunds and turns webhooks into a `PaymentEvent`. Stripe's
+It creates checkouts, makes refunds, pays tutors and turns webhooks into a `PaymentEvent`. Stripe's
 `checkout.session.completed` becomes `payment.succeeded`. Other events are ignored.
 
 To add a provider, write a class with the same methods, add it to `make_provider` in
@@ -112,6 +156,10 @@ Each event should return `200`. To test a whole payment, request a
 session from the student dashboard, accept it as the tutor, then pay with card `4242 4242 4242 4242`, any
 future expiry date and any CVC. Keep `stripe listen` running, or the payment is not seen.
 
+To test a payout, pay with `4000 0000 0000 0077` instead. Its money can be paid out straight
+away, while other test cards take days to clear. Then use the
+[test buttons](dashboard.md#session-test-buttons).
+
 ## Environment
 
 Neither `payments_svc` nor `payments_worker` starts if a Stripe value is blank or the key is a live one.
@@ -132,7 +180,7 @@ PUBLIC_BASE_URL
 Where Stripe sends the student back to.
 
 PLATFORM_FEE_PERCENT
-The platform's share of each price, as a whole percentage. Defaults to 15.
+The platform's share after Stripe's charges, as a whole percentage. Defaults to 15.
 
 PAYMENT_PROVIDER
 The provider to use. Defaults to `stripe`.

@@ -220,3 +220,34 @@ def test_test_buttons_act_as_the_signed_in_user(frontend, services):
     assert services.calls == [
         ("POST", "/test/sessions/p1/complete", {"userId": "student-1"}),
         ("POST", "/test/skip-dispute-period", {"sessionId": "p1", "userId": "student-1"})]
+
+
+# Payouts
+
+PAYOUT_ROUTES = [("get", "/payouts/mine"), ("post", "/payouts/setup"), ("post", "/payouts"), ("post", "/payouts/test-automatic")]
+
+
+@pytest.mark.parametrize("method, path", PAYOUT_ROUTES)
+def test_payouts_are_only_for_tutors(frontend, services, method, path):
+    assert getattr(frontend, method)(path, **({"json": {}} if method == "post" else {})).status_code == 403
+    assert services.calls == []
+
+
+def test_tutors_use_their_own_payouts(frontend, services, monkeypatch):
+    monkeypatch.setattr("routes.payouts.payments_request", services.payments)
+    services.user = {**TUTOR, "email": "tutor@example.com"}
+    frontend.get("/payouts/mine")
+    frontend.post("/payouts/setup", json={"tutorId": "someone-else"})
+    frontend.post("/payouts", json={"tutorId": "someone-else", "amount": 2000})
+    frontend.post("/payouts/test-automatic", json={})
+    assert services.calls == [
+        ("POST", "/payouts/summary", {"tutorId": "tutor-1"}),
+        ("POST", "/payouts/account-link", {"tutorId": "tutor-1", "name": "tutor", "email": "tutor@example.com"}),
+        ("POST", "/payouts", {"tutorId": "tutor-1", "amount": 2000}),
+        ("POST", "/test/automatic-payout", {"tutorId": "tutor-1"})]
+
+
+@pytest.mark.parametrize("user, shown", [(STUDENT, False), ({**TUTOR, "teaching_preferences_completed": True}, True)])
+def test_only_the_tutor_dashboard_has_payouts(frontend, services, user, shown):
+    services.user = user
+    assert ('id="payouts"' in frontend.get("/dashboard").get_data(as_text=True)) is shown

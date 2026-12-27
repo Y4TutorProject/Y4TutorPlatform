@@ -1,0 +1,9 @@
+{# The tutor's money. Needs sessions.css on the page. #}
+<section id="payouts" class="card sessions-section" aria-labelledby="payouts-title" data-csrf="{{ csrf_token() }}" {% if config.DEV_MODE %}data-test-buttons{% endif %}>
+  <div class="card-body p-4">
+    <h2 id="payouts-title">Payouts</h2>
+    <p id="payouts-status" role="status" aria-live="polite"></p>
+    <div id="payouts-content"></div>
+  </div>
+</section>
+<script src="{{ url_for('static', filename='payouts.js') }}" defer></script>

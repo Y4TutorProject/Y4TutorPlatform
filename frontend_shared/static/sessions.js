@@ -55,8 +55,9 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (item.session && item.session.status === "completed") {
       if (payment === "payout_due") {
-        return ["Completed", "booked", tutor ? `The dispute period is over. ${euro(item.payment.amount - item.payment.platformFee)} is due to you after the platform fee.` : "", []];
+        return ["Completed", "booked", tutor ? "The dispute period is over. See Payouts for what you are owed." : "", []];
       }
+      if (payment === "paid_out") return ["Completed", "booked", tutor ? "Paid out to you." : "", []];
       const ends = payment === "held" && item.payment.disputeEndsAt;
       if (!ends) return ["Completed", "", "", []];
       return ["Completed", "", `The payment is held until the dispute period ends on ${when(ends)}.`,
@@ -121,7 +122,10 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
           await action.run(price && Math.round(Number(price.value) * 100));
           refreshes = 0;
-          if (!action.leaves) await load();
+          if (!action.leaves) {
+            await load();
+            document.dispatchEvent(new CustomEvent("session-changed"));
+          }
         } catch (problem) {
           error.textContent = errorMessage(problem);
           buttons.querySelectorAll("button").forEach(other => { other.disabled = false; });

@@ -229,8 +229,8 @@ test('test buttons complete a session and skip the dispute period in development
   assert.match((await load([completed])).text(), /held until the dispute period ends/);
 });
 
-test('the tutor sees what is due after the platform fee', async () => {
-  const payment = { status: 'payout_due', amount: 2500, platformFee: 375 };
+test('the tutor is pointed to their payouts', async () => {
+  const payment = { status: 'payout_due', amount: 2500 };
   const page = await load([booked({ role: 'tutor', session: { status: 'completed' }, payment })]);
-  assert.match(page.text(), /€21\.25 is due to you/);
+  assert.match(page.text(), /See Payouts/);
 });
