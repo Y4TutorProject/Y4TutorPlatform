@@ -24,6 +24,7 @@ def messaging_post(client, path, payload):
     )
 
 
+
 def forward_messaging_cookie(response, client):
     """Copy the messaging service's session cookie onto the browser response."""
     cookie = client.cookies.get("messaging_session")

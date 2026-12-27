@@ -182,6 +182,8 @@ services:
       - MATCHING_API_URL=http://matching_svc:5000
       - SESSIONS_API_URL=http://sessions_svc:5000
       - MODERATION_API_URL=http://moderation_svc:5000
+      - NOTIFICATIONS_API_URL=http://notification_svc:5000
+      - DASHBOARD_SHARED_SECRET=${DASHBOARD_SHARED_SECRET}
       - SESSION_SECRET=${SESSION_SECRET}
     depends_on:
       users_svc:
@@ -193,6 +195,8 @@ services:
       lms_svc:
         condition: service_started
       sessions_svc:
+        condition: service_started
+      notification_svc:
         condition: service_started
   matching_svc:
     container_name: matching_svc
@@ -290,7 +294,9 @@ services:
       - SMTP_PORT=1025
       - SMTP_USERNAME=${SMTP_USERNAME:-}
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - MAIL_FROM=${MAIL_FROM:-no-reply@tutorplatform.com}
       - NOTIFICATIONS_KEY=${NOTIFICATIONS_KEY:-}
+      - DASHBOARD_SHARED_SECRET=${DASHBOARD_SHARED_SECRET}
 
 # DATABASES
 
