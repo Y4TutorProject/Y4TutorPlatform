@@ -1,4 +1,5 @@
 import os
+from uuid import uuid4
 from io import BytesIO
 from bson import ObjectId
 from gridfs import GridFSBucket
@@ -167,8 +168,7 @@ class MongoMessagesDAO:
         return str(int(latest["id"]) + 1) if latest else "1"
 
     def get_next_message_id(self):
-        latest = self.messages.find_one(sort=[("id", DESCENDING)])
-        return str(int(latest["id"]) + 1) if latest else "1"
+        return str(uuid4())
 
     def save_file(self, file_stream, file_name, mime_type, file_size, chat_id, sender_id):
         file_id = self.file_bucket.upload_from_stream(
