@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from notification_svc.Models.NotificationBody import build_notification_content
+from notification_svc.Models.NotificationDefinitions import build_notification_content
 from notification_svc.Models.NotificationType import NotificationType
 
 

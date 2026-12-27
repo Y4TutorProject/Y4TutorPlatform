@@ -1,3 +1,5 @@
+"""NotificationEvent dataclass representing a notification event."""
+
 from dataclasses import dataclass, field
 from typing import Any
 

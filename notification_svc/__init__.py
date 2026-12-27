@@ -18,7 +18,7 @@ def create_app(config=None, dao=None):
 
     Args:
         config (dict | None): Flask configuration overrides.
-        dao (NotificationStore | None): Notification data-access object.
+        dao: Optional notification data-access object.
 
     Returns:
         Flask: Configured notification application.

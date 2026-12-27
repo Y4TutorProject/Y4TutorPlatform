@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .NotificationType import NotificationType
 
@@ -8,7 +8,7 @@ class NotificationDefinition:
     title: str
     body: str
     roles: frozenset[str]
-    in_app: bool = True
+    role_bodies: dict[str, str] = field(default_factory=dict)
     email: bool = False
     link: str | None = None
 
@@ -21,8 +21,8 @@ NOTIFICATION_DEFINITIONS = {
     ),
     NotificationType.TUTOR_REQUEST_APPROVED: NotificationDefinition(
         "Tutor application approved",
-        "Your request to become a tutor has been approved.",
-        frozenset({"tutor", "college_admin"}),
+        "Your request to tutor {module} has been approved!",
+        frozenset({"tutor"}),
     ),
     NotificationType.SESSION_CREATED: NotificationDefinition(
         "New session created",
@@ -75,6 +75,9 @@ NOTIFICATION_DEFINITIONS = {
         "New ticket created",
         "A new ticket has been created by {actor_name}. Please review and respond.",
         frozenset({"student", "college_admin", "platform_admin"}),
+        role_bodies={
+            "student": "Your ticket has been successfully created and will be acted on soon."
+        },
     ),
     NotificationType.COLLEGE_CREATED: NotificationDefinition(
         "New college created",
@@ -93,6 +96,7 @@ DEFAULT_PAYLOAD_VALUES = {
     "user_name": "A user",
     "college_name": "A college",
     "link": "Open the app to view it",
+    "module": "",
 }
 
 
@@ -108,6 +112,16 @@ def channels_for(
     recipient_role: str,
     notification_type: NotificationType | str,
 ) -> tuple[str, ...]:
+    """
+    Determine the delivery channels for a given recipient role and notification type.
+
+    Args:
+        recipient_role: The role of the recipient user.
+        notification_type: Supported value from ``NotificationType``.
+
+    Returns:
+        A tuple of enabled channels, e.g., ("center", "email"). Returns an empty tuple if no channels are enabled.
+    """
     try:
         definition = definition_for(notification_type)
     except ValueError:
@@ -115,9 +129,7 @@ def channels_for(
     recipient_role = getattr(recipient_role, "value", recipient_role)
     if recipient_role not in definition.roles:
         return ()
-    channels = []
-    if definition.in_app:
-        channels.append("center")
+    channels = ["center"]
     if definition.email:
         channels.append("email")
     return tuple(channels)
@@ -127,18 +139,7 @@ def build_notification_content(
     notification_type: NotificationType | str,
     payload: dict | None = None,
 ) -> tuple[str, str]:
-    """ formats the title and body of a notification using its type and payload.
-
-    Args:
-        notification_type (NotificationType | str): The type of notification to format.
-        payload (dict | None, optional): The payload to use for formatting . Defaults to None.
-
-    Raises:
-        ValueError: If the notification type is not supported or the payload is not a dictionary.
-
-    Returns:
-        tuple[str, str]: The formatted title and body of the notification.
-    """
+    """Format a notification's title and body from its type and payload."""
     definition = definition_for(notification_type)
     if payload is None:
         payload = {}
@@ -153,4 +154,10 @@ def build_notification_content(
             if value is not None and value != ""
         }
     )
-    return definition.title.format_map(values), definition.body.format_map(values)
+    recipient_role = payload.get("recipient_role")
+    body = (
+        definition.role_bodies.get(recipient_role, definition.body)
+        if isinstance(recipient_role, str)
+        else definition.body
+    )
+    return definition.title.format_map(values), body.format_map(values)

@@ -7,9 +7,8 @@ from bson.errors import InvalidId
 from pymongo import ASCENDING, DESCENDING, MongoClient
 
 from notification_svc.Models.NotificationEvent import NotificationEvent
-from notification_svc.Models.NotificationStore import NotificationStore
 from notification_svc.Models.NotificationType import NotificationType
-from notification_svc.Objects.Notification import Notification
+from notification_svc.Models.Notification import Notification
 
 
 def _now() -> datetime:
@@ -29,7 +28,7 @@ def _serialize(doc: dict) -> dict:
     return Notification.from_document(doc).to_dict()
 
 
-class MongoNotificationDAO(NotificationStore):
+class MongoNotificationDAO:
     """MongoDB-backed notification store."""
 
     def __init__(

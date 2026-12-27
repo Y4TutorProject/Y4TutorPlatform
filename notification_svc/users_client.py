@@ -1,3 +1,4 @@
+""" connection to user service for notification email lookup """
 from urllib.parse import quote
 
 import requests
