@@ -10,6 +10,7 @@ class NotificationDefinition:
     roles: frozenset[str]
     in_app: bool = True
     email: bool = False
+    link: str | None = None
 
 
 NOTIFICATION_DEFINITIONS = {
@@ -49,8 +50,10 @@ NOTIFICATION_DEFINITIONS = {
     ),
     NotificationType.NEW_MESSAGE: NotificationDefinition(
         "New message",
-        "{actor_name} sent you a message.",
+        "{actor_name} sent you a message: {link}",
         frozenset({"student", "tutor"}),
+        email=True,
+        link="/messages",
     ),
     NotificationType.TUTORING_REQUEST: NotificationDefinition(
         "New tutoring request",
@@ -89,6 +92,7 @@ DEFAULT_PAYLOAD_VALUES = {
     "actor_name": "Someone",
     "user_name": "A user",
     "college_name": "A college",
+    "link": "Open the app to view it",
 }
 
 

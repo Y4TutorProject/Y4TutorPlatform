@@ -1,19 +1,28 @@
 import uuid
+from urllib.parse import urljoin
 
 from .Models.NotificationEvent import NotificationEvent
 from .Models.NotificationDefinitions import (
     build_notification_content,
     channels_for,
+    definition_for,
 )
 from .Models.NotificationType import NotificationType
-from .utils import send_email_notification
+from .send_email import send_email_notification
 
 
 class NotificationService:
     """Apply notification policy before delegating persistence to the store."""
 
-    def __init__(self, db):
+    def __init__(
+        self,
+        db,
+        email_lookup=None,
+        public_base_url="http://localhost:8080",
+    ):
         self.db = db
+        self.email_lookup = email_lookup
+        self.public_base_url = public_base_url.rstrip("/") + "/"
 
     def send_notification(
         self,
@@ -35,8 +44,9 @@ class NotificationService:
                 ``session_time``, ``session_date``, ``subject``, ``user_name``, and
                 ``college_name``. ``link`` is also accepted as
                 a relative notification destination and stored separately from
-                the display context. Missing template values use defaults.
-            recipient_email: Required when this notification type enables email.
+                the display context. A fixed link in the notification definition
+                takes precedence. Missing template values use defaults.
+            recipient_email: Optional address; resolved by recipient ID when omitted.
             actor_id: Optional ID of the user who triggered the notification.
 
         Raises:
@@ -56,21 +66,27 @@ class NotificationService:
         if not isinstance(payload, dict):
             raise ValueError("payload must be a dictionary")
         payload = dict(payload)
-        link = payload.pop("link", None)
+        supplied_link = payload.pop("link", None)
+        link = definition_for(notification_type).link
+        if link is None:
+            link = supplied_link
         if link is not None and (
             not isinstance(link, str)
             or not link.startswith("/")
             or link.startswith("//")
         ):
             raise ValueError("link must be a relative path beginning with one '/'")
+        if link is not None:
+            link = urljoin(self.public_base_url, link.lstrip("/"))
 
         channels = channels_for(recipient_role, notification_type)
         if not channels:
             raise ValueError("No channels enabled for this notification type and role.")
-        if "email" in channels and (
-            not isinstance(recipient_email, str) or not recipient_email.strip()
-        ):
-            raise ValueError("recipient_email is required for email notifications.")
+        if "email" in channels:
+            if recipient_email is None and self.email_lookup is not None:
+                recipient_email = self.email_lookup(recipient_id)
+            if not isinstance(recipient_email, str) or not recipient_email.strip():
+                raise ValueError("recipient_email is required for email notifications.")
 
         notification = None
         if "center" in channels:
@@ -85,7 +101,11 @@ class NotificationService:
             )
             notification = self.db.save_event(event)
         if "email" in channels:
-            subject, body = build_notification_content(notification_type, payload)
+            email_payload = {**payload, "link": link}
+            subject, body = build_notification_content(
+                notification_type,
+                email_payload,
+            )
             send_email_notification(recipient_email, subject, body)
         if notification is not None:
             return notification

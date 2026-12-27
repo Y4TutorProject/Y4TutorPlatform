@@ -89,7 +89,11 @@ class Notification:
         notification_type = NotificationType(document["type"])
         payload = document.get("payload", {})
         if "event_id" in document:
-            title, body = build_notification_content(notification_type, payload)
+            content_payload = {**payload, "link": document.get("link")}
+            title, body = build_notification_content(
+                notification_type,
+                content_payload,
+            )
         else:
             title = document.get("title", "")
             body = document.get("body", "")

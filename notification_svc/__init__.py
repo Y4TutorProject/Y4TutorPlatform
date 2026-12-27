@@ -1,5 +1,6 @@
 import os
 from datetime import timedelta
+from functools import partial
 
 from flask import Flask, jsonify
 from flask_wtf.csrf import CSRFError, CSRFProtect
@@ -9,6 +10,7 @@ from notification_svc.notification_service import NotificationService
 from notification_svc.notifications_dao.mongo_notification_dao import (
     MongoNotificationDAO,
 )
+from notification_svc.users_client import UserLookupError, lookup_notification_email
 
 
 def create_app(config=None, dao=None):
@@ -29,6 +31,9 @@ def create_app(config=None, dao=None):
     app.config.from_mapping(
         SECRET_KEY=os.getenv("NOTIFICATIONS_KEY"),
         DASHBOARD_SHARED_SECRET=os.getenv("DASHBOARD_SHARED_SECRET"),
+        USERS_API_URL=os.getenv("USERS_API_URL", "http://users_svc:5000"),
+        NOTIFICATION_USER_LOOKUP_TOKEN=os.getenv("NOTIFICATION_USER_LOOKUP_TOKEN", ""),
+        PUBLIC_BASE_URL=os.getenv("PUBLIC_BASE_URL", "http://localhost:8080"),
         SESSION_COOKIE_NAME="notification_session",
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
@@ -52,7 +57,15 @@ def create_app(config=None, dao=None):
     dao.connect_to_database()
     dao.ensure_indexes()
     app.extensions["notification_dao"] = dao
-    app.extensions["notification_service"] = NotificationService(dao)
+    app.extensions["notification_service"] = NotificationService(
+        dao,
+        email_lookup=partial(
+            lookup_notification_email,
+            app.config["USERS_API_URL"],
+            app.config["NOTIFICATION_USER_LOOKUP_TOKEN"],
+        ),
+        public_base_url=app.config["PUBLIC_BASE_URL"],
+    )
 
     csrf = CSRFProtect(app)
     from .app import notifications
@@ -70,6 +83,11 @@ def create_app(config=None, dao=None):
             "Notification database operation failed (%s).", type(error).__name__
         )
         return jsonify(error="Notification service temporarily unavailable."), 503
+
+    @app.errorhandler(UserLookupError)
+    def user_lookup_error(error):
+        app.logger.warning("Notification recipient lookup failed (%s).", type(error).__name__)
+        return jsonify(error="Notification recipient lookup unavailable."), 503
 
     @app.after_request
     def security_headers(response):
