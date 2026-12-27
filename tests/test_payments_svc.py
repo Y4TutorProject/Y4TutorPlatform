@@ -376,7 +376,7 @@ def test_lookup_hides_provider_details(client, dao):
     assert found == {"session-1": {"sessionId": "session-1", "status": "held", "amount": 2500,
                                    "refundReason": None, "refundReviewEndsAt": None, "disputeEndsAt": None,
                                    "disputeKind": None, "disputeDecision": None, "refundedAmount": None,
-                                   "complaintReviewEndsAt": None, "tip": None}}
+                                   "complaintReviewEndsAt": None, "chargebackStatus": None, "tip": None}}
 
 
 # Providers and settings

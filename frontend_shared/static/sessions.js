@@ -93,6 +93,14 @@ document.addEventListener("DOMContentLoaded", () => {
       disputed: ["Refund disputed", "disputed", "The tutor disputed the refund. The payment is on hold until an admin decides. You can follow it and reply on the Help page.", []],
     }[payment];
 
+    // The student's bank is taking the payment back, at any stage.
+    if (payment === "chargeback") {
+      return ["On hold", "disputed", tutor ? "The student's bank is disputing this payment, so it is on hold until the bank decides."
+        : "Your bank is disputing this payment. It is on hold until your bank decides.", []];
+    }
+    if (payment === "charged_back") {
+      return ["Charged back", "refund", tutor ? "The student's bank took this payment back." : "Your bank took this payment back.", []];
+    }
     if (item.session && item.session.status === "booked") {
       const late = new Date(item.startTime) - new Date() < DAY;
       const question = tutor ? "Cancel this session? The student gets a full refund."

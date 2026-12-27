@@ -377,3 +377,87 @@ def test_ordinary_help_tickets_can_still_be_dismissed(client, auth, payments):
     ticket = ask(client, auth)
     assert settle(client, auth, ticket, status="dismissed").status_code == 200
     assert payments.decisions == []
+
+
+# Automatic tickets about refunds, and refund history (YGPT-93)
+
+def alert(client, secret=None, **changes):
+    from test_moderation_svc import SECRET
+    import hashlib, hmac, json
+    body = json.dumps({"id": "alert-1", "kind": "pair", "people": ["s1", "t1"], "count": 2,
+                       "sessionIds": ["a", "b"], "collegeId": "college-1", "chargeback": None, **changes}).encode()
+    signature = hmac.new((secret or SECRET).encode(), body, hashlib.sha256).hexdigest()
+    return client.post("/internal/refund-alerts", data=body, content_type="application/json",
+                       headers={"X-Moderation-Signature": signature})
+
+
+def test_payments_opens_an_automatic_ticket_for_admins(client, auth):
+    assert alert(client, secret="wrong").status_code == 401
+    assert alert(client).json == {"opened": True}
+    assert alert(client).json == {"opened": False}  # sent again
+    assert listed(client, auth, COLLEGE_ADMIN) == ["alert-1"]
+    assert listed(client, auth, OTHER_ADMIN) == []
+    auth.user = COLLEGE_ADMIN
+    ticket = client.get("/help-tickets/alert-1").json
+    assert (ticket["subject"], ticket["level"], ticket["requesterId"], ticket["canAct"]) == (
+        "Refunds between the same student and tutor", "college", "automatic", True)
+    assert "pay each other outside the platform" in ticket["messages"][0]["text"]
+    assert ticket["automatic"] == {"kind": "pair", "people": ["s1", "t1"], "count": 2, "sessionIds": ["a", "b"],
+                                   "chargeback": None}
+    # The people it is about cannot see it.
+    for person in (STUDENT, TUTOR):
+        assert listed(client, auth, person, "") == []
+        auth.user = person
+        assert client.get("/help-tickets/alert-1").status_code == 404
+    # An admin can close it without an outcome.
+    auth.user = COLLEGE_ADMIN
+    assert post(client, "/help-tickets/alert-1/status", {"status": "dismissed"}).status_code == 200
+
+
+def test_without_a_college_only_platform_admins_see_it(client, auth):
+    alert(client, collegeId=None, kind="person", people=["s1"], count=3)
+    assert listed(client, auth, COLLEGE_ADMIN) == []
+    assert listed(client, auth, PLATFORM_ADMIN) == ["alert-1"]
+
+
+def test_a_chargeback_ticket_says_what_happens_to_the_money(client, auth):
+    alert(client, kind="chargeback", count=1,
+          chargeback={"amount": 2500, "reason": "fraudulent", "tip": False, "paidOut": True})
+    auth.user = COLLEGE_ADMIN
+    ticket = client.get("/help-tickets/alert-1").json
+    assert ticket["subject"] == "Chargeback: a student's bank took back a payment"
+    text = ticket["messages"][0]["text"]
+    assert "€25.00" in text and "fraudulent" in text and "comes off the tutor's next payouts" in text
+    assert "The student is flagged" in text
+
+
+@pytest.mark.parametrize("changes", [{"kind": "other"}, {"people": []}, {"count": "2"}, {"id": 5}])
+def test_bad_alerts_are_refused(client, changes):
+    assert alert(client, **changes).status_code == 400
+
+
+def test_admins_see_both_peoples_refund_history(client, auth, payments):
+    alert(client)
+    auth.user = COLLEGE_ADMIN
+    found = client.get("/help-tickets/alert-1").json["history"]
+    assert [person["userId"] for person in found] == ["s1", "t1"]
+    with_admins(client, auth)
+    auth.user = COLLEGE_ADMIN
+    dispute_ticket = listed(client, auth, COLLEGE_ADMIN)[0]
+    detail = client.get(f"/help-tickets/{dispute_ticket}").json
+    assert [person["userId"] for person in detail["history"]] == ["s1", "t1"]
+    # The student and tutor never get it.
+    auth.user = STUDENT
+    assert "history" not in client.get(f"/help-tickets/{dispute_ticket}").json
+    # Ordinary help tickets have no history.
+    plain = ask(client, auth)
+    auth.user = COLLEGE_ADMIN
+    assert "history" not in client.get(f"/help-tickets/{plain['id']}").json
+
+
+def test_the_ticket_opens_when_history_cannot_be_read(client, auth, payments):
+    alert(client)
+    payments.history = PaymentsUnavailable("down")
+    auth.user = COLLEGE_ADMIN
+    response = client.get("/help-tickets/alert-1")
+    assert (response.status_code, response.json["history"]) == (200, None)

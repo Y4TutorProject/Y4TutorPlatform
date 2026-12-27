@@ -81,6 +81,7 @@ python3.12 -m venv .venv-matching
 | Payments, refunds and webhooks | `test_payments_svc.py` |
 | Tutor payouts | `test_payouts.py`, `payouts_ui.test.cjs` |
 | Session disputes | `test_disputes.py`, `test_help_tickets.py`, `moderation_actions_ui.test.cjs`, `help_ui.test.cjs` |
+| Chargebacks and refund watch | `test_chargebacks.py`, `test_refund_watch.py`, `test_help_tickets.py`, `moderation_actions_ui.test.cjs` |
 | Tips | `test_tips.py`, `test_dashboard_sessions.py`, `sessions_ui.test.cjs`, `payouts_ui.test.cjs` |
 
 Tutor account-role tests cover existing approvals, login and authenticated-request

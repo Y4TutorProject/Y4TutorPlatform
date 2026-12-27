@@ -269,6 +269,9 @@ test('a dispute and its outcome are explained to both people', async () => {
   for (const [payment, role, expected] of [
     [{ status: 'disputed', disputeKind: 'complaint' }, 'student', /Your tutor rejected your complaint, so an admin will decide.*reply on the Help page/],
     [{ status: 'disputed', disputeKind: 'complaint' }, 'tutor', /You rejected the student's complaint/],
+    [{ status: 'chargeback' }, 'student', /Your bank is disputing this payment/],
+    [{ status: 'chargeback' }, 'tutor', /The student's bank is disputing this payment, so it is on hold/],
+    [{ status: 'charged_back' }, 'tutor', /The student's bank took this payment back/],
     [{ status: 'refunded', refundReason: 'complaint_accepted' }, 'student', /Your tutor accepted your complaint\. Your payment was refunded/],
     [{ status: 'refund_pending', refundReason: 'complaint_unanswered' }, 'tutor', /You did not answer the student's complaint in time/],
     [{ status: 'refunded', disputeDecision: { outcome: 'refund' } }, 'student', /refunded in full\. Your payment was refunded/],

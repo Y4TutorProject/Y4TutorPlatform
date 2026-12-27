@@ -132,7 +132,7 @@ def pay_for_proposal(proposal_id):
         abort(403, "You are not the student for this session")
     if proposal["status"] != "open":
         return {"error": "This session is not waiting to be paid for."}, 409
-    return _call(payments_request, "/checkouts", {"proposal": proposal})
+    return _call(payments_request, "/checkouts", {"proposal": proposal, "collegeId": g.user.get("college_id")})
 
 
 @bp.post("/proposals/<proposal_id>/close")

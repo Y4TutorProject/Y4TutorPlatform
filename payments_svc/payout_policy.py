@@ -12,12 +12,13 @@ def payout_fee(amount):
     return -(-(amount * 25 + 100_000) * 123 // 1_000_000)
 
 
-def work_out_payout(payments, account_fee, automatic):
+def work_out_payout(payments, account_fee, automatic, owed=0):
     """Take Stripe's charges off, then split what is left between the platform and the tutor.
 
     The payout fee is one of those charges for the monthly payout. A tutor who takes money
     out early pays it from their own share. Tips are not split: the tutor gets each tip less
-    its own card fee.
+    its own card fee. `owed` is what the tutor owes back after lost chargebacks, taken from
+    what they would get.
     """
     sessions = [payment for payment in payments if payment.get("kind") != "tip"]
     tips = sum(payment["amount"] for payment in payments if payment.get("kind") == "tip")
@@ -38,10 +39,11 @@ def work_out_payout(payments, account_fee, automatic):
         left -= fee
         session_left -= fee
     platform_share = share(session_left)
+    amount = left - platform_share - (0 if automatic else fee)
+    owed_back = min(owed, max(amount, 0))
     return {
         "sessions": len(sessions), "tips": tips, "charged": charged, "cardFees": card_fees, "accountFee": account_fee,
-        "payoutFee": fee, "platformShare": platform_share,
-        "amount": left - platform_share - (0 if automatic else fee),
+        "payoutFee": fee, "platformShare": platform_share, "owedBack": owed_back, "amount": amount - owed_back,
     }
 
 

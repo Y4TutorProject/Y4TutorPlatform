@@ -51,3 +51,8 @@
 .muted-user-details { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
 .muted-user p { margin: 4px 0; }
 .muted-user .ticket-buttons { margin-top: 0; }
+
+.ticket-refund-history h5 { font-size: .95rem; margin: 10px 0 4px; }
+.ticket-history-roles { margin: 0; }
+.ticket-history-roles dt { font-size: .85rem; font-weight: 600; }
+.ticket-history-roles dd, .ticket-history-recent { color: #68616d; font-size: .85rem; margin: 0 0 4px; }

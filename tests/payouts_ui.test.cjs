@@ -83,3 +83,9 @@ test('tips are shown apart from sessions, with no platform share', async () => {
   const page = await load(summary({ available: { ...MONEY, sessions: 1, tips: 500, charged: 3000 } }));
   assert.match(page.text(), /1 session€25\.00Tips, with no platform share€5\.00/);
 });
+
+test('money owed after a chargeback is explained and taken off', async () => {
+  const page = await load(summary({ owed: 1200, available: { ...MONEY, owedBack: 1200, amount: 2685 } }));
+  assert.match(page.text(), /you owe €12\.00\. It comes off your next payouts/);
+  assert.match(page.text(), /Taken back after chargebacks-€12\.00You get€26\.85/);
+});

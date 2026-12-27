@@ -272,6 +272,11 @@ on Stripe's page. `POST /sessions/<id>/tip` checks they are the session's studen
 completed. Both people then see the tip on the session, and the tutor sees it in
 [Payouts](#payouts) apart from their sessions.
 
+If a student's bank disputes a payment, both people see it is on hold, and later whether the
+bank took it back. A tutor who owes money after a lost chargeback is told how much in Payouts.
+Admins see each person's refund history on dispute tickets and on
+[automatic refund tickets](moderation.md#automatic-refund-tickets).
+
 `_sessions.html` and `sessions.js` show the list, and refresh it while a booking or refund is
 in progress. `_request_session.html` and `session_request.js` are the request form and the
 button in Messages. Scheduling (YGPT-34) can reuse the same routes.

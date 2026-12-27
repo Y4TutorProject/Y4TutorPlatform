@@ -9,6 +9,7 @@ from payments_svc.providers.PaymentProvider import InvalidWebhook, ProviderError
 from payments_svc.payments_dao.MongoPaymentsDAO import tip_id
 from payments_svc.payouts import check_account, start_payout, summary
 from payments_svc.refund_policy import REVIEW_TIME, dispute_period_end, needs_tutor_review
+from payments_svc.refund_watch import WINDOW, history
 
 SESSION_STATUSES = {
     "session.booked": "booked",
@@ -24,7 +25,7 @@ TIPPABLE = ("held", "payout_due", "paid_out")
 # What the dashboard may show about a payment.
 PUBLIC_FIELDS = ["sessionId", "status", "amount", "refundReason", "refundReviewEndsAt",
                  "disputeEndsAt", "disputeKind", "disputeDecision", "refundedAmount",
-                 "complaintReviewEndsAt"]
+                 "complaintReviewEndsAt", "chargebackStatus"]
 
 
 def make_provider(config):
@@ -133,7 +134,8 @@ def create_app(config=None, dao=None, provider=None):
                 or not all(isinstance(proposal.get(field), str) for field in PROPOSAL_FIELDS)):
             return jsonify({"error": "Proposal details are missing"}), 400
 
-        payment = dao.start_checkout(proposal, percent, datetime.now(timezone.utc))
+        college_id = data.get("collegeId") if isinstance(data.get("collegeId"), str) else None
+        payment = dao.start_checkout(proposal, percent, datetime.now(timezone.utc), college_id=college_id)
         if payment["status"] != "awaiting_payment":
             return jsonify({"error": "This session has already been paid for."}), 409
         return _checkout_url(payment, f"paid={payment['sessionId']}")
@@ -166,7 +168,8 @@ def create_app(config=None, dao=None, provider=None):
                 or session_payment.get("sessionStatus") != "completed" or session_payment["status"] not in TIPPABLE):
             return jsonify({"error": "You can only tip after a completed session that was not refunded or disputed."}), 409
         tip = dao.start_checkout({"id": tip_id(session_id), "tutorId": session_payment["tutorId"], "studentId": student_id,
-                                  "price": amount}, 0, datetime.now(timezone.utc), tip_for=session_id)
+                                  "price": amount}, 0, datetime.now(timezone.utc), tip_for=session_id,
+                                 college_id=session_payment.get("collegeId"))
         if tip["status"] != "awaiting_payment":
             return jsonify({"error": "You have already tipped for this session."}), 409
         return _checkout_url(tip, f"tipped={session_id}")
@@ -183,6 +186,7 @@ def create_app(config=None, dao=None, provider=None):
         tips = {tip["tipFor"]: {"amount": tip["amount"], "status": tip["status"]} for tip in dao.get_tips(session_ids)}
         return jsonify({"payments": {
             payment["sessionId"]: {**{field: payment.get(field) for field in PUBLIC_FIELDS},
+                                   "chargebackStatus": (payment.get("chargeback") or {}).get("status"),
                                    "tip": tips.get(payment["sessionId"])}
             for payment in dao.get_payments(session_ids)
         }}), 200
@@ -254,6 +258,18 @@ def create_app(config=None, dao=None, provider=None):
         if not dao.resolve_dispute(session_id, ticket_id, outcome, refund_amount, datetime.now(timezone.utc)):
             return jsonify({"error": "This dispute is not open, or was decided differently."}), 409
         return jsonify({"outcome": outcome, "refundAmount": refund_amount}), 200
+
+    @app.route("/internal/refund-history", methods=["POST"])
+    def refund_history():
+        """For admins looking into a ticket: each person's refunds, complaints and chargebacks."""
+        data = _moderation_json()
+        if data is None:
+            return jsonify({"error": "Unauthorized"}), 401
+        user_ids = data.get("userIds")
+        if not isinstance(user_ids, list) or not 0 < len(user_ids) <= 10 or not all(isinstance(u, str) for u in user_ids):
+            return jsonify({"error": "userIds is required"}), 400
+        since = (datetime.now(timezone.utc) - WINDOW).replace(microsecond=0).isoformat()
+        return jsonify({"people": [history(dao.list_payments_of(user_id), user_id, since) for user_id in user_ids]}), 200
 
     def _tutor_request(*fields):
         """(body, error) for a dashboard request about the signed-in tutor."""
@@ -334,12 +350,36 @@ def create_app(config=None, dao=None, provider=None):
         return jsonify({"status": "payout_due"}), 200
 
     def _handle_payment_event(event):
-        """Only records the payment. worker.py books the session, so a slow service cannot hold up the webhook."""
+        """Only records the payment. worker.py books the session, so a slow service cannot hold up the webhook.
+
+        Returns False if the event should be sent again later.
+        """
+        now = datetime.now(timezone.utc)
+        if event.type == "chargeback.opened":
+            payment = dao.chargeback_opened(event.provider_payment_id, event.chargeback_id, event.amount, event.reason, now)
+            if payment is None:
+                # Stripe tries again for days, in case the payment is recorded later.
+                app.logger.warning("Chargeback %s does not match a payment", event.chargeback_id)
+                return False
+            # Every chargeback flags the student for their college's admins.
+            dao.save_alert({"key": f"chargeback-{event.chargeback_id}", "kind": "chargeback",
+                            "people": [payment["studentId"], payment["tutorId"]], "count": 1,
+                            "sessionIds": [payment.get("tipFor") or payment["sessionId"]],
+                            "collegeId": payment.get("collegeId"),
+                            "chargeback": {"amount": event.amount, "reason": event.reason,
+                                           "tip": payment.get("kind") == "tip",
+                                           "paidOut": payment["chargeback"]["paidOut"]}}, now)
+            return True
+        if event.type == "chargeback.closed":
+            if dao.chargeback_closed(event.chargeback_id, event.won, now) is None:
+                app.logger.info("Chargeback %s was already closed or is unknown", event.chargeback_id)
+            return True
         if event.type != "payment.succeeded":
-            return
+            return True
         if not event.session_id or not event.provider_payment_id or not dao.mark_paid(
                 event.session_id, event.provider_payment_id, datetime.now(timezone.utc)):
             app.logger.warning("Payment event %s does not match a session", event.id)
+        return True
 
     @app.route("/webhooks/<provider_name>", methods=["POST"])
     def payment_webhook(provider_name):
@@ -352,7 +392,8 @@ def create_app(config=None, dao=None, provider=None):
 
         # Marked after handling, so an event that fails is handled when it is sent again.
         if not dao.event_handled(provider.name, event.id):
-            _handle_payment_event(event)
+            if not _handle_payment_event(event):
+                return jsonify({"error": "Not ready for this event yet"}), 409
             dao.mark_event_handled(provider.name, event.id, event.type)
         return jsonify({"received": True}), 200
 

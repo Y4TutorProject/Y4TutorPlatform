@@ -385,3 +385,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Taking 15% of tips, the platform paying the card fee, sending each tip to the tutor straight away, or adding the tip to the session's own payment.
 
 **Trade-off:** One tip per session. Small tips lose a large part to the card fee, so the minimum is €1. A tip is not refunded if the session is.
+
+## 033 - Chargebacks hold the payment, and frequent refunds open a ticket
+
+**Date:** 2026-12-27
+
+**Decision:** A chargeback holds the payment until the bank decides. If the bank sides with the student after the tutor was paid, the tutor owes it back from their next payouts. The platform always pays Stripe's dispute fee. Every chargeback opens a ticket for the college's admins and flags the student. A ticket is also opened when the same student and tutor have 2 refunds or chargebacks within 30 days, or one person has 3. Admins see both people's refund history on dispute and refund tickets.
+
+**Why:** Refunds and chargebacks cost the platform Stripe's fees, and repeated ones between the same people can mean they pay each other outside the platform. Admins need the pattern in front of them to judge a dispute. Taking a lost chargeback from later payouts means the tutor is not paid twice for a session the student got back.
+
+**Other options:** The platform covering lost chargebacks, the tutor paying the dispute fee, blocking accounts automatically, or higher limits.
+
+**Trade-off:** Alerts can flag honest people, so they only open a ticket for an admin to look into. A tutor who stops tutoring keeps what they owe. What a tutor owes is an estimate of what they were paid for that session, as fees in a payout are shared.

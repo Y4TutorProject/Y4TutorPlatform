@@ -83,6 +83,54 @@ document.addEventListener("DOMContentLoaded", () => {
     return node("p", `${what} The ${euro(payment.amount)} payment is on hold until this ticket is resolved. Both of them can read and reply to this ticket.`, "ticket-payment");
   }
 
+  const REFUND_REASONS = {
+    cancelled: "cancelled", late_cancellation: "late cancellation", complaint_accepted: "complaint accepted by the tutor",
+    complaint_unanswered: "complaint the tutor did not answer", dispute: "admin refunded in full",
+    partial_refund: "admin refunded part", chargeback: "chargeback by the bank",
+  };
+
+  // Each person's refunds, complaints and chargebacks, so admins can spot someone gaming refunds.
+  function historyPanel(history) {
+    const panel = node("div", null, "ticket-refund-history");
+    if (!history) {
+      panel.append(node("p", "Refund history could not be loaded. Try again soon.", "ticket-facts"));
+      return panel;
+    }
+    for (const entry of history) {
+      const name = person(entry.username, entry.userId);
+      const heading = node("h5", name);
+      if (entry.flagged) heading.append(" ", badge("Flagged: chargeback as a student", "escalated"));
+      const roles = node("dl", null, "ticket-history-roles");
+      for (const [role, data] of [["As a student", entry.asStudent], ["As a tutor", entry.asTutor]]) {
+        if (!data.paidSessions && !data.refunds && !data.chargebacks) continue;
+        roles.append(node("dt", role), node("dd", [
+          `${data.paidSessions} paid ${data.paidSessions === 1 ? "session" : "sessions"}`,
+          `${data.refunds} ${data.refunds === 1 ? "refund" : "refunds"} (${euro(data.refundedTotal)})`,
+          `${data.complaints} ${data.complaints === 1 ? "complaint" : "complaints"}`,
+          `${data.refundDisputes} disputed ${data.refundDisputes === 1 ? "refund" : "refunds"}`,
+          `${data.chargebacks} ${data.chargebacks === 1 ? "chargeback" : "chargebacks"}`,
+          `${data.last30Days} refunds or chargebacks in the last 30 days`].join(" · ")));
+      }
+      if (!roles.children.length) roles.append(node("dd", "No paid sessions yet."));
+      panel.append(heading, roles);
+      if (entry.recent.length) {
+        const list = node("ul", null, "ticket-history-recent");
+        for (const item of entry.recent) {
+          list.append(node("li", `${when(item.at)} · ${euro(item.amount)} · ${REFUND_REASONS[item.reason] || item.reason} · as the ${item.role}`));
+        }
+        panel.append(list);
+      }
+    }
+    return panel;
+  }
+
+  // What an automatic ticket from the payments service is about.
+  function automaticFacts(automatic) {
+    const what = { pair: "A student and tutor with repeated refunds together.", person: "One person with frequent refunds.",
+      chargeback: "A student's bank took back a payment." }[automatic.kind];
+    return node("p", `${what} Opened automatically. Nobody else can see this ticket.`, "ticket-payment");
+  }
+
   function paymentOutcomeText(decision, amount, resolution) {
     if (!decision) return "";
     if (resolution.byTutor) return ", by the tutor accepting the complaint and refunding the student";
@@ -284,7 +332,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (isPlatform && !ticket.collegeId) facts.textContent += " · No college";
 
     const parts = [heading, facts, ...(ticket.payment ? [paymentFacts(ticket.payment)] : []),
+      ...(ticket.automatic ? [automaticFacts(ticket.automatic)] : []),
       node("h4", isHelp ? "Messages" : "Reports"), isHelp ? messageList(ticket) : reportList(ticket)];
+    // Report tickets have a history of their own, about earlier reports.
+    if (isHelp && "history" in ticket) parts.push(node("h4", "Refund history"), historyPanel(ticket.history));
     if (!isHelp) parts.push(node("h4", "Report history"), historyList(ticket, name));
     // A college admin reads a ticket they raised as its requester, so it comes without notes.
     const raisedByMe = !ticket.notes;
@@ -300,7 +351,8 @@ document.addEventListener("DOMContentLoaded", () => {
         ? "This ticket is with the college's admins. You can act on it if they escalate it."
         : "This ticket is with platform admins. You can still read it.", "ticket-outcome"));
     } else {
-      if (isHelp) parts.push(replyForm(ticket, ticket.payment ? "Reply to the student and tutor (they can both see this)"
+      // Nobody raised an automatic ticket, so there is nobody to reply to.
+      if (isHelp && !ticket.automatic) parts.push(replyForm(ticket, ticket.payment ? "Reply to the student and tutor (they can both see this)"
         : `Reply to ${person(ticket.requesterUsername, ticket.requesterId)} (they can see this)`));
       parts.push(actions(ticket, name));
     }

@@ -27,6 +27,10 @@ class PaymentsClient:
     def answer_complaint(self, session_id, ticket_id, accept):
         return self._post("/internal/complaints/answer", {"sessionId": session_id, "ticketId": ticket_id, "accept": accept})
 
+    def refund_history(self, user_ids):
+        """Each person's refunds, complaints and chargebacks, for admins."""
+        return self._post("/internal/refund-history", {"userIds": user_ids})["people"]
+
     def resolve_dispute(self, session_id, ticket_id, outcome, refund_amount):
         return self._post("/internal/disputes/resolve", {
             "sessionId": session_id, "ticketId": ticket_id, "outcome": outcome, "refundAmount": refund_amount})

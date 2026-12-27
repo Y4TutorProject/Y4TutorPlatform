@@ -51,6 +51,7 @@ class FakePayments:
 
     def __init__(self):
         self.answer, self.ticket_ids, self.decisions = None, {}, []
+        self.history, self.history_asked = None, []
 
     def open_dispute(self, session_id, user_id, ticket_id):
         if isinstance(self.answer, Exception):
@@ -65,6 +66,12 @@ class FakePayments:
             raise self.answer
         self.decisions.append((session_id, ticket_id, "accepted" if accept else "rejected", None))
         return {"accepted": accept}
+
+    def refund_history(self, user_ids):
+        if isinstance(self.history, Exception):
+            raise self.history
+        self.history_asked.append(user_ids)
+        return [{"userId": user_id, "flagged": False, "recent": []} for user_id in user_ids]
 
     def resolve_dispute(self, session_id, ticket_id, outcome, refund_amount):
         if isinstance(self.answer, Exception):

@@ -12,11 +12,18 @@ class PayoutRefused(ProviderError):
 
 @dataclass
 class PaymentEvent:
-    """A provider's webhook event in our own format."""
+    """A provider's webhook event in our own format.
+
+    type is payment.succeeded, chargeback.opened, chargeback.closed or ignored.
+    """
     id: str
     type: str
     session_id: str | None = None
     provider_payment_id: str | None = None
+    chargeback_id: str | None = None
+    amount: int | None = None
+    reason: str | None = None
+    won: bool | None = None  # for chargeback.closed
 
 class PaymentProvider(ABC):
     name: str

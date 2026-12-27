@@ -8,7 +8,7 @@ from payments_svc.payout_policy import (
 from payments_svc.providers.PaymentProvider import ProviderError
 
 PAYOUT_FIELDS = ["id", "status", "automatic", "createdAt", "sessions", "tips", "charged", "cardFees", "accountFee",
-                 "payoutFee", "platformShare", "amount"]
+                 "payoutFee", "platformShare", "owedBack", "amount"]
 ACCOUNT_CHECK_TIME = timedelta(hours=1)
 
 
@@ -19,7 +19,12 @@ def quote(dao, tutor_id, now, automatic=False, due_by=None):
         return payments, None
     # Stripe charges this once a month for each tutor, so only the month's first payout covers it.
     account_fee = 0 if dao.account_fee_taken(tutor_id, month_of(now)) else ACCOUNT_FEE
-    return payments, work_out_payout(payments, account_fee, automatic)
+    return payments, work_out_payout(payments, account_fee, automatic, dao.outstanding_debt(tutor_id))
+
+
+def _payable(amounts):
+    """Enough to send, or nothing to send because all of it went to what the tutor owed."""
+    return amounts is not None and (amounts["amount"] >= MIN_PAYOUT or (amounts["amount"] == 0 and amounts["owedBack"] > 0))
 
 
 def start_payout(dao, tutor_id, now, automatic=False, due_by=None, expected=None):
@@ -28,21 +33,25 @@ def start_payout(dao, tutor_id, now, automatic=False, due_by=None, expected=None
     `expected` is the amount the tutor agreed to. The payout is not made if it has changed.
     """
     amounts = quote(dao, tutor_id, now, automatic, due_by)[1]
-    if amounts is None or amounts["amount"] < MIN_PAYOUT:
+    if not _payable(amounts):
         return None
     payout_id = str(uuid4())
     if not dao.lock_payouts(tutor_id, payout_id, now):
         return None  # not signed up yet, or another payout is being sent
     # Read again now that no other payout can take the same payments or the month's account fee.
     payments, amounts = quote(dao, tutor_id, now, automatic, due_by)
-    if amounts is None or amounts["amount"] < MIN_PAYOUT or expected not in (None, amounts["amount"]):
+    if not _payable(amounts) or expected not in (None, amounts["amount"]):
         dao.unlock_payouts(tutor_id, payout_id)
         return None
-    return dao.save_payout({
+    payout = dao.save_payout({
         "id": payout_id, "tutorId": tutor_id, "status": "pending", "automatic": automatic,
         "month": month_of(now), "sessionIds": [payment["sessionId"] for payment in payments], "attempt": 1,
         **amounts,
     }, now)
+    if payout["amount"] == 0:
+        dao.payout_sent(payout, None, now)  # nothing to transfer
+        payout = {**payout, "status": "sent"}
+    return payout
 
 
 def check_account(dao, provider, account, now):
@@ -86,6 +95,7 @@ def summary(dao, tutor_id, account, now):
         "available": amounts,
         "minimum": MIN_PAYOUT,
         # Paid for, but Stripe has not released the money yet.
+        "owed": dao.outstanding_debt(tutor_id),
         "clearing": 0 if sending else sum(p["amount"] for p in due if p["sessionId"] not in ready_ids),
         "nextAutomatic": next_payout_day(now).isoformat(),
         "updating": sending or any("cardFee" not in payment for payment in due),

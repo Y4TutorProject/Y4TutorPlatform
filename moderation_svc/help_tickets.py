@@ -15,6 +15,9 @@ MAX_MESSAGE_LENGTH = 2000
 # Most help tickets one person can open in an hour.
 HELP_TICKET_LIMIT = 10
 HELP_TICKET_WINDOW = timedelta(hours=1)
+# Who an automatic ticket is from. No account has this ID.
+AUTOMATIC = "automatic"
+ALERT_KINDS = ("person", "pair", "chargeback")
 
 
 def _now():
@@ -120,14 +123,33 @@ def register_help_ticket_routes(app, dao, auth, payments):
         return {"authorId": user["id"], "authorUsername": user.get("username"), "text": text, "createdAt": now}
 
     def _detail(user, ticket):
-        """The ticket with its messages. Internal notes are only for admins, never the requester."""
+        """The ticket with its messages. Internal notes are only for admins, never the requester.
+
+        For a dispute or an automatic ticket, admins also get each person's refund history.
+        """
         detail = {**ticket.to_dict(), "canAct": _can_act(user, ticket)}
         if not _sees_as_admin(user, ticket):
             del detail["notes"]
-        elif ticket.payment:
+            return detail
+        people = []
+        if ticket.payment:
             detail["payment"] = {**ticket.payment, "tutorUsername": _name(ticket.payment["tutorId"]),
                                  "studentUsername": _name(ticket.payment["studentId"])}
+            people = [ticket.payment["studentId"], ticket.payment["tutorId"]]
+        elif ticket.automatic:
+            people = ticket.automatic["people"]
+        if people:
+            detail["history"] = _history(people)
         return detail
+
+    def _history(people):
+        """[{userId, username, ...}] from payments, or None if it did not answer."""
+        try:
+            found = payments.refund_history(people)
+        except (PaymentsUnavailable, PaymentRefused) as problem:
+            app.logger.warning("Refund history failed (%s)", problem)
+            return None
+        return [{**person, "username": _name(person["userId"])} for person in found]
 
     def _name(user_id):
         """A name for the admin to read, looked up with their own session. None if it cannot be."""
@@ -269,6 +291,56 @@ def register_help_ticket_routes(app, dao, auth, payments):
                 "resolution": {"byId": None, "byUsername": None, "at": now, "tutorDidNotAnswer": True,
                                "payment": {"outcome": "refund", "refundAmount": None}}})
         return jsonify({"closed": True}), 200
+
+    @app.route('/internal/refund-alerts', methods=['POST'])
+    def refund_alert():
+        """Payments asks admins to look at a pattern of refunds, or a chargeback. Sending it again opens nothing new."""
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or not isinstance(data.get("id"), str) or data.get("kind") not in ALERT_KINDS:
+            return jsonify({"error": "id and kind are required"}), 400
+        people, session_ids, count = data.get("people"), data.get("sessionIds"), data.get("count")
+        if (not isinstance(people, list) or not people or not all(isinstance(p, str) for p in people)
+                or not isinstance(session_ids, list) or type(count) is not int):
+            return jsonify({"error": "people, sessionIds and count are required"}), 400
+        if dao.get_help_ticket(data["id"]):
+            return jsonify({"opened": False}), 200
+        college_id = data.get("collegeId") if isinstance(data.get("collegeId"), str) else None
+        chargeback = data.get("chargeback") if isinstance(data.get("chargeback"), dict) else None
+        subject, text = _alert_text(data["kind"], count, chargeback)
+        now = _now()
+        dao.add_help_ticket(HelpTicket({
+            "id": data["id"], "requesterId": AUTOMATIC, "requesterUsername": "Automatic check",
+            "collegeId": college_id,
+            # Without a college, only platform admins can see it.
+            "level": (TicketLevel.COLLEGE if college_id else TicketLevel.PLATFORM).value,
+            "subject": subject, "status": TicketStatus.OPEN.value,
+            "messages": [{"authorId": AUTOMATIC, "authorUsername": "Automatic check", "fromAdmin": False,
+                          "text": text, "createdAt": now}],
+            "automatic": {"kind": data["kind"], "people": people, "count": count,
+                          "sessionIds": [s for s in session_ids if isinstance(s, str)], "chargeback": chargeback},
+            "createdAt": now, "updatedAt": now,
+        }))
+        return jsonify({"opened": True}), 200
+
+    def _alert_text(kind, count, chargeback):
+        cost = "Each refund costs the platform Stripe's card fee."
+        if kind == "pair":
+            return ("Refunds between the same student and tutor",
+                    f"This student and tutor have had {count} refunds or chargebacks together in the last 30 days. "
+                    f"This can mean they book here and then pay each other outside the platform. {cost} "
+                    "Check both people's history below.")
+        if kind == "person":
+            return ("Frequent refunds for one person",
+                    f"This person has had {count} refunds or chargebacks in the last 30 days, as a student or a tutor. "
+                    f"{cost} Check their history below.")
+        euro = f"€{(chargeback or {}).get('amount', 0) / 100:.2f}"
+        what = "a tip" if (chargeback or {}).get("tip") else "a session payment"
+        owed = (" The tutor was already paid, so if the bank sides with the student it comes off the tutor's next payouts."
+                if (chargeback or {}).get("paidOut") else " The tutor's money for it is held until the bank decides.")
+        return ("Chargeback: a student's bank took back a payment",
+                f"The student's bank is taking back {what} of {euro} (reason: {(chargeback or {}).get('reason') or 'not given'}). "
+                f"The student is flagged in their history.{owed} The platform pays Stripe's dispute fee. "
+                "Send evidence from the Stripe dashboard before its deadline.")
 
     @app.route('/help-tickets', methods=['GET'])
     def list_help_tickets():

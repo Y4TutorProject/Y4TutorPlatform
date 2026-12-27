@@ -3646,6 +3646,49 @@ components:
             answerBy:
               type: [string, 'null']
               description: When an unanswered complaint refunds the student.
+        automatic:
+          type: [object, 'null']
+          description: For a ticket the payments service opened about refunds. Only admins see these.
+          properties:
+            kind:
+              type: string
+              enum: [pair, person, chargeback]
+            people:
+              type: array
+              items:
+                type: string
+            count:
+              type: integer
+            sessionIds:
+              type: array
+              items:
+                type: string
+            chargeback:
+              type: [object, 'null']
+              description: The amount, reason, whether it was a tip and whether the tutor was already paid.
+        history:
+          type: [array, 'null']
+          description: >-
+            For admins, on a session dispute or automatic ticket: each person's refunds, complaints and
+            chargebacks as student and tutor, from the payments service. Null if it did not answer.
+          items:
+            type: object
+            properties:
+              userId:
+                type: string
+              username:
+                type: [string, 'null']
+              flagged:
+                type: boolean
+                description: The person has had a chargeback as a student.
+              asStudent:
+                type: object
+              asTutor:
+                type: object
+              recent:
+                type: array
+                items:
+                  type: object
         canAct:
           type: boolean
           description: Whether this user can change the ticket. Left out of lists.

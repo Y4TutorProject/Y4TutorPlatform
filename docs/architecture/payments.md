@@ -1,7 +1,7 @@
 # Payments Service
 
 `payments_svc` takes payment for sessions and tips, holds the money on the platform, makes
-refunds and pays tutors. Disputed payments are held until an admin decides them.
+refunds and pays tutors. It handles chargebacks, and asks admins to look into frequent refunds. Disputed payments are held until an admin decides them.
 
 From Docker containers use `http://payments_svc:5000`. From the host machine use
 `http://localhost:5058`. The gateway only exposes the webhook.
@@ -34,7 +34,13 @@ stateDiagram-v2
     partial_refund_pending --> payout_due: Part refunded
     disputed --> payout_due: Admin pays the tutor
     refund_pending --> refunded
+    held --> chargeback: Bank disputes it
+    chargeback --> held: Bank sides with the platform
+    chargeback --> charged_back: Bank sides with the student
 ```
+
+A chargeback can hold a payment at most stages, not only `held`. Winning puts it back where it
+was.
 
 `payments_worker` (`python -m payments_svc.worker`) does the work that needs another
 service, and tries again every 15 seconds if one is down. Each status change checks the
@@ -84,6 +90,49 @@ The decision is saved as `disputeDecision`. Asking again with the same decision 
 it cannot be changed. After a partial refund, the payout is worked out on what is left, and
 Stripe keeps the whole card fee. Stripe chargebacks (YGPT-147) are not handled yet.
 
+## Chargebacks
+
+A student's bank can take a payment back, for example if they say they did not make it. Stripe
+sends `charge.dispute.created`, and the payment becomes `chargeback` until the bank decides. A
+payment already being refunded keeps its status. The webhook also saves an alert, so the
+student's college admins get an [automatic ticket](#refund-watch) and the student is flagged
+in their history. Admins send evidence from the Stripe dashboard.
+
+When Stripe sends `charge.dispute.closed`:
+
+- **Won**, or an inquiry the bank dropped: the payment goes back to its old status, or to
+  `paid_out` if the tutor was paid while it was open.
+- **Lost before the tutor was paid:** it becomes `charged_back` and the tutor is not paid for it.
+- **Lost after the tutor was paid:** the tutor owes back about what they got for it: the amount
+  kept, less its card fee and the platform's share. This is saved in `tutor_debts` and taken
+  off their next payouts, oldest first, as `owedBack`. A payout that all goes to what is owed
+  is recorded as sent, with nothing transferred.
+
+A payment in a payout still being sent counts as paid. The platform always pays Stripe's
+dispute fee.
+
+## Refund watch
+
+Each refund and chargeback costs the platform Stripe's fees, and frequent ones can mean a
+student and tutor book here and then pay each other outside the platform. `payments_worker`
+looks at the last 30 days and saves an alert in `refund_alerts` for:
+
+| Alert | When |
+|---|---|
+| `pair` | The same student and tutor have 2 or more refunds or chargebacks together |
+| `person` | One person has 3 or more, as student or tutor, unless all of them are already in a pair alert |
+| `chargeback` | Every chargeback, raised by the webhook |
+
+Full refunds, partial refunds and chargebacks count. A refund because the session could not be
+booked does not. The same alert is not raised again for 30 days. The worker sends each alert to
+moderation's `/internal/refund-alerts`, which opens a ticket for the college's admins, and
+tries again until moderation answers. Each payment saves the student's college as `collegeId`
+when it is paid for. Without one, the ticket goes to platform admins.
+
+The limits are in `refund_watch.py`. `/internal/refund-history` gives admins each person's paid
+sessions, refunds, complaints, disputed refunds and chargebacks as student and as tutor, the
+count in the last 30 days and their 10 latest refunds. A student with a chargeback is `flagged`.
+
 ## Tips
 
 After a completed session, a student can tip the tutor from €1 to €100. The dashboard calls
@@ -115,6 +164,7 @@ tutor gets the rest, along with their [tips](#tips):
 | Card fee | What Stripe charged for that payment | Before the split |
 | Account fee | €2.46 | Before the split, from the tutor's first payout each month only |
 | Payout fee | 0.25% + €0.10, plus VAT | Once per payout. Before the split for a monthly payout, and from the tutor's share for an early one |
+| Owed back | What the tutor owes after a [lost chargeback](#chargebacks) | From the tutor's share, last |
 
 For two €25 sessions paid for with EU cards and taken out early:
 
@@ -154,6 +204,7 @@ payout, so the tutor is not paid twice.
 | `POST` | `/refund-reviews` | Dashboard | `200` when the tutor accepts, or `409` if this tutor has no refund to answer |
 | `POST` | `/internal/disputes` | Moderation | `200` with the payment held, or `409` if this person cannot dispute it now |
 | `POST` | `/internal/complaints/answer` | Moderation | `200` with the tutor's answer, or `409` if the complaint is not waiting for them |
+| `POST` | `/internal/refund-history` | Moderation | `200` with each person's refund history, or `400` without 1 to 10 `userIds` |
 | `POST` | `/internal/disputes/resolve` | Moderation | `200`, `400` if the outcome or refund is invalid, or `409` if it was not disputed or was decided differently |
 | `POST` | `/payouts/summary` | Dashboard | `200` with what the tutor is owed and their past payouts |
 | `POST` | `/payouts/account-link` | Dashboard | `200` with Stripe's page for the tutor's details, or `502` |
@@ -185,6 +236,10 @@ A provider can send the same event more than once. Handled event IDs are saved i
 saved after handling, so an event that fails is handled when it is next sent. Two
 copies arriving together could both be handled, so handling must be safe to repeat.
 
+A chargeback for a payment not recorded yet returns `409`, so Stripe sends it again later.
+The Stripe endpoint needs these events: `checkout.session.completed`,
+`charge.dispute.created` and `charge.dispute.closed`.
+
 ## Test webhooks locally
 
 Install the [Stripe CLI](https://docs.stripe.com/stripe-cli), then run:
@@ -205,6 +260,10 @@ stripe trigger payment_intent.succeeded
 Each event should return `200`. To test a whole payment, request a
 session from the student dashboard, accept it as the tutor, then pay with card `4242 4242 4242 4242`, any
 future expiry date and any CVC. Keep `stripe listen` running, or the payment is not seen.
+
+To test a chargeback, pay with `4000 0000 0000 0259`. Stripe opens a dispute on it straight
+away. In the Stripe dashboard, submit evidence with `winning_evidence` or `losing_evidence` as
+the text to close it either way.
 
 To test a payout, pay with `4000 0000 0000 0077` instead. Its money can be paid out straight
 away, while other test cards take days to clear. Then use the

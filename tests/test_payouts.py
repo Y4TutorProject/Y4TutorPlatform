@@ -75,7 +75,7 @@ def test_charges_come_off_before_the_split():
     early = work_out_payout(sessions, 246, automatic=False)
     # 5000 - 154 - 246 = 4600. The platform has 15% and the tutor pays the payout fee.
     assert early == {"sessions": 2, "tips": 0, "charged": 5000, "cardFees": 154, "accountFee": 246,
-                     "payoutFee": 25, "platformShare": 690, "amount": 3885}
+                     "payoutFee": 25, "platformShare": 690, "owedBack": 0, "amount": 3885}
     monthly = work_out_payout(sessions, 246, automatic=True)
     assert (monthly["payoutFee"], monthly["platformShare"], monthly["amount"]) == (25, 686, 3889)
 

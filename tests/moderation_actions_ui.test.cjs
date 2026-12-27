@@ -214,7 +214,7 @@ async function openDispute(ticket = DISPUTE, answers = []) {
     return { tickets: [] };
   });
   page.window.confirm = () => answers.length ? answers.shift() : true;
-  await page.click('Complaint about a session');
+  await page.click(ticket.subject);
   return page;
 }
 
@@ -256,4 +256,45 @@ test('a resolved dispute says what happened to the payment', async () => {
   const resolution = { byId: 'a1', byUsername: 'admin', at: AT, payment: { outcome: 'partial_refund', refundAmount: 1000 } };
   const { document } = await openDispute({ ...DISPUTE, status: 'resolved', canAct: false, resolution });
   assert.match(document.getElementById('ticket-detail').textContent, /refunding €10\.00 and paying the tutor the rest of €25\.00/);
+});
+
+const STUDENT_HISTORY = {
+  userId: 's1', username: 'student', flagged: true,
+  asStudent: { paidSessions: 4, refunds: 2, refundedTotal: 5000, complaints: 1, refundDisputes: 0, chargebacks: 1, last30Days: 3 },
+  asTutor: { paidSessions: 0, refunds: 0, refundedTotal: 0, complaints: 0, refundDisputes: 0, chargebacks: 0, last30Days: 0 },
+  recent: [{ sessionId: 'p1', role: 'student', otherUserId: 't1', at: AT, amount: 2500, reason: 'chargeback' }],
+};
+const TUTOR_HISTORY = { ...STUDENT_HISTORY, userId: 't1', username: '<b>tutor</b>', flagged: false, recent: [],
+  asStudent: STUDENT_HISTORY.asTutor, asTutor: { ...STUDENT_HISTORY.asStudent, chargebacks: 0 } };
+
+test('admins see each person\'s refund history on a dispute', async () => {
+  const { document } = await openDispute({ ...DISPUTE, history: [STUDENT_HISTORY, TUTOR_HISTORY] });
+  const text = document.getElementById('ticket-detail').textContent;
+  assert.match(text, /Refund history/);
+  assert.match(text, /student Flagged: chargeback as a student/);
+  assert.match(text, /As a student4 paid sessions · 2 refunds \(€50\.00\) · 1 complaint · 0 disputed refunds · 1 chargeback · 3 refunds or chargebacks in the last 30 days/);
+  assert.match(text, /€25\.00 · chargeback by the bank · as the student/);
+  assert.match(text, /<b>tutor<\/b>As a tutor4 paid sessions/);  // names are text, not HTML
+  assert.equal(document.querySelectorAll('.ticket-refund-history .ticket-badge').length, 1);
+});
+
+test('the history says when it could not be loaded', async () => {
+  const { document } = await openDispute({ ...DISPUTE, history: null });
+  assert.match(document.getElementById('ticket-detail').textContent, /Refund history could not be loaded/);
+});
+
+test('an automatic ticket has no one to reply to, but can be dismissed', async () => {
+  const automatic = {
+    ...DISPUTE, id: 'alert-1', subject: 'Refunds between the same student and tutor', requesterId: 'automatic',
+    requesterUsername: 'Automatic check', payment: null, history: [STUDENT_HISTORY, TUTOR_HISTORY],
+    automatic: { kind: 'pair', people: ['s1', 't1'], count: 2, sessionIds: ['a', 'b'], chargeback: null },
+    messages: [{ authorId: 'automatic', authorUsername: 'Automatic check', fromAdmin: false, text: 'Two refunds.', createdAt: AT }],
+  };
+  const { document } = await openDispute(automatic);
+  const text = document.getElementById('ticket-detail').textContent;
+  assert.match(text, /A student and tutor with repeated refunds together\. Opened automatically\. Nobody else can see this ticket/);
+  assert.equal(document.querySelector('#ticket-detail .help-reply, #ticket-detail .ticket-reply'), null);
+  assert.doesNotMatch(text, /Reply to/);
+  const labels = [...document.querySelectorAll('#ticket-detail button')].map(button => button.textContent);
+  assert.ok(labels.includes('Dismiss') && labels.includes('Resolve'));
 });

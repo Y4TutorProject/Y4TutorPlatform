@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documented chargebacks, money owed back by tutors, automatic refund tickets, refund history for admins and decision log entry 033.
 - Documented tips after a session, how they are paid out with no platform share and decision log entry 032.
 - Documented the tutor accepting or rejecting a complaint before admins see it, and both people replying on the ticket.
 - Documented session disputes, partial refunds after a dispute and decision log entry 031.

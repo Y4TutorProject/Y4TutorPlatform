@@ -1,13 +1,19 @@
 import os
 from datetime import datetime, timedelta
 
+from uuid import uuid4
+
 from payments_svc.refund_policy import REVIEW_TIME
+from payments_svc.refund_watch import WINDOW
 
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.errors import DuplicateKeyError
 
 # Payments the tutor may still be paid for, which need their card fee for the payout.
-OWED_STATUSES = ["held", "payout_due", "refund_review", "complaint_review", "disputed", "partial_refund_pending"]
+OWED_STATUSES = ["held", "payout_due", "refund_review", "complaint_review", "disputed", "partial_refund_pending",
+                 "chargeback"]
+# A chargeback holds a payment in any of these. One already being refunded is left to finish.
+CHARGEBACK_HOLDS = ["confirming", "held", "payout_due", "paid_out", "refund_review", "complaint_review", "disputed"]
 CHECKOUT_TIME = timedelta(minutes=60)
 # Stripe needs a new checkout to stay open for at least 30 minutes.
 MIN_CHECKOUT_TIME = timedelta(minutes=31)
@@ -40,6 +46,8 @@ class MongoPaymentsDAO:
         self.provider_events = self.db["provider_events"]
         self.payout_accounts = self.db["payout_accounts"]
         self.payouts = self.db["payouts"]
+        self.tutor_debts = self.db["tutor_debts"]
+        self.refund_alerts = self.db["refund_alerts"]
 
     def connect_to_database(self):
         self.client.admin.command('ping')
@@ -54,6 +62,14 @@ class MongoPaymentsDAO:
         self.payouts.create_index([("status", ASCENDING)])
         self.payments.create_index([("duplicatePayments", ASCENDING)], sparse=True)
         self.provider_events.create_index([("provider", ASCENDING), ("id", ASCENDING)], unique=True)
+        self.payments.create_index([("providerPaymentId", ASCENDING)], sparse=True)
+        self.payments.create_index([("chargeback.id", ASCENDING)], sparse=True)
+        self.payments.create_index([("studentId", ASCENDING)])
+        self.tutor_debts.create_index([("id", ASCENDING)], unique=True)
+        self.tutor_debts.create_index([("tutorId", ASCENDING), ("createdAt", ASCENDING)])
+        self.refund_alerts.create_index([("id", ASCENDING)], unique=True)
+        self.refund_alerts.create_index([("key", ASCENDING), ("raisedAt", DESCENDING)])
+        self.refund_alerts.create_index([("sent", ASCENDING)])
 
     def get_payments(self, session_ids):
         return list(self.payments.find({"sessionId": {"$in": session_ids}}, {"_id": 0}))
@@ -64,7 +80,7 @@ class MongoPaymentsDAO:
     def list_by_status(self, status):
         return list(self.payments.find({"status": status}, {"_id": 0}))
 
-    def start_checkout(self, proposal, platform_percent, now, tip_for=None):
+    def start_checkout(self, proposal, platform_percent, now, tip_for=None, college_id=None):
         """Return the payment for a proposal, ready for a checkout unless it was already paid.
 
         An expired checkout is replaced by raising checkoutAttempt, and so is one for a different
@@ -75,6 +91,8 @@ class MongoPaymentsDAO:
         try:
             self.payments.update_one({"sessionId": proposal["id"]}, {"$setOnInsert": {
                 **tip,
+                # The student's college, so automatic tickets about refunds go to its admins.
+                "collegeId": college_id,
                 "tutorId": proposal["tutorId"],
                 "studentId": proposal["studentId"],
                 "amount": proposal["price"],
@@ -249,6 +267,88 @@ class MongoPaymentsDAO:
             {"$set": {"status": "payout_due", "disputeEndsAt": timestamp(now)}},
         ).modified_count == 1
 
+    # Chargebacks: the student's bank takes a payment back. The platform pays Stripe's dispute fee.
+
+    def chargeback_opened(self, provider_payment_id, chargeback_id, amount, reason, now):
+        """Hold the payment until the bank decides. Returns it, or None if no payment matches."""
+        found = self.payments.find_one({"providerPaymentId": provider_payment_id}, {"_id": 0})
+        if found is None or (found.get("chargeback") or {}).get("id") == chargeback_id:
+            return found
+        # Paid out already, or about to be, so losing means the tutor owes it back.
+        paid_out = found["status"] == "paid_out" or self._in_payout(found["sessionId"])
+        changes = {"chargeback": {"id": chargeback_id, "amount": amount, "reason": reason, "status": "open",
+                                  "openedAt": timestamp(now), "statusBefore": found["status"], "paidOut": paid_out}}
+        if found["status"] in CHARGEBACK_HOLDS:
+            changes["status"] = "chargeback"
+        self.payments.update_one({"sessionId": found["sessionId"], "chargeback.id": {"$ne": chargeback_id}},
+                                 {"$set": changes})
+        return self.payments.find_one({"sessionId": found["sessionId"]}, {"_id": 0})
+
+    def chargeback_closed(self, chargeback_id, won, now):
+        """Release the payment if the platform won. If not, and the tutor was paid, they owe it back."""
+        found = self.payments.find_one({"chargeback.id": chargeback_id, "chargeback.status": "open"}, {"_id": 0})
+        if found is None:
+            return None
+        chargeback = found["chargeback"]
+        held = found["status"] == "chargeback"
+        if won:
+            status = ("paid_out" if chargeback["paidOut"] else chargeback["statusBefore"]) if held else found["status"]
+        else:
+            status = "charged_back" if held else found["status"]
+        self.payments.update_one({"sessionId": found["sessionId"], "chargeback.status": "open"}, {"$set": {
+            "status": status, "chargeback.status": "won" if won else "lost", "chargeback.closedAt": timestamp(now)}})
+        if not won and chargeback["paidOut"]:
+            owed = self._tutor_share(found)
+            if owed > 0:
+                self.tutor_debts.update_one({"id": chargeback_id}, {"$setOnInsert": {
+                    "tutorId": found["tutorId"], "sessionId": found["sessionId"], "amount": owed,
+                    "outstanding": owed, "createdAt": timestamp(now), "payoutIds": []}}, upsert=True)
+        return self.payments.find_one({"sessionId": found["sessionId"]}, {"_id": 0})
+
+    @staticmethod
+    def _tutor_share(payment):
+        """About what the tutor was paid for this payment: what was kept, less its card fee and the platform's share."""
+        kept = payment["amount"] - payment.get("refundedAmount", 0) - payment.get("cardFee", 0)
+        return max(kept * (100 - payment["platformPercent"]) // 100, 0)
+
+    def _in_payout(self, session_id):
+        return self.payouts.find_one({"sessionIds": session_id, "status": {"$in": ["pending", "sent"]}}) is not None
+
+    def outstanding_debt(self, tutor_id):
+        return sum(debt["outstanding"] for debt in self.tutor_debts.find({"tutorId": tutor_id, "outstanding": {"$gt": 0}}))
+
+    def _recover_debts(self, tutor_id, amount, payout_id):
+        """Mark `amount` of the tutor's debts, oldest first, as taken from this payout."""
+        for debt in self.tutor_debts.find({"tutorId": tutor_id, "outstanding": {"$gt": 0}}).sort("createdAt", ASCENDING):
+            if amount <= 0:
+                break
+            taken = min(amount, debt["outstanding"])
+            self.tutor_debts.update_one({"id": debt["id"]}, {"$inc": {"outstanding": -taken},
+                                                             "$push": {"payoutIds": payout_id}})
+            amount -= taken
+
+    # Refunds to watch, and the automatic tickets about them.
+
+    def list_recent_refunds(self, since):
+        return list(self.payments.find({"$or": [{"refundedAt": {"$gte": timestamp(since)}},
+                                                {"chargeback.openedAt": {"$gte": timestamp(since)}}]}, {"_id": 0}))
+
+    def list_payments_of(self, user_id):
+        return list(self.payments.find({"$or": [{"studentId": user_id}, {"tutorId": user_id}]}, {"_id": 0}))
+
+    def save_alert(self, alert, now):
+        """Keep an alert for moderation, unless the same one was raised in the last 30 days. Returns whether it is new."""
+        if self.refund_alerts.find_one({"key": alert["key"], "raisedAt": {"$gte": timestamp(now - WINDOW)}}):
+            return False
+        self.refund_alerts.insert_one({**alert, "id": str(uuid4()), "raisedAt": timestamp(now), "sent": False})
+        return True
+
+    def list_unsent_alerts(self):
+        return list(self.refund_alerts.find({"sent": False}, {"_id": 0}))
+
+    def alert_sent(self, alert_id):
+        self.refund_alerts.update_one({"id": alert_id}, {"$set": {"sent": True}})
+
     # Payouts. An account's openPayoutId is a lock, so only one payout for a tutor is made at a time.
 
     def list_missing_card_fees(self):
@@ -315,7 +415,10 @@ class MongoPaymentsDAO:
         return self.payouts.find_one({"tutorId": tutor_id, "month": month, "accountFee": {"$gt": 0}}) is not None
 
     def save_payout(self, payout, now):
+        """Called with the tutor's payouts locked, so a debt cannot be taken twice."""
         self.payouts.insert_one({**payout, "createdAt": timestamp(now)})
+        if payout.get("owedBack"):
+            self._recover_debts(payout["tutorId"], payout["owedBack"], payout["id"])
         return self.payouts.find_one({"id": payout["id"]}, {"_id": 0})
 
     def list_payouts(self, tutor_id):

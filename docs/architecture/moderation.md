@@ -309,6 +309,21 @@ A dispute cannot be dismissed. Resolving it needs `paymentOutcome`: `refund`, `p
 with `refundAmount` in cents, or `pay_tutor`. The payment is changed first. If payments refuses
 or does not answer, the ticket stays open. The decision is saved in `resolution.payment`.
 
+### Automatic refund tickets
+
+The payments service calls `POST /internal/refund-alerts` when someone has too many refunds,
+or for every chargeback. See [refund watch](payments.md#refund-watch). The body has `id`,
+`kind` (`pair`, `person` or `chargeback`), `people`, `count`, `sessionIds`, `collegeId`, and
+for a chargeback `chargeback` with its amount and reason. Sending the same `id` again opens
+nothing new.
+
+The ticket goes to the college's admins, or platform admins without a college. Its requester
+is `automatic` and its details are in `automatic`. The people it is about cannot see it, so
+admins cannot reply on it, but they can work on, escalate, resolve or dismiss it.
+
+On a session dispute or an automatic ticket, admins also get `history`: each person's refund
+history from payments, with their username. It is `null` if payments did not answer.
+
 ## Database
 
 `moderation_db` runs on host port 27022 and stores its files in

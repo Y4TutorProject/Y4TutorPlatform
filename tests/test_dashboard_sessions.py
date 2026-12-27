@@ -170,10 +170,11 @@ def test_tutor_accepts_at_a_price(frontend, services):
 
 
 def test_student_pays_the_saved_price(frontend, services):
+    services.user = {**STUDENT, "college_id": "college-1"}
     services.replies[("GET", "/proposals/p1")] = FakeResponse(200, PROPOSAL)
     services.replies[("POST", "/checkouts")] = FakeResponse(200, {"url": "https://pay.test"})
     assert frontend.post("/proposals/p1/pay", json={"price": 1}).json == {"url": "https://pay.test"}
-    assert services.calls[-1] == ("POST", "/checkouts", {"proposal": PROPOSAL})
+    assert services.calls[-1] == ("POST", "/checkouts", {"proposal": PROPOSAL, "collegeId": "college-1"})
 
 
 @pytest.mark.parametrize("changes, status", [({"studentId": "someone-else"}, 403), ({"status": "withdrawn"}, 409)])
