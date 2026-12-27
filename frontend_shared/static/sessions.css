@@ -21,6 +21,7 @@
 .request-dialog::backdrop { background: rgb(0 0 0 / 35%); }
 .request-dialog h2 { margin: 0 0 8px; font-size: 1.1rem; font-weight: 700; }
 .request-dialog p { color: #68616d; font-size: .9rem; }
+.request-dialog .request-terms { font-size: .8rem; }
 .request-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .chat-session { margin-left: auto; text-align: right; font-size: .85rem; }
 .chat-session a { white-space: nowrap; }

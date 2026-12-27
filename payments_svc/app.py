@@ -6,9 +6,12 @@ from datetime import datetime, timezone
 from flask import Flask, jsonify, request
 
 from payments_svc.providers.PaymentProvider import InvalidWebhook, ProviderError
-from payments_svc.payments_dao.MongoPaymentsDAO import tip_id
+from payments_svc.payments_dao.MongoPaymentsDAO import reprice_id, tip_id
 from payments_svc.payouts import check_account, start_payout, summary
-from payments_svc.refund_policy import REVIEW_TIME, dispute_period_end, needs_tutor_review
+from payments_svc.refund_policy import (
+    REVIEW_TIME, cancellation_fees, charges_cancellation_fee, cooling_off_end, dispute_period_end, in_cooling_off,
+    is_late, most_a_tutor_can_win,
+)
 from payments_svc.refund_watch import WINDOW, history
 
 SESSION_STATUSES = {
@@ -23,7 +26,7 @@ MIN_TIP, MAX_TIP = 100, 10_000
 # A student can tip after a completed session, unless it was refunded or is disputed.
 TIPPABLE = ("held", "payout_due", "paid_out")
 # What the dashboard may show about a payment.
-PUBLIC_FIELDS = ["sessionId", "status", "amount", "refundReason", "refundReviewEndsAt",
+PUBLIC_FIELDS = ["sessionId", "status", "amount", "refundReason", "cancellationFee", "refundReviewEndsAt",
                  "disputeEndsAt", "disputeKind", "disputeDecision", "refundedAmount",
                  "complaintReviewEndsAt", "chargebackStatus"]
 
@@ -101,19 +104,37 @@ def create_app(config=None, dao=None, provider=None):
             return jsonify({"error": "Invalid JSON"}), 400
         event, session = data.get("event"), data.get("session")
 
-        if not isinstance(event, str) or event not in SESSION_STATUSES:
+        if not isinstance(event, str) or event not in (*SESSION_STATUSES, "session.repriced"):
             return jsonify({"error": "Unknown event"}), 400
         if not isinstance(session, dict) or not isinstance(session.get("id"), str):
             return jsonify({"error": "Session details are missing"}), 400
+        if event == "session.repriced":  # a reschedule at a lower price
+            if type(session.get("price")) is int:
+                dao.reprice_down(session["id"], session["price"])
+            return jsonify({"received": True}), 200
 
         dao.record_session_status(session["id"], SESSION_STATUSES[event])
         if event == "session.completed":
             dao.start_dispute_period(session["id"], dispute_period_end(session, datetime.now(timezone.utc)))
         if event == "session.cancelled":
-            if needs_tutor_review(session):
-                dao.start_refund_review(session["id"], datetime.now(timezone.utc) + REVIEW_TIME)
+            payment = next(iter(dao.get_payments([session["id"]])), None)
+            free = payment is None or in_cooling_off(payment, session)
+            late = is_late(session)
+            if session.get("cancelledBy") in ("student", "tutor"):
+                dao.save_cancellation(session["id"], session["cancelledBy"], late)
+            if charges_cancellation_fee(session) and not free:
+                fees = cancellation_fees(payment["amount"], payment["platformPercent"])
+                fee = {"fixedFee": min(fees["fixedFee"], payment["amount"]), "late": late,
+                       "platformFee": fees["late"] - fees["early"] if late else 0,
+                       "total": fees["late" if late else "early"]}
+                if late:  # the tutor can dispute it or let it go (decision 036)
+                    dao.start_refund_review(session["id"], datetime.now(timezone.utc) + REVIEW_TIME, fee)
+                else:
+                    dao.start_fee_refund(session["id"], fee)
             else:
-                dao.start_refund(session["id"], ["confirming", "held"], "cancelled")
+                reason = ("cancelled_after_review" if session.get("cancelledAfterReview")
+                          else "cooling_off" if session.get("cancelledBy") == "student" else "cancelled")
+                dao.start_refund(session["id"], ["confirming", "held"], reason)
         return jsonify({"received": True}), 200
 
     def _dashboard_json():
@@ -174,6 +195,44 @@ def create_app(config=None, dao=None, provider=None):
             return jsonify({"error": "You have already tipped for this session."}), 409
         return _checkout_url(tip, f"tipped={session_id}")
 
+    @app.route("/reschedule-checkouts", methods=["POST"])
+    def pay_for_reschedule():
+        """The student pays the higher price the tutor set for a new time. The dashboard has checked both.
+
+        The student pays the new price in full. Once the session moves, the first payment is refunded.
+        """
+        data = _dashboard_json()
+        if data is None:
+            return jsonify({"error": "Unauthorized"}), 401
+        session_id, student_id, at, price = data.get("sessionId"), data.get("studentId"), data.get("at"), data.get("price")
+        if not all(isinstance(value, str) and value for value in (session_id, student_id, at)) or type(price) is not int:
+            return jsonify({"error": "sessionId, studentId, at and price are required"}), 400
+        main = next(iter(dao.get_payments([session_id])), None)
+        if main is None or main["studentId"] != student_id or main["status"] != "held" or price <= main["amount"]:
+            return jsonify({"error": "This session cannot be moved to a higher price now."}), 409
+        reprice = dao.start_checkout({"id": reprice_id(session_id, at), "tutorId": main["tutorId"], "studentId": student_id,
+                                      "price": price}, main["platformPercent"], datetime.now(timezone.utc),
+                                     college_id=main.get("collegeId"), reprice_for=session_id, reprice_at=at)
+        if reprice["status"] != "awaiting_payment":
+            return jsonify({"error": "You have already paid for this new time."}), 409
+        return _checkout_url(reprice, f"rescheduled={session_id}")
+
+    @app.route("/refund-reviews", methods=["POST"])
+    def let_late_cancellation_go():
+        """The tutor accepts a late cancellation, so the platform keeps only the fixed fee.
+
+        Disputing it opens a help ticket instead.
+        """
+        data = _dashboard_json()
+        if data is None:
+            return jsonify({"error": "Unauthorized"}), 401
+        session_id, tutor_id = data.get("sessionId"), data.get("tutorId")
+        if not isinstance(session_id, str) or not isinstance(tutor_id, str) or data.get("accept") is not True:
+            return jsonify({"error": "sessionId, tutorId and accept: true are required"}), 400
+        if not dao.let_it_go(session_id, tutor_id):
+            return jsonify({"error": "There is no cancellation waiting for your answer."}), 409
+        return jsonify({"status": "fee_refund_pending"}), 200
+
     @app.route("/payments/lookup", methods=["POST"])
     def lookup_payments():
         """The payments for a list of sessions, by session ID."""
@@ -184,25 +243,23 @@ def create_app(config=None, dao=None, provider=None):
         if not isinstance(session_ids, list) or not all(isinstance(item, str) for item in session_ids):
             return jsonify({"error": "sessionIds is required"}), 400
         tips = {tip["tipFor"]: {"amount": tip["amount"], "status": tip["status"]} for tip in dao.get_tips(session_ids)}
-        return jsonify({"payments": {
+        reprices = dao.get_reprices(session_ids)
+        # What cancelling would cost at each price, so students are told before they book or cancel.
+        prices = data.get("prices") or []
+        if not isinstance(prices, list) or not all(type(p) is int and p > 0 for p in prices):
+            return jsonify({"error": "prices must be a list of whole cents"}), 400
+        return jsonify({"cancellationFees": {str(p): cancellation_fees(p, percent) for p in set(prices)}, "payments": {
             payment["sessionId"]: {**{field: payment.get(field) for field in PUBLIC_FIELDS},
                                    "chargebackStatus": (payment.get("chargeback") or {}).get("status"),
+                                   # Until then the student can cancel for a full refund.
+                                   "coolingOffEndsAt": cooling_off_end(payment),
+                                   # Paying a higher price for a reschedule.
+                                   "reprice": ({field: reprices[payment["sessionId"]][field]
+                                                for field in ("amount", "status", "repriceAt")}
+                                               if payment["sessionId"] in reprices else None),
                                    "tip": tips.get(payment["sessionId"])}
             for payment in dao.get_payments(session_ids)
         }}), 200
-
-    @app.route("/refund-reviews", methods=["POST"])
-    def answer_refund_review():
-        """The tutor accepts the refund for a late cancellation. Disputing it opens a help ticket instead."""
-        data = _dashboard_json()
-        if data is None:
-            return jsonify({"error": "Unauthorized"}), 401
-        session_id, tutor_id = data.get("sessionId"), data.get("tutorId")
-        if not isinstance(session_id, str) or not isinstance(tutor_id, str) or data.get("accept") is not True:
-            return jsonify({"error": "sessionId, tutorId and accept: true are required"}), 400
-        if not dao.accept_refund_review(session_id, tutor_id):
-            return jsonify({"error": "There is no refund waiting for your answer."}), 409
-        return jsonify({"status": "refund_pending"}), 200
 
     def _moderation_json():
         if not _signed_by("Moderation", app.config["MODERATION_SHARED_SECRET"]):
@@ -223,7 +280,7 @@ def create_app(config=None, dao=None, provider=None):
             return jsonify({"error": "This payment cannot be disputed now."}), 409
         details = {field: payment[field] for field in (
             "sessionId", "tutorId", "studentId", "amount", "disputeKind", "disputeTicketId")}
-        # When a complaint stops waiting for the tutor. Disputed refunds go straight to an admin.
+        # When a complaint stops waiting for the tutor.
         return jsonify({**details, "answerBy": payment.get("complaintReviewEndsAt")}), 200
 
     @app.route("/internal/complaints/answer", methods=["POST"])
@@ -250,9 +307,14 @@ def create_app(config=None, dao=None, provider=None):
         if not isinstance(session_id, str) or not isinstance(ticket_id, str) or outcome not in DISPUTE_OUTCOMES:
             return jsonify({"error": "sessionId, ticketId and outcome are required"}), 400
         found = dao.get_payments([session_id])
+        late_cancellation = bool(found) and found[0].get("disputeKind") == "refund_dispute"
+        if late_cancellation and outcome == "pay_tutor":
+            return jsonify({"error": "A tutor gets at most half the price for a late cancellation."}), 400
         if outcome == "partial_refund":
-            if not found or type(refund_amount) is not int or not 0 < refund_amount < found[0]["amount"]:
-                return jsonify({"error": "refundAmount must be more than nothing and less than the price"}), 400
+            # For a late cancellation the student gets at least half back (decision 036).
+            least = found[0]["amount"] - most_a_tutor_can_win(found[0]["amount"]) if late_cancellation else 1
+            if not found or type(refund_amount) is not int or not least <= refund_amount < found[0]["amount"]:
+                return jsonify({"error": "refundAmount is too small or too large", "least": least}), 400
         else:
             refund_amount = None
         if not dao.resolve_dispute(session_id, ticket_id, outcome, refund_amount, datetime.now(timezone.utc)):
@@ -366,6 +428,7 @@ def create_app(config=None, dao=None, provider=None):
                             "people": [payment["studentId"], payment["tutorId"]], "count": 1,
                             "sessionIds": [payment.get("tipFor") or payment["sessionId"]],
                             "collegeId": payment.get("collegeId"),
+                            # The first person is the student, who is put under review.
                             "chargeback": {"amount": event.amount, "reason": event.reason,
                                            "tip": payment.get("kind") == "tip",
                                            "paidOut": payment["chargeback"]["paidOut"]}}, now)

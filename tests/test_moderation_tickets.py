@@ -1,5 +1,6 @@
 import pytest
 
+from moderation_svc.accounts_client import AccountsUnavailable
 from moderation_svc.app import create_app
 from moderation_svc.sessions_client import SessionsUnavailable
 from moderation_svc.users_auth import AuthenticationError
@@ -94,10 +95,42 @@ class FakeSessions:
             raise SessionsUnavailable("down")
         return self.cancelled
 
+    # Holding a student's sessions during an account review. Records (user ID, ticket ID) and user IDs.
+    held = released = None
+
+    def hold_upcoming(self, user_id, ticket_id):
+        if self.down:
+            raise SessionsUnavailable("down")
+        self.held = (self.held or []) + [(user_id, ticket_id)]
+        return []
+
+    def release_holds(self, user_id):
+        if self.down:
+            raise SessionsUnavailable("down")
+        self.released = (self.released or []) + [user_id]
+        return []
+
+
+class FakeAccounts:
+    """Stands in for the users service's review route. Records who was put under review."""
+
+    def __init__(self):
+        self.reviewed, self.down = [], False
+
+    def put_under_review(self, user_id):
+        if self.down:
+            raise AccountsUnavailable("down")
+        self.reviewed.append(user_id)
+
 
 @pytest.fixture
 def sessions():
     return FakeSessions()
+
+
+@pytest.fixture
+def accounts():
+    return FakeAccounts()
 
 
 @pytest.fixture
@@ -111,10 +144,10 @@ def payments():
 
 
 @pytest.fixture
-def client(dao, auth, sessions, payments):
+def client(dao, auth, sessions, payments, accounts):
     dao.setup_database()
     app = create_app({"TESTING": True, "MODERATION_SHARED_SECRET": SECRET}, dao=dao, auth_client=auth,
-                     sessions_client=sessions, payments_client=payments)
+                     sessions_client=sessions, payments_client=payments, accounts_client=accounts)
     client = app.test_client()
     client.set_cookie("tutor_session", "signed-session")
     return client

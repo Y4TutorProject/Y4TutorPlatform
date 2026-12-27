@@ -281,7 +281,9 @@ another admin finishes or escalates a ticket first, the change returns `409`.
 holds the session's payment:
 
 - A student complaining about a completed session during its dispute period.
-- A tutor disputing the refund after a student cancelled less than 24 hours before.
+- A tutor asking for part of the payment after a student cancelled less than 24 hours before,
+  after the 14-day cooling-off period. The admin can give the tutor at most half the price, or
+  refund the student less the usual cancellation fee (decision 036).
 
 The service asks the [payments service](payments.md#disputes) to hold the payment first, and
 only opens the ticket if it can. It returns `409` if the session cannot be disputed and `503`
@@ -321,6 +323,24 @@ The ticket goes to the college's admins, or platform admins without a college. I
 is `automatic` and its details are in `automatic`. The people it is about cannot see it, so
 admins cannot reply on it, but they can work on, escalate, resolve or dismiss it.
 
+A chargeback also puts the student's account under review first, through the users service's
+`/internal/users/<user_id>/review`. The account is suspended, so they cannot sign in or do
+anything else, and `automatic.underReview` is the student's ID. Their upcoming sessions are then
+[held](sessions.md#account-review-after-a-chargeback) through the sessions service. If either
+service does not answer, the alert returns `503` and payments sends it again.
+
+This ticket cannot be dismissed. Resolving it needs `accountOutcome`:
+
+- **`reinstate`:** their held sessions are released first, then the student can use their
+  account again and chooses whether to go ahead with each session, reschedule it or cancel it
+  for a full refund. If the sessions service does not answer, the ticket stays open (`502`).
+  Lifting a suspension from the restrictions list releases held sessions in the same way.
+- **`close`:** the account is banned and the student's upcoming and held sessions are cancelled
+  by an admin, so each is [refunded in full](payments.md#refunds). Their tutors are told. Only
+  platform admins can ban, so a college escalates the ticket first.
+
+The outcome is saved in `resolution.account`, with `resolution.cancelledSessions`.
+
 On a session dispute or an automatic ticket, admins also get `history`: each person's refund
 history from payments, with their username. It is `null` if payments did not answer.
 
@@ -353,6 +373,10 @@ Sessions service used to cancel sessions. Without it, bans and tutor removals ca
 
 PAYMENTS_API_URL
 Payments service used to hold and release payments for [session disputes](#session-disputes).
+
+USERS_INTERNAL_URL, COLLEGE_SYNC_TOKEN
+The users service directly, and its service token, for putting an account under review after a
+[chargeback](#automatic-refund-tickets).
 
 MODERATION_SHARED_SECRET
 Shared with the sessions and payments services and the services that file reports (messaging, and later reviews). Generate it with:

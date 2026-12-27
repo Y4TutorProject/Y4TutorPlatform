@@ -264,6 +264,9 @@ services:
       - MODERATION_SHARED_SECRET=${MODERATION_SHARED_SECRET:-}
       - MODERATION_KEY=${MODERATION_KEY}
       - USERS_API_URL=http://gateway/api/users
+      # Direct, for putting an account under review after a chargeback.
+      - USERS_INTERNAL_URL=http://users_svc:5000
+      - COLLEGE_SYNC_TOKEN=${COLLEGE_SYNC_TOKEN:-}
       - SESSIONS_API_URL=http://sessions_svc:5000
       - PAYMENTS_API_URL=http://payments_svc:5000
       - MODERATION_REPORT_LIMIT=${MODERATION_REPORT_LIMIT:-10}

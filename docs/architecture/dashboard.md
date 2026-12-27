@@ -258,11 +258,16 @@ Students and tutors work with sessions inside the pages they already use:
 the student's module, then calls the [sessions](sessions.md) and [payments](payments.md)
 services. The price always comes from the saved request, not the student's browser.
 
+Before booking, the request form and the question shown when the student selects **Pay** tell
+them the [cancellation rules](payments.md#cancellation-fee): a full refund within 14 days of
+booking, and after that a cancellation fee, with the amounts for that price. A booked session
+says until when it can be cancelled for free, and **Cancel session** says what will be refunded
+first. The sign-up terms and conditions (YGPT-169) need to say the same.
+
 During a session's dispute period, a student can select **Report a problem** and say what
 went wrong. This opens a [session dispute](moderation.md#session-disputes) that holds the
 payment. The tutor then has 24 hours to select **Accept and refund**, or **Reject** with a
-reason, which passes it to the college's admins. A tutor disputing a late cancellation's
-refund is also asked why, and that goes straight to admins.
+reason, which passes it to the college's admins.
 
 Both people see the payment is on hold and, later, what was decided. They follow the ticket
 and reply on the **Help** page. Admins decide it from their **Tickets** tab.
@@ -277,9 +282,39 @@ bank took it back. A tutor who owes money after a lost chargeback is told how mu
 Admins see each person's refund history on dispute tickets and on
 [automatic refund tickets](moderation.md#automatic-refund-tickets).
 
+While a student's account is under review, their upcoming sessions show as on hold. A tutor sees
+**Do not attend** on a held session from 72 hours before, and a line at the top of the list says
+how many. Once the student is let back in, they select **Continue as planned**, **Reschedule** or
+**Cancel session** on each one, and cancelling refunds them in full. See
+[account review](sessions.md#account-review-after-a-chargeback).
+
+On any booked session that has not started, either person can select **Reschedule** and choose
+a new start time. The session keeps its length. The other person selects **Accept new time**,
+**Propose another time** or **Decline new time**, and the person who asked can take it back.
+The dashboard routes are `POST /sessions/<id>/continue`, `/sessions/<id>/reschedule` and
+`/sessions/<id>/reschedule/answer`, each sent as the signed-in person.
+
+When a student selects **Cancel session**, they are asked first if they would rather reschedule
+for free: **Reschedule instead**, **Cancel anyway** or **Back**. A tutor answering a new time can
+select **Accept at a new price**. The student then sees **Accept and pay** for a higher price,
+which `POST /sessions/<id>/reschedule/pay` sends to Stripe's page, or **Accept new time** for a
+lower one, or **Keep the original time**.
+
+After a late cancellation the tutor sees **Let it go**, which calls `POST /sessions/<id>/refund`,
+or **Ask for part of the payment**, which opens a [session dispute](moderation.md#session-disputes).
+Admins deciding one can give the tutor at most half the price.
+
 `_sessions.html` and `sessions.js` show the list, and refresh it while a booking or refund is
 in progress. `_request_session.html` and `session_request.js` are the request form and the
 button in Messages. Scheduling (YGPT-34) can reuse the same routes.
+
+### Cancellation rules and the law
+
+This is not legal advice, and needs checking before the platform is used for real. EU and Irish
+consumer law give 14 days to cancel a service bought online, so cancelling in that time is
+always refunded in full. A fee that only passes on the card fee could count as a card
+surcharge, which is not allowed, so the fixed fee is the same whatever the student paid with.
+The terms and conditions agreed at sign-up (YGPT-169) need to set out both, and how to cancel.
 
 ### Payouts
 

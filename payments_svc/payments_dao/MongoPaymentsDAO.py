@@ -19,6 +19,13 @@ CHECKOUT_TIME = timedelta(minutes=60)
 MIN_CHECKOUT_TIME = timedelta(minutes=31)
 # A tip is a payment of its own, kept with the session's payments under this ID.
 TIP_PREFIX = "tip-"
+# Paying a higher price for a reschedule is a payment of its own until the session moves. Then it
+# replaces the session's payment, and the first one is refunded.
+REPRICE_PREFIX = "reprice-"
+
+
+def reprice_id(session_id, at):
+    return f"{REPRICE_PREFIX}{session_id}-{at}"
 
 
 def tip_id(session_id):
@@ -80,7 +87,8 @@ class MongoPaymentsDAO:
     def list_by_status(self, status):
         return list(self.payments.find({"status": status}, {"_id": 0}))
 
-    def start_checkout(self, proposal, platform_percent, now, tip_for=None, college_id=None):
+    def start_checkout(self, proposal, platform_percent, now, tip_for=None, college_id=None, reprice_for=None,
+                       reprice_at=None):
         """Return the payment for a proposal, ready for a checkout unless it was already paid.
 
         An expired checkout is replaced by raising checkoutAttempt, and so is one for a different
@@ -88,6 +96,8 @@ class MongoPaymentsDAO:
         """
         expires_at = timestamp(now + CHECKOUT_TIME)
         tip = {"kind": "tip", "tipFor": tip_for} if tip_for else {}
+        if reprice_for:
+            tip = {"kind": "reprice", "repriceFor": reprice_for, "repriceAt": reprice_at}
         try:
             self.payments.update_one({"sessionId": proposal["id"]}, {"$setOnInsert": {
                 **tip,
@@ -132,6 +142,8 @@ class MongoPaymentsDAO:
         paid = {"providerPaymentId": provider_payment_id, "paidAt": timestamp(now)}
         if session_id.startswith(TIP_PREFIX):
             moved = self._move(session_id, ["awaiting_payment"], "payout_due", disputeEndsAt=timestamp(now), **paid)
+        elif session_id.startswith(REPRICE_PREFIX):
+            moved = self._move(session_id, ["awaiting_payment"], "reprice_paid", **paid)
         else:
             moved = self._move(session_id, ["awaiting_payment"], "confirming", **paid)
         if moved:
@@ -155,17 +167,38 @@ class MongoPaymentsDAO:
     def start_refund(self, session_id, allowed, reason):
         return self._move(session_id, allowed, "refund_pending", refundReason=reason)
 
-    def start_refund_review(self, session_id, ends_at):
-        """Give the tutor until `ends_at` to dispute the refund."""
-        return self._move(session_id, ["confirming", "held"], "refund_review",
-                          refundReason="late_cancellation", refundReviewEndsAt=timestamp(ends_at))
+    def save_cancellation(self, session_id, by, late):
+        """Who cancelled and whether it was less than 24 hours before, for admins' history."""
+        self.payments.update_one({"sessionId": session_id}, {"$set": {"cancellation": {"by": by, "late": late}}})
 
-    def accept_refund_review(self, session_id, tutor_id):
-        """Returns whether this tutor had a refund to accept. Disputing it is open_dispute."""
-        return self.payments.update_one(
-            {"sessionId": session_id, "tutorId": tutor_id, "status": "refund_review"},
-            {"$set": {"status": "refund_pending"}},
-        ).modified_count == 1
+    def start_refund_review(self, session_id, ends_at, fee):
+        """A student cancelled late. Until `ends_at` the tutor can dispute it or let it go (decision 036)."""
+        return self._move(session_id, ["confirming", "held"], "refund_review", refundReason="student_cancelled",
+                          refundReviewEndsAt=timestamp(ends_at), cancellationFee=fee)
+
+    def let_it_go(self, session_id, tutor_id):
+        """The tutor accepts the student's reason, so the platform keeps only the fixed fee. Returns whether it did."""
+        found = self.payments.find_one({"sessionId": session_id, "tutorId": tutor_id, "status": "refund_review"})
+        if not found:
+            return False
+        fixed = found["cancellationFee"]["fixedFee"]
+        return self._move(session_id, ["refund_review"], "fee_refund_pending", cancellationFee={
+            **found["cancellationFee"], "platformFee": 0, "total": fixed, "waivedByTutor": True})
+
+    def end_refund_reviews(self, now):
+        """The tutor did not dispute in time, so the student is refunded less the late cancellation fee."""
+        self.payments.update_many(
+            {"status": "refund_review", "refundReviewEndsAt": {"$lte": timestamp(now)}},
+            {"$set": {"status": "fee_refund_pending"}},
+        )
+
+    def start_fee_refund(self, session_id, fee):
+        """The student cancelled, so the platform keeps a cancellation fee. The worker refunds the rest."""
+        return self._move(session_id, ["confirming", "held"], "fee_refund_pending",
+                          refundReason="student_cancelled", cancellationFee=fee)
+
+    def fee_refund_made(self, session_id, refunded, now):
+        self._move(session_id, ["fee_refund_pending"], "refunded", refundedAmount=refunded, refundedAt=timestamp(now))
 
     # Disputes. Each one has a help ticket in the moderation service, where an admin decides it.
 
@@ -174,8 +207,8 @@ class MongoPaymentsDAO:
 
         A student can complain about a completed session during its dispute period. The tutor
         then has 24 hours to accept it, which refunds the student, or reject it, which passes it
-        to an admin. A tutor can dispute the refund for a late cancellation, which goes straight
-        to an admin. Asking again returns the dispute already open.
+        to an admin. A tutor can dispute a student's late cancellation after the 14-day cooling-off
+        period, which goes straight to an admin. Asking again returns the dispute already open.
         """
         found = self.payments.find_one({"sessionId": session_id}, {"_id": 0})
         if found is None:
@@ -218,8 +251,12 @@ class MongoPaymentsDAO:
     def resolve_dispute(self, session_id, ticket_id, outcome, refund_amount, now):
         """Carry out an admin's decision. Returns whether it was made, including by an earlier request."""
         decision = {"outcome": outcome, "refundAmount": refund_amount}
+        found = self.payments.find_one({"sessionId": session_id, "disputeTicketId": ticket_id}) or {}
+        # For a late cancellation, refunding means the usual refund, less the cancellation fee.
+        refund = ({"status": "fee_refund_pending"} if found.get("disputeKind") == "refund_dispute"
+                  else {"status": "refund_pending", "refundReason": "dispute"})
         changes = {
-            "refund": {"status": "refund_pending", "refundReason": "dispute"},
+            "refund": refund,
             "partial_refund": {"status": "partial_refund_pending", "refundAmount": refund_amount},
             # The admin has looked into it, so the tutor does not wait for the rest of the dispute period.
             "pay_tutor": {"status": "payout_due", "disputeEndsAt": timestamp(now)},
@@ -238,13 +275,6 @@ class MongoPaymentsDAO:
         if found:
             self._move(session_id, ["partial_refund_pending"], "payout_due", refundedAmount=found["refundAmount"],
                        refundedAt=timestamp(now), disputeEndsAt=timestamp(now))
-
-    def end_refund_reviews(self, now):
-        """Refund the student where the tutor did not answer in time."""
-        self.payments.update_many(
-            {"status": "refund_review", "refundReviewEndsAt": {"$lte": timestamp(now)}},
-            {"$set": {"status": "refund_pending"}},
-        )
 
     def start_dispute_period(self, session_id, ends_at):
         """Save when the tutor can be paid. A repeated event does not change it."""
@@ -440,6 +470,44 @@ class MongoPaymentsDAO:
 
     def refund_made(self, session_id, now):
         return self._move(session_id, ["refund_pending"], "refunded", refundedAt=timestamp(now))
+
+    # A reschedule at a different price.
+
+    def get_reprices(self, session_ids):
+        """The latest higher-price payment for each session, by session ID."""
+        latest = {}
+        for payment in self.payments.find({"repriceFor": {"$in": list(session_ids)}}, {"_id": 0}).sort("createdAt", 1):
+            latest[payment["repriceFor"]] = payment
+        return latest
+
+    def merge_reprice(self, reprice):
+        """The session moved, so the higher payment replaces the first one, which is refunded in full.
+
+        The 14-day cooling-off period still runs from the first payment. Safe to repeat.
+        """
+        main = self.payments.find_one({"sessionId": reprice["repriceFor"]}) or {}
+        if main.get("providerPaymentId") != reprice["providerPaymentId"]:
+            self.payments.update_one(
+                {"sessionId": reprice["repriceFor"], "providerPaymentId": main.get("providerPaymentId")},
+                {"$set": {"providerPaymentId": reprice["providerPaymentId"], "amount": reprice["amount"],
+                          "repricedAt": reprice["paidAt"]},
+                 "$unset": {"cardFee": "", "fundsAvailableAt": ""},  # worked out again for the new payment
+                 "$addToSet": {"duplicatePayments": main.get("providerPaymentId")}})
+        self._move(reprice["sessionId"], ["reprice_paid"], "merged")
+
+    def reprice_down(self, session_id, price):
+        """The student accepted a lower price, so the difference is refunded. A repeated event changes nothing."""
+        found = self.payments.find_one({"sessionId": session_id, "status": "held"}) or {}
+        if found and price < found["amount"]:
+            self.payments.update_one({"sessionId": session_id, "amount": found["amount"]}, {
+                "$set": {"amount": price}, "$inc": {"priceRefundPending": found["amount"] - price}})
+
+    def list_price_refunds(self):
+        return list(self.payments.find({"priceRefundPending": {"$gt": 0}}, {"_id": 0}))
+
+    def price_refund_made(self, session_id, amount):
+        self.payments.update_one({"sessionId": session_id, "priceRefundPending": amount},
+                                 {"$set": {"priceRefundPending": 0}, "$inc": {"priceRefunded": amount}})
 
     def list_duplicates(self):
         """(session ID, provider payment ID) for each extra payment to refund."""

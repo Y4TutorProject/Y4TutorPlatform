@@ -10,7 +10,7 @@ PERSON_LIMIT = 3  # refunds and chargebacks for one person, as student or tutor
 PAIR_LIMIT = 2  # between the same student and tutor
 RECENT = 10  # how many of a person's refunds an admin sees
 # Not the student's or tutor's doing: the session could not be booked after they paid.
-NOT_COUNTED = ("not_booked",)
+NOT_COUNTED = ("not_booked", "reschedule_not_applied")
 
 
 def refund_events(payment):
@@ -20,7 +20,8 @@ def refund_events(payment):
     events = []
     if payment.get("refundedAt") and payment.get("refundReason") not in NOT_COUNTED:
         if payment["status"] == "refunded":
-            events.append({**base, "at": payment["refundedAt"], "amount": payment["amount"],
+            # Less than the price if the student paid a cancellation fee.
+            events.append({**base, "at": payment["refundedAt"], "amount": payment.get("refundedAmount", payment["amount"]),
                            "reason": payment.get("refundReason") or "refund"})
         elif payment.get("refundedAmount"):
             events.append({**base, "at": payment["refundedAt"], "amount": payment["refundedAmount"],
@@ -67,7 +68,8 @@ def history(payments, user_id, since):
     for role, other in (("student", "tutor"), ("tutor", "student")):
         mine = [payment for payment in payments if payment[f"{role}Id"] == user_id]
         events = [event for payment in mine for event in refund_events(payment)]
-        sessions = [payment for payment in mine if payment.get("kind") != "tip" and payment.get("providerPaymentId")]
+        sessions = [payment for payment in mine
+                    if payment.get("kind") not in ("tip", "reprice") and payment.get("providerPaymentId")]
         summary[f"as{role.title()}"] = {
             "paidSessions": len(sessions),
             "refunds": sum(event["reason"] != "chargeback" for event in events),
@@ -75,6 +77,8 @@ def history(payments, user_id, since):
             "complaints": sum(payment.get("disputeKind") == "complaint" for payment in sessions),
             "refundDisputes": sum(payment.get("disputeKind") == "refund_dispute" for payment in sessions),
             "chargebacks": sum(event["reason"] == "chargeback" for event in events),
+            # Cancelled less than 24 hours before the start by this person, as student or tutor.
+            "lateCancellations": sum((payment.get("cancellation") or {}) == {"by": role, "late": True} for payment in sessions),
             "last30Days": sum(event["at"] >= since for event in events),
         }
         recent += [{**event, "role": role, "otherUserId": event[f"{other}Id"]} for event in events]

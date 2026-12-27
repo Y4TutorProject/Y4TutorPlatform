@@ -16,12 +16,15 @@ import requests
 SESSION_BOOKED = "session.booked"
 SESSION_COMPLETED = "session.completed"
 SESSION_CANCELLED = "session.cancelled"
+# A reschedule at a lower price, so payments refunds the difference.
+SESSION_REPRICED = "session.repriced"
 
 # Which service needs to hear about which event.
 EVENT_TARGETS = {
     SESSION_BOOKED: ["PAYMENTS_API_URL"],
     SESSION_COMPLETED: ["REVIEWS_API_URL", "PAYMENTS_API_URL"],
     SESSION_CANCELLED: ["PAYMENTS_API_URL"],
+    SESSION_REPRICED: ["PAYMENTS_API_URL"],
 }
 
 

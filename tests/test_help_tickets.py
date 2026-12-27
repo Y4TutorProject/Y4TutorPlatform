@@ -3,7 +3,7 @@ import pytest
 from moderation_svc import help_tickets
 from test_moderation_svc import dao  # noqa: F401
 from test_moderation_tickets import (  # noqa: F401
-    COLLEGE_ADMIN, OTHER_ADMIN, PLATFORM_ADMIN, STUDENT, auth, client, payments, post, sessions,
+    COLLEGE_ADMIN, OTHER_ADMIN, PLATFORM_ADMIN, STUDENT, accounts, auth, client, payments, post, sessions,
 )
 from moderation_svc.payments_client import PaymentRefused, PaymentsUnavailable
 
@@ -403,7 +403,7 @@ def test_payments_opens_an_automatic_ticket_for_admins(client, auth):
         "Refunds between the same student and tutor", "college", "automatic", True)
     assert "pay each other outside the platform" in ticket["messages"][0]["text"]
     assert ticket["automatic"] == {"kind": "pair", "people": ["s1", "t1"], "count": 2, "sessionIds": ["a", "b"],
-                                   "chargeback": None}
+                                   "chargeback": None, "underReview": None}
     # The people it is about cannot see it.
     for person in (STUDENT, TUTOR):
         assert listed(client, auth, person, "") == []
@@ -428,7 +428,7 @@ def test_a_chargeback_ticket_says_what_happens_to_the_money(client, auth):
     assert ticket["subject"] == "Chargeback: a student's bank took back a payment"
     text = ticket["messages"][0]["text"]
     assert "€25.00" in text and "fraudulent" in text and "comes off the tutor's next payouts" in text
-    assert "The student is flagged" in text
+    assert "under review" in text and "flagged" in text
 
 
 @pytest.mark.parametrize("changes", [{"kind": "other"}, {"people": []}, {"count": "2"}, {"id": 5}])
@@ -461,3 +461,98 @@ def test_the_ticket_opens_when_history_cannot_be_read(client, auth, payments):
     auth.user = COLLEGE_ADMIN
     response = client.get("/help-tickets/alert-1")
     assert (response.status_code, response.json["history"]) == (200, None)
+
+
+# A chargeback puts the student under review (YGPT-147)
+
+CHARGEBACK = {"kind": "chargeback", "count": 1, "chargeback": {"amount": 2500, "reason": "fraudulent", "tip": False, "paidOut": False}}
+
+
+def test_a_chargeback_puts_the_student_under_review(client, auth, accounts, sessions):
+    accounts.down = True
+    assert alert(client, **CHARGEBACK).status_code == 503  # payments sends it again
+    assert listed(client, auth, COLLEGE_ADMIN) == []
+    accounts.down, sessions.down = False, True
+    assert alert(client, **CHARGEBACK).status_code == 503
+    sessions.down = False
+    assert alert(client, **CHARGEBACK).json == {"opened": True}
+    assert accounts.reviewed == ["s1", "s1"]
+    # Their upcoming sessions wait for the outcome.
+    assert sessions.held == [("s1", "alert-1")]
+    auth.user = COLLEGE_ADMIN
+    ticket = client.get("/help-tickets/alert-1").json
+    assert ticket["automatic"]["underReview"] == "s1"
+    assert "account is under review" in ticket["messages"][0]["text"]
+    assert alert(client, **CHARGEBACK).json == {"opened": False}
+    assert accounts.reviewed == ["s1", "s1"]
+
+
+def resolve_review(client, auth, user=COLLEGE_ADMIN, **body):
+    auth.user = user
+    return post(client, "/help-tickets/alert-1/status", {"status": "resolved", **body})
+
+
+def test_an_admin_lets_the_student_back_in(client, auth, sessions):
+    alert(client, **CHARGEBACK)
+    auth.user = COLLEGE_ADMIN
+    assert post(client, "/help-tickets/alert-1/status", {"status": "dismissed"}).status_code == 400
+    assert resolve_review(client, auth).status_code == 400
+    assert resolve_review(client, auth, accountOutcome="delete").status_code == 400
+    done = resolve_review(client, auth, accountOutcome="reinstate")
+    assert done.status_code == 200
+    assert (done.json["resolution"]["account"], done.json["resolution"]["cancelledSessions"]) == ("reinstate", 0)
+    assert auth.changes == [("s1", "reinstate")]
+    assert sessions.calls == []
+    # They choose what happens to each held session.
+    assert sessions.released == ["s1"]
+
+
+def test_the_student_stays_under_review_if_their_sessions_cannot_be_released(client, auth, sessions):
+    alert(client, **CHARGEBACK)
+    sessions.down = True
+    assert resolve_review(client, auth, accountOutcome="reinstate").status_code == 502
+    assert auth.changes == []
+
+
+def test_letting_back_in_someone_already_reinstated_still_resolves(client, auth):
+    alert(client, **CHARGEBACK)
+    auth.change_reply = (409, {"error": "This account is not suspended or banned."})
+    assert resolve_review(client, auth, accountOutcome="reinstate").status_code == 200
+
+
+def escalated_chargeback(client, auth):
+    """Only platform admins can close an account, so the college passes the ticket on."""
+    alert(client, **CHARGEBACK)
+    auth.user = COLLEGE_ADMIN
+    assert post(client, "/help-tickets/alert-1/escalate", {}).status_code == 200
+
+
+def test_closing_the_account_bans_it_and_refunds_upcoming_sessions(client, auth, sessions, dao):
+    escalated_chargeback(client, auth)
+    sessions.cancelled = [{"id": "p9", "tutorId": "t1", "studentId": "s1", "startTime": "2999-01-01T10:00:00+00:00"}]
+    done = resolve_review(client, auth, PLATFORM_ADMIN, accountOutcome="close")
+    assert done.status_code == 200
+    assert (done.json["resolution"]["account"], done.json["resolution"]["cancelledSessions"]) == ("close", 1)
+    assert auth.changes == [("s1", "ban")]
+    # Cancelled by an admin, so each session is refunded in full.
+    assert sessions.calls == [("s1", "alert-1", False)]
+    assert dao.sanctions.find_one({"id": "p9"})["userId"] == "t1"  # the tutor is told
+
+
+def test_only_platform_admins_can_close_an_account(client, auth, sessions):
+    alert(client, **CHARGEBACK)
+    auth.change_reply = (403, {"error": "Platform administrator access required."})
+    response = resolve_review(client, auth, accountOutcome="close")
+    assert response.status_code == 403
+    assert "Platform administrator" in response.json["error"]
+    assert sessions.calls == []
+    auth.user = COLLEGE_ADMIN
+    assert client.get("/help-tickets/alert-1").json["status"] == "open"
+
+
+def test_the_ticket_stays_open_if_sessions_cannot_be_cancelled(client, auth, sessions):
+    escalated_chargeback(client, auth)
+    sessions.down = True
+    assert resolve_review(client, auth, PLATFORM_ADMIN, accountOutcome="close").status_code == 502
+    sessions.down = False
+    assert resolve_review(client, auth, PLATFORM_ADMIN, accountOutcome="close").status_code == 200

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from test_moderation_svc import SECRET, dao  # noqa: F401
-from test_moderation_tickets import COLLEGE_ADMIN, CSRF, OTHER_ADMIN, PLATFORM_ADMIN, STUDENT, auth, client, payments, post, report, sessions, ticket  # noqa: F401
+from test_moderation_tickets import COLLEGE_ADMIN, CSRF, OTHER_ADMIN, PLATFORM_ADMIN, STUDENT, accounts, auth, client, payments, post, report, sessions, ticket  # noqa: F401
 
 REPORTED = {"id": "tutor-1", "username": "tutor", "roles": ["tutor"], "college_id": "college-1", "email_verified": True}
 
@@ -258,13 +258,14 @@ def test_restrictions_are_listed_with_their_ticket(client, auth):
     assert client.get("/restrictions").status_code == 502
 
 
-def test_lifting_a_ban_covers_earlier_suspensions_and_is_recorded(client, auth):
+def test_lifting_a_ban_covers_earlier_suspensions_and_is_recorded(client, auth, sessions):
     tickets = [report(client, targetId=action) for action in ("suspend", "ban")]
     for filed, action in zip(tickets, ("suspend", "ban")):
         resolve(client, filed, action=action)
     auth.user = PLATFORM_ADMIN
     assert post(client, "/restrictions/tutor-1/undo", {"type": "banned"}).status_code == 200
     assert auth.changes[-1] == ("tutor-1", "reinstate")
+    assert sessions.released == ["tutor-1"]  # sessions held during a chargeback review wait for their choice
     assert can_send(client)["suspendedAt"] is None
     for filed in tickets:
         resolution = ticket(client, filed["ticketId"])["resolution"]

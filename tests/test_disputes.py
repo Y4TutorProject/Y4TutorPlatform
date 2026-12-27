@@ -85,13 +85,12 @@ def test_no_complaint_after_the_dispute_period(client, dao):
     assert open_dispute(client).status_code == 409
 
 
-def test_a_tutor_disputes_a_late_cancellation_refund(client, dao, provider):
+def test_a_tutor_cannot_dispute_a_late_cancellation(client, dao):
+    """The platform keeps the cancellation fee, so there is nothing for the tutor to dispute (decision 035)."""
     held_payment(client, dao)
     cancel(client, "student", LATE)
-    assert open_dispute(client).status_code == 409  # the student cannot
-    assert open_dispute(client, "tutor-1").json["disputeKind"] == "refund_dispute"
-    worker.make_refunds(dao, provider, NOW + timedelta(days=30))  # the tutor's 24 hours to answer do not run out
-    assert (payment(dao)["status"], provider.refunds) == ("disputed", [])
+    assert open_dispute(client, "tutor-1").status_code == 409
+    assert payment(dao)["status"] == "refund_pending"  # within 14 days of paying, so in full
 
 
 @pytest.mark.parametrize("path", ["/internal/disputes", "/internal/complaints/answer", "/internal/disputes/resolve"])
@@ -189,14 +188,6 @@ def test_pay_the_tutor_straight_away(client, dao):
     saved = payment(dao)
     assert saved["status"] == "payout_due"
     assert saved["disputeEndsAt"] <= (NOW + timedelta(minutes=5)).isoformat()
-
-
-def test_a_disputed_refund_can_be_decided_for_the_tutor(client, dao):
-    held_payment(client, dao)
-    cancel(client, "student", LATE)
-    open_dispute(client, "tutor-1")
-    resolve(client, "pay_tutor")
-    assert payment(dao)["status"] == "payout_due"
 
 
 def test_resolving_again_is_safe_but_cannot_change_the_decision(client, dao):

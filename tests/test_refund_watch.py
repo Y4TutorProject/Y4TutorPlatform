@@ -106,7 +106,7 @@ def test_history_for_each_role():
     since = (NOW - timedelta(days=30)).isoformat()
     student = history(payments, "s1", since)
     assert student["asStudent"] == {"paidSessions": 3, "refunds": 1, "refundedTotal": 2500, "complaints": 1,
-                                    "refundDisputes": 0, "chargebacks": 1, "last30Days": 1}
+                                    "refundDisputes": 0, "chargebacks": 1, "last30Days": 1, "lateCancellations": 0}
     assert student["flagged"] is True
     assert [(r["sessionId"], r["reason"]) for r in student["recent"]] == [("a", "complaint_accepted"), ("d", "chargeback")]
     tutor = history(payments, "t1", since)

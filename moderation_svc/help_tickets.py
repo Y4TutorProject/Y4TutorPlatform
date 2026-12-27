@@ -4,7 +4,12 @@ from datetime import datetime, timedelta, timezone
 from flask import jsonify, request
 
 from moderation_svc.models.HelpTicket import HelpTicket
+from types import SimpleNamespace
+
+from moderation_svc.accounts_client import AccountsUnavailable
 from moderation_svc.payments_client import PaymentRefused, PaymentsUnavailable
+from moderation_svc.sanctions import save_session_notices
+from moderation_svc.sessions_client import SessionsUnavailable
 from moderation_svc.objects.TicketLevel import TicketLevel
 from moderation_svc.objects.TicketStatus import ACTIVE_STATUSES, TicketStatus
 from moderation_svc.tickets import MAX_NOTE_LENGTH, NEXT_STATUSES
@@ -18,6 +23,8 @@ HELP_TICKET_WINDOW = timedelta(hours=1)
 # Who an automatic ticket is from. No account has this ID.
 AUTOMATIC = "automatic"
 ALERT_KINDS = ("person", "pair", "chargeback")
+# What an admin can decide for a student under review after a chargeback.
+ACCOUNT_OUTCOMES = ("reinstate", "close")
 
 
 def _now():
@@ -39,7 +46,7 @@ def _text(data, field, limit, required=True):
     return value, None
 
 
-def register_help_ticket_routes(app, dao, auth, payments):
+def register_help_ticket_routes(app, dao, auth, payments, sessions, accounts):
     """Tickets people raise themselves: students with their college admins, college admins with platform admins.
 
     Admins work on them the same way as tickets made from reports (tickets.py).
@@ -197,7 +204,8 @@ def register_help_ticket_routes(app, dao, auth, payments):
 
     @app.route('/help-tickets/session-disputes', methods=['POST'])
     def open_session_dispute():
-        """A student complains about a session, or a tutor disputes a late cancellation's refund.
+        """A student complains about a session, or a tutor disputes a late cancellation after the 14-day
+        cooling-off period, asking for part of the payment (decision 036).
 
         The payment is held until an admin resolves the ticket. Raising it again returns the same ticket.
         """
@@ -306,6 +314,17 @@ def register_help_ticket_routes(app, dao, auth, payments):
             return jsonify({"opened": False}), 200
         college_id = data.get("collegeId") if isinstance(data.get("collegeId"), str) else None
         chargeback = data.get("chargeback") if isinstance(data.get("chargeback"), dict) else None
+        under_review = None
+        if data["kind"] == "chargeback":
+            # The student cannot use their account until an admin decides. Payments tries again if this fails.
+            under_review = people[0]
+            try:
+                accounts.put_under_review(under_review)
+                # Their upcoming sessions wait for the outcome. Closing the account refunds them.
+                sessions.hold_upcoming(under_review, data["id"])
+            except (AccountsUnavailable, SessionsUnavailable) as problem:
+                app.logger.warning("Could not put an account under review (%s)", problem)
+                return jsonify({"error": "The account could not be put under review"}), 503
         subject, text = _alert_text(data["kind"], count, chargeback)
         now = _now()
         dao.add_help_ticket(HelpTicket({
@@ -317,7 +336,8 @@ def register_help_ticket_routes(app, dao, auth, payments):
             "messages": [{"authorId": AUTOMATIC, "authorUsername": "Automatic check", "fromAdmin": False,
                           "text": text, "createdAt": now}],
             "automatic": {"kind": data["kind"], "people": people, "count": count,
-                          "sessionIds": [s for s in session_ids if isinstance(s, str)], "chargeback": chargeback},
+                          "sessionIds": [s for s in session_ids if isinstance(s, str)], "chargeback": chargeback,
+                          "underReview": under_review},
             "createdAt": now, "updatedAt": now,
         }))
         return jsonify({"opened": True}), 200
@@ -339,8 +359,10 @@ def register_help_ticket_routes(app, dao, auth, payments):
                 if (chargeback or {}).get("paidOut") else " The tutor's money for it is held until the bank decides.")
         return ("Chargeback: a student's bank took back a payment",
                 f"The student's bank is taking back {what} of {euro} (reason: {(chargeback or {}).get('reason') or 'not given'}). "
-                f"The student is flagged in their history.{owed} The platform pays Stripe's dispute fee. "
-                "Send evidence from the Stripe dashboard before its deadline.")
+                f"The student's account is under review, so they cannot use it until this ticket is resolved, "
+                f"and they are flagged in their history.{owed} The platform pays Stripe's dispute fee. "
+                "Send evidence from the Stripe dashboard before its deadline. To resolve this ticket, let the "
+                "student back in, or close their account, which cancels and refunds their upcoming sessions.")
 
     @app.route('/help-tickets', methods=['GET'])
     def list_help_tickets():
@@ -431,6 +453,11 @@ def register_help_ticket_routes(app, dao, auth, payments):
             if error:
                 return error
             changes["resolution"]["payment"] = decision
+        if (ticket.automatic or {}).get("underReview") and status != TicketStatus.IN_PROGRESS.value:
+            decision, error = _decide_account(ticket, data, status)
+            if error:
+                return error
+            changes["resolution"].update(decision)
         return _save(user, ticket, changes, note=_entry(user, text, now) if text else None)
 
     def _decide_payment(ticket, data, status):
@@ -455,6 +482,44 @@ def register_help_ticket_routes(app, dao, auth, payments):
             app.logger.warning("Resolving a dispute failed (%s)", problem)
             return None, (jsonify({"error": "Payments are unavailable right now. The ticket was not changed."}), 503)
         return {"outcome": outcome, "refundAmount": refund_amount}, None
+
+    def _decide_account(ticket, data, status):
+        """Let a student under review back in, or close their account, before the ticket is closed.
+
+        Closing bans the account and cancels their upcoming sessions, which refunds them. The users
+        service only lets platform admins ban. Returns (decision, None) or (None, error response).
+        Safe to repeat if a later step fails.
+        """
+        if status == TicketStatus.DISMISSED.value:
+            return None, (jsonify({"error": "Decide what happens to the student's account, then resolve the ticket"}), 400)
+        outcome = data.get("accountOutcome")
+        if outcome not in ACCOUNT_OUTCOMES:
+            return None, (jsonify({"error": "accountOutcome must be reinstate or close"}), 400)
+        student = ticket.automatic["underReview"]
+        if outcome == "reinstate":
+            # Before the account opens again, so they are asked about each held session when they sign in.
+            try:
+                sessions.release_holds(student)
+            except SessionsUnavailable as problem:
+                app.logger.warning("Could not release held sessions for ticket %s: %s", ticket.id, problem)
+                return None, (jsonify({"error": "Their held sessions could not be released. Try again soon."}), 502)
+        cookie, user_agent = request.cookies.get("tutor_session"), request.headers.get("User-Agent", "")
+        code, body = auth.change_account(cookie, user_agent, request.headers.get("X-CSRFToken"), student,
+                                         "reinstate" if outcome == "reinstate" else "ban")
+        # 409 when reinstating someone already let back in, from the restricted list.
+        if code != 200 and not (outcome == "reinstate" and code == 409):
+            reason = body.get("error") or "The account could not be changed"
+            return None, (jsonify({"error": f"Ticket not changed: {reason}"}), code if code in (403, 404) else 502)
+        cancelled = []
+        if outcome == "close":
+            try:
+                cancelled = sessions.cancel_upcoming(student, ticket.id, tutor_only=False)
+            except SessionsUnavailable as problem:
+                app.logger.warning("Could not cancel sessions for ticket %s: %s", ticket.id, problem)
+                return None, (jsonify({"error": "The account was closed, but their upcoming sessions could not be "
+                                                "cancelled. Resolve the ticket again to finish."}), 502)
+            save_session_notices(dao, SimpleNamespace(reportedUserId=student, reportedUsername=_name(student)), cancelled)
+        return {"account": outcome, "cancelledSessions": len(cancelled)}, None
 
     @app.route('/help-tickets/<ticket_id>/escalate', methods=['POST'])
     def escalate_help_ticket(ticket_id):

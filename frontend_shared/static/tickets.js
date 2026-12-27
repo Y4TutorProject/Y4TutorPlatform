@@ -128,28 +128,62 @@ document.addEventListener("DOMContentLoaded", () => {
   function automaticFacts(automatic) {
     const what = { pair: "A student and tutor with repeated refunds together.", person: "One person with frequent refunds.",
       chargeback: "A student's bank took back a payment." }[automatic.kind];
-    return node("p", `${what} Opened automatically. Nobody else can see this ticket.`, "ticket-payment");
+    const review = automatic.underReview
+      ? " The student's account is under review: they cannot use it until this ticket is resolved." : "";
+    return node("p", `${what} Opened automatically. Nobody else can see this ticket.${review}`, "ticket-payment");
+  }
+
+  // For a student under review after a chargeback. Only platform admins can close an account.
+  function accountFields() {
+    const outcome = choice("ticket-account-outcome", "When resolving, what happens to the student's account?", [
+      ["reinstate", "Let them back in"],
+      ["close", `Close their account, and cancel and refund their upcoming sessions${isPlatform ? "" : " (platform admins only: escalate it)"}`],
+    ]);
+    return {
+      parts: outcome.parts,
+      read() {
+        const accountOutcome = outcome.select.value;
+        const question = accountOutcome === "close"
+          ? "Close this student's account? Their upcoming sessions are cancelled and refunded, and they cannot sign up again with this email."
+          : "Let this student use their account again?";
+        if (!window.confirm(question)) throw new Error("Not resolved.");
+        return { accountOutcome };
+      },
+    };
+  }
+
+  function accountOutcomeText(resolution) {
+    if (resolution.account === "reinstate") return ", letting the student back in";
+    if (resolution.account !== "close") return "";
+    const count = resolution.cancelledSessions;
+    return `, closing the student's account${count ? ` and cancelling ${count} upcoming ${count === 1 ? "session" : "sessions"}, which are refunded` : ""}`;
   }
 
   function paymentOutcomeText(decision, amount, resolution) {
     if (!decision) return "";
     if (resolution.byTutor) return ", by the tutor accepting the complaint and refunding the student";
     if (resolution.tutorDidNotAnswer) return " because the tutor did not answer, refunding the student";
-    if (decision.outcome === "refund") return ", refunding the student in full";
+    if (decision.outcome === "refund") return resolution.lateCancellation ? ", refunding the student less the cancellation fee" : ", refunding the student in full";
     if (decision.outcome === "partial_refund") return `, refunding ${euro(decision.refundAmount)} and paying the tutor the rest of ${euro(amount)}`;
     return ", paying the tutor";
   }
 
   // What happens to the payment when a dispute is resolved.
+  // A tutor disputing a late cancellation gets at most half the price (decision 036).
   function paymentFields(payment) {
-    const outcome = choice("ticket-payment-outcome", "When resolving, what happens to the payment?", [
+    const late = payment.kind === "refund_dispute";
+    const least = late ? payment.amount - Math.floor(payment.amount / 2) : 1;
+    const outcome = choice("ticket-payment-outcome", "When resolving, what happens to the payment?", late ? [
+      ["refund", "Refund the student less the usual cancellation fee. The tutor gets nothing"],
+      ["partial_refund", `Pay the tutor part of it, up to half (${euro(payment.amount - least)}), and refund the student the rest`],
+    ] : [
       ["pay_tutor", "Pay the tutor"], ["refund", `Refund the student in full (${euro(payment.amount)})`],
       ["partial_refund", "Refund part of it, and pay the tutor the rest"],
     ]);
     const label = node("label", "Refund to the student (€)", "form-label mt-3");
     label.htmlFor = "ticket-refund-amount";
     const amount = node("input", null, "form-control");
-    Object.assign(amount, { id: "ticket-refund-amount", type: "number", min: "0.01", step: "0.01", max: String((payment.amount - 1) / 100) });
+    Object.assign(amount, { id: "ticket-refund-amount", type: "number", min: String(least / 100), step: "0.01", max: String((payment.amount - 1) / 100) });
     const amountBox = node("div");
     amountBox.append(label, amount);
     const update = () => { amountBox.hidden = outcome.select.value !== "partial_refund"; };
@@ -160,12 +194,15 @@ document.addEventListener("DOMContentLoaded", () => {
       read() {
         const paymentOutcome = outcome.select.value;
         if (paymentOutcome !== "partial_refund") {
-          const question = paymentOutcome === "refund" ? `Refund the student ${euro(payment.amount)}?` : "Pay the tutor for this session?";
+          const question = paymentOutcome !== "refund" ? "Pay the tutor for this session?"
+            : late ? "Refund the student less the cancellation fee? The tutor gets nothing." : `Refund the student ${euro(payment.amount)}?`;
           if (!window.confirm(question)) throw new Error("Not resolved.");
           return { paymentOutcome };
         }
         const refundAmount = Math.round(Number(amount.value) * 100);
-        if (!(refundAmount > 0 && refundAmount < payment.amount)) throw new Error(`Enter a refund of less than ${euro(payment.amount)}.`);
+        if (!(refundAmount >= least && refundAmount < payment.amount)) {
+          throw new Error(late ? `Enter a refund of at least ${euro(least)} and less than ${euro(payment.amount)}.` : `Enter a refund of less than ${euro(payment.amount)}.`);
+        }
         if (!window.confirm(`Refund the student ${euro(refundAmount)} and pay the tutor the rest?`)) throw new Error("Not resolved.");
         return { paymentOutcome, refundAmount };
       },
@@ -342,7 +379,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!raisedByMe) parts.push(node("h4", "Internal notes"), noteList(ticket));
     if (ticket.resolution) {
       const by = person(ticket.resolution.byUsername, ticket.resolution.byId);
-      parts.push(node("p", `${STATUS_LABELS[ticket.status]} by ${by}${outcomeText(ticket.resolution, name)}${paymentOutcomeText(ticket.resolution.payment, ticket.payment && ticket.payment.amount, ticket.resolution)} · ${when(ticket.resolution.at)}`, "ticket-outcome"));
+      parts.push(node("p", `${STATUS_LABELS[ticket.status]} by ${by}${outcomeText(ticket.resolution, name)}${paymentOutcomeText(ticket.resolution.payment, ticket.payment && ticket.payment.amount, { ...ticket.resolution, lateCancellation: Boolean(ticket.payment && ticket.payment.kind === "refund_dispute") })}${accountOutcomeText(ticket.resolution)} · ${when(ticket.resolution.at)}`, "ticket-outcome"));
       if (ticket.resolution.userMessage) parts.push(node("h4", `Message sent to ${name}`), node("p", ticket.resolution.userMessage, "text-break"));
     } else if (raisedByMe) {
       parts.push(replyForm(ticket, "Reply to platform admins"));
@@ -534,7 +571,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function actions(ticket, name) {
     const isHelp = ticket.base === HELP; // nobody is reported, so there is nobody to act against
-    const userAction = isHelp ? (ticket.payment ? paymentFields(ticket.payment) : null) : userActionFields(name);
+    const underReview = Boolean(ticket.automatic && ticket.automatic.underReview);
+    const userAction = isHelp ? (ticket.payment ? paymentFields(ticket.payment) : underReview ? accountFields() : null)
+      : userActionFields(name);
     const form = node("form", null, "ticket-actions");
     form.noValidate = true;
     const label = node("label", "Note (only admins see this)", "form-label");
@@ -581,8 +620,8 @@ document.addEventListener("DOMContentLoaded", () => {
       buttons.append(button("Escalate to platform admins", "btn-outline-secondary",
         () => change(`${path}/escalate`, { note: text() })));
     }
-    // A held payment needs a decision, so a dispute can only be resolved.
-    if (!ticket.payment) {
+    // A held payment or an account under review needs a decision, so these can only be resolved.
+    if (!ticket.payment && !underReview) {
       buttons.append(button("Dismiss", "btn-outline-secondary",
         () => change(`${path}/status`, { status: "dismissed", note: text() })));
     }

@@ -178,7 +178,7 @@ def test_bad_checkouts_are_refused(client, dao, changes):
     assert payment(dao) is None
 
 
-@pytest.mark.parametrize("path", ["/checkouts", "/payments/lookup", "/refund-reviews"])
+@pytest.mark.parametrize("path", ["/checkouts", "/payments/lookup"])
 def test_dashboard_routes_need_its_signature(client, path):
     assert client.post(path, json={}).status_code == 401
     assert dashboard_post(client, path, {}, secret="wrong").status_code == 401
@@ -277,7 +277,6 @@ def test_second_payment_for_a_session_is_refunded(client, dao, provider):
 @pytest.mark.parametrize("by, notice", [
     ("tutor", timedelta(hours=1)),
     ("admin", timedelta(hours=1)),
-    ("student", timedelta(hours=24)),
 ])
 def test_cancellation_is_refunded(client, dao, provider, by, notice):
     held_payment(client, dao)
@@ -287,6 +286,16 @@ def test_cancellation_is_refunded(client, dao, provider, by, notice):
     worker.make_refunds(dao, provider, NOW)
     assert provider.refunds == ["pi_1"]
     assert (payment(dao)["status"], payment(dao)["sessionStatus"]) == ("refunded", "cancelled")
+
+
+def test_cancelling_after_an_account_review_is_refunded_in_full(client, dao, provider):
+    """Even late, as the platform held the session (decision 034). The tutor is not asked."""
+    held_payment(client, dao)
+    send_session_event(client, "session.cancelled", cancelledBy="student", cancelledAt=NOW.isoformat(),
+                       startTime=(NOW - timedelta(hours=2)).isoformat(), cancelledAfterReview=True)
+    worker.make_refunds(dao, provider, NOW)
+    assert provider.refunds == ["pi_1"]
+    assert (payment(dao)["status"], payment(dao)["refundReason"]) == ("refunded", "cancelled_after_review")
 
 
 def test_refund_is_tried_again_after_the_provider_fails(client, dao, provider):
@@ -308,41 +317,76 @@ def test_cancelling_before_payments_knows_it_was_booked_is_refunded(client, dao,
     assert provider.refunds == ["pi_1"]
 
 
-def answer(client, accept, tutor_id="tutor-1"):
-    return dashboard_post(client, "/refund-reviews", {"sessionId": "session-1", "tutorId": tutor_id, "accept": accept})
-
-
 LATE = timedelta(hours=23, minutes=59)
 
 
-def test_late_cancellation_waits_for_the_tutor_then_refunds(client, dao, provider):
-    held_payment(client, dao)
-    cancel(client, "student", LATE)
-    worker.make_refunds(dao, provider, NOW)
-    assert (provider.refunds, payment(dao)["status"]) == ([], "refund_review")
-    worker.make_refunds(dao, provider, NOW + timedelta(hours=25))
-    assert (provider.refunds, payment(dao)["status"]) == (["pi_1"], "refunded")
+def paid_weeks_ago(dao):
+    """Fees only apply once the 14-day cooling-off period after paying is over."""
+    dao.payments.update_one({"sessionId": "session-1"}, {"$set": {"paidAt": (NOW - timedelta(days=15)).isoformat()}})
 
 
-def test_tutor_can_accept_a_late_refund(client, dao, provider):
+@pytest.mark.parametrize("notice", [timedelta(hours=24), LATE, timedelta(days=20)])
+def test_cancelling_within_14_days_of_paying_is_refunded_in_full(client, dao, provider, notice):
     held_payment(client, dao)
-    cancel(client, "student", LATE)
-    assert answer(client, True).json == {"status": "refund_pending"}
+    cancel(client, "student", notice)
     worker.make_refunds(dao, provider, NOW)
     assert provider.refunds == ["pi_1"]
-    assert answer(client, True).status_code == 409
+    assert (payment(dao)["status"], payment(dao)["refundReason"]) == ("refunded", "cooling_off")
 
 
-def test_refund_reviews_only_accept(client, dao):
-    """Disputing a refund opens a help ticket instead. See test_disputes.py."""
+def test_the_cooling_off_period_ends_14_days_after_paying(client, dao):
     held_payment(client, dao)
-    cancel(client, "student", LATE)
-    assert answer(client, False).status_code == 400
-    assert answer(client, True, tutor_id="tutor-2").status_code == 409
-    assert payment(dao)["status"] == "refund_review"
+    found = dashboard_post(client, "/payments/lookup", {"sessionIds": ["session-1"]}).json["payments"]["session-1"]
+    paid = datetime.fromisoformat(payment(dao)["paidAt"])
+    assert datetime.fromisoformat(found["coolingOffEndsAt"]) == paid + timedelta(days=14)
 
 
-# Session events and lookup
+def test_after_14_days_a_student_cancelling_pays_the_fixed_fee(client, dao, provider):
+    held_payment(client, dao)
+    paid_weeks_ago(dao)
+    assert cancel(client, "student", timedelta(hours=24)).status_code == 200
+    assert payment(dao)["status"] == "fee_refund_pending"
+    assert worker.make_refunds(dao, provider, NOW) is True
+    cancel(client, "student", timedelta(hours=24))  # sent twice
+    worker.make_refunds(dao, provider, NOW)
+    # 3.25% + 25c of €25 is €1.06, so €1, plus €1 hosting.
+    assert provider.refunds == [("pi_1", 2300)]
+    saved = payment(dao)
+    assert (saved["status"], saved["refundReason"], saved["refundedAmount"]) == ("refunded", "student_cancelled", 2300)
+    assert saved["cancellationFee"] == {"fixedFee": 200, "late": False, "platformFee": 0, "total": 200}
+    assert saved["cancellation"] == {"by": "student", "late": False}
+
+
+def test_the_refund_is_worked_out_from_when_the_student_first_asked(client, dao, provider):
+    """They asked to reschedule instead two days before, and the tutor declined on the day."""
+    held_payment(client, dao)
+    dao.payments.update_one({"sessionId": "session-1"}, {"$set": {"paidAt": (NOW - timedelta(days=30)).isoformat()}})
+    send_session_event(client, "session.cancelled", cancelledBy="student", cancelledAt=NOW.isoformat(),
+                       startTime=(NOW + LATE).isoformat(), cancelNoticeFrom=(NOW - timedelta(days=2)).isoformat())
+    assert payment(dao)["status"] == "fee_refund_pending"
+
+
+def test_a_fee_refund_is_tried_again_after_the_provider_fails(client, dao, provider):
+    held_payment(client, dao)
+    paid_weeks_ago(dao)
+    cancel(client, "student", timedelta(days=2))
+    provider.down = True
+    assert worker.make_refunds(dao, provider, NOW) is False
+    assert payment(dao)["status"] == "fee_refund_pending"
+    provider.down = False
+    assert worker.make_refunds(dao, provider, NOW) is True
+    assert provider.refunds == [("pi_1", 2300)]
+
+
+def test_nothing_is_refunded_when_the_fee_is_the_whole_price(client, dao, provider):
+    checkout(client, price=100)  # €1, and the fee is €1 plus the platform share, capped at the price
+    send_webhook(client)
+    worker.book_paid_sessions(dao, FakeSessions())
+    paid_weeks_ago(dao)
+    cancel(client, "student", timedelta(days=2))
+    worker.make_refunds(dao, provider, NOW)
+    assert (provider.refunds, payment(dao)["status"], payment(dao)["refundedAmount"]) == ([], "refunded", 0)
+
 
 def test_late_events_do_not_undo_the_session_status(client, dao):
     held_payment(client, dao)
@@ -374,9 +418,35 @@ def test_lookup_hides_provider_details(client, dao):
     held_payment(client, dao)
     found = dashboard_post(client, "/payments/lookup", {"sessionIds": ["session-1", "other"]}).json["payments"]
     assert found == {"session-1": {"sessionId": "session-1", "status": "held", "amount": 2500,
-                                   "refundReason": None, "refundReviewEndsAt": None, "disputeEndsAt": None,
+                                   "refundReason": None, "cancellationFee": None, "refundReviewEndsAt": None,
+                                   "disputeEndsAt": None, "reprice": None,
                                    "disputeKind": None, "disputeDecision": None, "refundedAmount": None,
-                                   "complaintReviewEndsAt": None, "chargebackStatus": None, "tip": None}}
+                                   "complaintReviewEndsAt": None, "chargebackStatus": None, "tip": None,
+                                   "coolingOffEndsAt": found["session-1"]["coolingOffEndsAt"]}}
+
+
+@pytest.mark.parametrize("price, fixed", [
+    (50, 100),       # card fee 27c rounds to €0, plus €1 hosting
+    (2500, 200),     # €1.06 rounds to €1
+    (6000, 300),     # €2.20 rounds to €2
+    (5000, 300),     # €1.88 rounds to €2
+    (100_000, 3400),  # €32.75 rounds to €33
+])
+def test_the_fixed_fee_is_the_non_eu_card_fee_to_the_nearest_euro_plus_hosting(price, fixed):
+    from payments_svc.refund_policy import cancellation_fees, fixed_fee
+    assert fixed_fee(price) == fixed
+    card_fee = price * 0.0325 + 25
+    assert fixed > card_fee  # always covers the card fee
+    fees = cancellation_fees(price, 15)
+    assert fees == {"fixedFee": fixed, "early": min(fixed, price), "late": min(fixed + price * 15 // 100, price)}
+
+
+def test_lookup_gives_the_cancellation_fees_for_each_price(client):
+    reply = dashboard_post(client, "/payments/lookup", {"sessionIds": ["x"], "prices": [2500, 2500, 50]}).json
+    assert reply["cancellationFees"] == {"2500": {"fixedFee": 200, "early": 200, "late": 575},
+                                         "50": {"fixedFee": 100, "early": 50, "late": 50}}
+    for prices in ("2500", [0], [25.5]):
+        assert dashboard_post(client, "/payments/lookup", {"sessionIds": ["x"], "prices": prices}).status_code == 400
 
 
 # Providers and settings

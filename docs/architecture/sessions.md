@@ -43,10 +43,63 @@ to €1,000.
 | `status` | `booked`, `completed` or `cancelled` |
 | `price` | Whole cents, for example `2500` is €25.00 |
 | `cancelledBy`, `cancelledAt` | `student`, `tutor` or `admin`, and when |
+| `cancelledAfterReview` | The student cancelled after an [account review](#account-review-after-a-chargeback), so it is refunded in full |
+| `hold` | Set while the student's account is under review. `status` is `held`, then `choose` |
+| `reschedule` | A [new time](#rescheduling) one person asked for: `proposedBy`, `startTime`, `endTime`, `at`, `insteadOfCancelling`, `cancelAskedAt`, `price` and `tutorAccepted` |
+| `cancelNoticeFrom` | When the student asked to cancel, which payments works their refund out from |
+| `lastRepricedAt` | The reschedule last paid for at a higher price, so payments can confirm it again safely |
 
 A session starts as `booked` and can change once, to `completed` or
 `cancelled`. Trying to change it again returns `409 Conflict`. The worker completes
-a session once its end time passes. A session that has started cannot be cancelled.
+a session once its end time passes, unless it is held. A session that has started cannot be
+cancelled, except by a student choosing after their account review.
+
+## Rescheduling
+
+Either person can ask to move a booked session that has not started, with
+`POST /sessions/<id>/reschedule`. The other person accepts or declines with
+`POST /sessions/<id>/reschedule/answer`, or proposes another time, which replaces the first.
+The person who asked can decline their own request to take it back. Accepting moves the
+session. Cancelling drops a waiting request.
+
+**New price:** a tutor accepting can send a `price`. If it is different, `tutorAccepted` is set and
+the student answers instead:
+
+- **Lower:** accepting moves the session at the new price, and sends `session.repriced` so payments
+  refunds the difference.
+- **Higher:** answering returns `409` until the student pays through
+  [payments](payments.md#rescheduling-at-a-new-price), which then calls
+  `/internal/payments/reschedule-paid` with `sessionId`, `at` and `price`, signed like confirming.
+- **Declining** keeps the original booking. The student can still cancel.
+
+**Instead of cancelling:** before a student cancels, the dashboard asks if they would rather
+reschedule for free. That request has `insteadOfCancelling` and `cancelAskedAt`, which a tutor's
+counter-proposal keeps. If the student then cancels, the tutor declines, or nothing is agreed
+before the start (the worker checks), the session is cancelled with `cancelNoticeFrom` set to
+`cancelAskedAt`, so the refund is worked out from when they first asked.
+
+## Account review after a chargeback
+
+When a chargeback puts a student's account [under review](moderation.md#automatic-refund-tickets),
+moderation calls `/internal/hold-upcoming`. Each booked session that has not started gets a
+`hold` with `status` `held`:
+
+- It is not completed when its time passes, so its tutor is not paid for it.
+- It cannot be rescheduled. The tutor can still cancel it, which refunds the student in full.
+- 72 hours before it starts, the worker sets `pendingChangeAt`, and the tutor's sessions page
+  tells them not to attend, as it is pending rescheduling or cancellation.
+
+If an admin lets the student back in, moderation calls `/internal/release-holds` first, and
+each hold becomes `choose`. The student then picks one:
+
+| Choice | Path | What happens |
+|---|---|---|
+| Continue as planned | `POST /sessions/<id>/continue` | The hold is removed. Only before the planned time |
+| Reschedule | `POST /sessions/<id>/reschedule` | The tutor accepts or proposes another time. Accepting removes the hold |
+| Cancel | `POST /sessions/<id>/cancel` | Saved with `cancelledAfterReview`, so payments [refunds it in full](payments.md#refunds), even if the time has passed |
+
+If the account is closed instead, `/internal/cancel-upcoming` cancels held sessions too, even if
+their time has passed, and each is refunded in full.
 
 ## API
 
@@ -61,15 +114,21 @@ body is empty.
 | `GET` | `/proposals/<id>` | `200`, or `404` |
 | `POST` | `/proposals/<id>/accept` | `200` with the price set, `400`, `403`, `404`, `409` or `503` |
 | `POST` | `/proposals/<id>/close` | `200`, `403`, `404`, or `409` if it is booked or closed |
-| `GET` | `/users/<id>/sessions` | `200` with their requests, each with its session if it was booked |
+| `GET` | `/users/<id>/sessions` | `200` with their requests, each with its session if it was booked. A booked request has the session's times, which change if it is rescheduled |
 | `GET` | `/sessions/<id>` | `200`, or `404` |
 | `POST` | `/sessions/<id>/cancel` | `200`, `403`, `404`, or `409` if it started or is not booked |
+| `POST` | `/sessions/<id>/continue` | `200`, `403` unless the student, `404`, or `409` if not waiting for their choice or the time passed |
+| `POST` | `/sessions/<id>/reschedule` | `200`, `400` for a bad time, `403`, `404`, or `409` if not booked, started or held |
+| `POST` | `/sessions/<id>/reschedule/answer` | `200`, `400`, `403` if the asker accepts, `404`, or `409` if nothing is waiting or a higher price is not paid |
 | `POST` | `/test/sessions/<id>/complete` | `200`, `403`, `404`, or `409` if not booked. Only when `DEV_MODE` is on |
 | `POST` | `/internal/payments/confirm` | `201` with the session, `200` if it already exists, `404`, `409` or `503` |
 | `POST` | `/internal/cancel-upcoming` | `200` with the sessions cancelled for a moderation ticket |
+| `POST` | `/internal/payments/reschedule-paid` | `200` with the moved session, also if it already moved, or `409` if it can no longer move |
+| `POST` | `/internal/hold-upcoming` | `200` with the student's held sessions |
+| `POST` | `/internal/release-holds` | `200` with the student's sessions waiting for a choice |
 | `GET` | `/health` | `200` |
 
-The body of an accept, close or cancel request has the `userId` of the person asking. Payments
+The body of an accept, close, cancel, continue or reschedule request has the `userId` of the person asking. Payments
 signs `/internal/payments/confirm` with `EVENTS_SHARED_SECRET` in
 `X-Payments-Signature`.
 
@@ -105,6 +164,7 @@ After each change the service sends an event to the services that need it:
 | `session.booked` | payments |
 | `session.completed` | reviews and payments |
 | `session.cancelled` | payments |
+| `session.repriced` | payments, when a student accepts a lower price |
 
 Each event is a `POST` to `<service URL>/events/sessions` with the body
 `{"event": "...", "session": {...}}`. The `X-Sessions-Signature` header is the
@@ -125,7 +185,7 @@ DASHBOARD_SHARED_SECRET
 Shared with the dashboard to sign requests to this service.
 
 MODERATION_SHARED_SECRET
-Shared with the moderation service to sign requests to cancel sessions.
+Shared with the moderation service to sign requests to cancel, hold and release sessions.
 
 USERS_API_URL, COLLEGE_SYNC_TOKEN
 Users API and service token for checking accounts. Booking returns `503` without them.

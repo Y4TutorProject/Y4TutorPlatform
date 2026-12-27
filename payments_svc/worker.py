@@ -31,9 +31,36 @@ def book_paid_sessions(dao, sessions):
     return all_done
 
 
+def apply_reprices(dao, sessions):
+    """Move each session paid for at a higher price, or refund the new payment if it can no longer move."""
+    all_done = True
+    for reprice in dao.list_by_status("reprice_paid"):
+        main = next(iter(dao.get_payments([reprice["repriceFor"]])), None)
+        try:
+            moved = bool(main) and main["status"] == "held" and sessions.reschedule_paid(
+                reprice["repriceFor"], reprice["repriceAt"], reprice["amount"])
+        except SessionsUnavailable as error:
+            logger.warning("Could not move session %s to its new time (%s)", reprice["repriceFor"], error)
+            all_done = False
+            continue
+        if moved:
+            dao.merge_reprice(reprice)
+        else:
+            dao.start_refund(reprice["sessionId"], ["reprice_paid"], "reschedule_not_applied")
+    return all_done
+
+
 def make_refunds(dao, provider, now):
     all_done = True
     dao.end_refund_reviews(now)
+    for payment in dao.list_price_refunds():
+        try:
+            provider.refund(payment["providerPaymentId"], payment["priceRefundPending"])
+        except ProviderError as error:
+            logger.warning("Could not refund a lower price for session %s (%s)", payment["sessionId"], error)
+            all_done = False
+            continue
+        dao.price_refund_made(payment["sessionId"], payment["priceRefundPending"])
     for payment in dao.list_by_status("refund_pending"):
         try:
             provider.refund(payment["providerPaymentId"])
@@ -50,6 +77,16 @@ def make_refunds(dao, provider, now):
             all_done = False
             continue
         dao.partial_refund_made(payment["sessionId"], now)
+    for payment in dao.list_by_status("fee_refund_pending"):
+        refund = payment["amount"] - payment["cancellationFee"]["total"]
+        try:
+            if refund > 0:
+                provider.refund(payment["providerPaymentId"], refund)
+        except ProviderError as error:
+            logger.warning("Could not refund session %s less its cancellation fee (%s)", payment["sessionId"], error)
+            all_done = False
+            continue
+        dao.fee_refund_made(payment["sessionId"], max(refund, 0), now)
     for session_id, provider_payment_id in dao.list_duplicates():
         try:
             provider.refund(provider_payment_id)
@@ -136,7 +173,7 @@ def main():
         try:
             now = datetime.now(timezone.utc)
             closed = close_unanswered_complaints(dao, moderation, now)
-            booked = book_paid_sessions(dao, sessions)
+            booked = book_paid_sessions(dao, sessions) & apply_reprices(dao, sessions)
             refunded = make_refunds(dao, provider, now)
             watched = watch_refunds(dao, moderation, now)
             dao.end_dispute_periods(now)

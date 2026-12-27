@@ -252,6 +252,24 @@ test('resolving a dispute sends the payment decision', async () => {
   assert.equal(refused.posts.length, 0);
 });
 
+test('a disputed late cancellation gives the tutor at most half', async () => {
+  const late = { ...DISPUTE, payment: { ...DISPUTE.payment, kind: 'refund_dispute' } };
+  const page = await openDispute(late);
+  const options = [...page.document.querySelectorAll('#ticket-payment-outcome option')].map(option => option.value);
+  assert.deepEqual(options, ['refund', 'partial_refund']);
+  const outcome = page.document.getElementById('ticket-payment-outcome');
+  outcome.value = 'partial_refund';
+  outcome.dispatchEvent(new page.window.Event('change'));
+  const amount = page.document.getElementById('ticket-refund-amount');
+  amount.value = '10';
+  await page.click('Resolve');
+  assert.equal(page.posts.length, 0);
+  assert.match(page.document.getElementById('ticket-detail').textContent, /at least €12\.50/);
+  amount.value = '15';
+  await page.click('Resolve');
+  assert.deepEqual(page.posts.at(-1).body, { status: 'resolved', note: '', paymentOutcome: 'partial_refund', refundAmount: 1500 });
+});
+
 test('a resolved dispute says what happened to the payment', async () => {
   const resolution = { byId: 'a1', byUsername: 'admin', at: AT, payment: { outcome: 'partial_refund', refundAmount: 1000 } };
   const { document } = await openDispute({ ...DISPUTE, status: 'resolved', canAct: false, resolution });
@@ -297,4 +315,34 @@ test('an automatic ticket has no one to reply to, but can be dismissed', async (
   assert.doesNotMatch(text, /Reply to/);
   const labels = [...document.querySelectorAll('#ticket-detail button')].map(button => button.textContent);
   assert.ok(labels.includes('Dismiss') && labels.includes('Resolve'));
+});
+
+const UNDER_REVIEW = {
+  ...DISPUTE, id: 'alert-2', subject: "Chargeback: a student's bank took back a payment", requesterId: 'automatic',
+  requesterUsername: 'Automatic check', payment: null, history: [STUDENT_HISTORY],
+  automatic: { kind: 'chargeback', people: ['s1', 't1'], count: 1, sessionIds: ['p1'], underReview: 's1',
+    chargeback: { amount: 2500, reason: 'fraudulent', tip: false, paidOut: false } },
+};
+
+test('a chargeback ticket decides the student\'s account and cannot be dismissed', async () => {
+  const page = await openDispute(UNDER_REVIEW);
+  const { document } = page;
+  assert.match(document.getElementById('ticket-detail').textContent, /account is under review: they cannot use it/);
+  const labels = [...document.querySelectorAll('#ticket-detail button')].map(button => button.textContent);
+  assert.ok(!labels.includes('Dismiss'));
+  const select = document.getElementById('ticket-account-outcome');
+  assert.deepEqual([...select.options].map(option => option.value), ['reinstate', 'close']);
+  assert.match(select.options[1].textContent, /platform admins only: escalate it/);
+  select.value = 'close';
+  await page.click('Resolve');
+  const sent = page.posts.at(-1);
+  assert.match(sent.url, /alert-2\/status$/);
+  assert.equal(sent.body.accountOutcome, 'close');
+});
+
+test('a resolved chargeback ticket says what happened to the account', async () => {
+  const resolution = { byId: 'p1', byUsername: 'platform', at: AT, account: 'close', cancelledSessions: 2 };
+  const { document } = await openDispute({ ...UNDER_REVIEW, status: 'resolved', resolution });
+  assert.match(document.getElementById('ticket-detail').textContent,
+    /closing the student's account and cancelling 2 upcoming sessions, which are refunded/);
 });

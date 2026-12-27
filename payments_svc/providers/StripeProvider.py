@@ -27,7 +27,8 @@ class StripeProvider(PaymentProvider):
                 "price_data": {
                     "currency": "eur",
                     "unit_amount": payment["amount"],
-                    "product_data": {"name": "Tip for your tutor" if payment.get("kind") == "tip" else "Tutoring session"},
+                    "product_data": {"name": {"tip": "Tip for your tutor", "reprice": "Rescheduled tutoring session (your first payment is refunded)"}
+                                     .get(payment.get("kind"), "Tutoring session")},
                 },
             }],
             "metadata": metadata,

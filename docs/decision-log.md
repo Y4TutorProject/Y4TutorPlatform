@@ -390,10 +390,46 @@ These entries record implemented decisions. Reasons and alternatives were writte
 
 **Date:** 2026-12-27
 
-**Decision:** A chargeback holds the payment until the bank decides. If the bank sides with the student after the tutor was paid, the tutor owes it back from their next payouts. The platform always pays Stripe's dispute fee. Every chargeback opens a ticket for the college's admins and flags the student. A ticket is also opened when the same student and tutor have 2 refunds or chargebacks within 30 days, or one person has 3. Admins see both people's refund history on dispute and refund tickets.
+**Decision:** A chargeback holds the payment until the bank decides. If the bank sides with the student after the tutor was paid, the tutor owes it back from their next payouts. The platform always pays Stripe's dispute fee. Every chargeback opens a ticket for the college's admins, flags the student and puts their account under review, so they cannot use it until an admin lets them back in or closes it. Closing an account cancels and refunds their upcoming sessions. A ticket is also opened when the same student and tutor have 2 refunds or chargebacks within 30 days, or one person has 3. Admins see both people's refund history on dispute and refund tickets.
 
 **Why:** Refunds and chargebacks cost the platform Stripe's fees, and repeated ones between the same people can mean they pay each other outside the platform. Admins need the pattern in front of them to judge a dispute. Taking a lost chargeback from later payouts means the tutor is not paid twice for a session the student got back.
 
-**Other options:** The platform covering lost chargebacks, the tutor paying the dispute fee, blocking accounts automatically, or higher limits.
+**Other options:** The platform covering lost chargebacks, the tutor paying the dispute fee, leaving the student's account open during a chargeback, blocking accounts for refund patterns as well, or higher limits.
 
-**Trade-off:** Alerts can flag honest people, so they only open a ticket for an admin to look into. A tutor who stops tutoring keeps what they owe. What a tutor owes is an estimate of what they were paid for that session, as fees in a payout are shared.
+**Trade-off:** Refund pattern alerts can flag honest people, so they only open a ticket for an admin to look into. A student under review keeps their upcoming sessions unless their account is closed. Completed sessions are still paid to their tutors. A tutor who stops tutoring keeps what they owe. What a tutor owes is an estimate of what they were paid for that session, as fees in a payout are shared.
+
+## 034 - Sessions are held during an account review, and any session can be rescheduled
+
+**Date:** 2026-12-27
+
+**Decision:** While a student's account is under review after a chargeback, their upcoming sessions are held. A held session is not completed, so its tutor is not paid for it. 72 hours before it starts, the tutor is told not to attend, as it is pending rescheduling or cancellation. If the student is let back in, they choose for each one whether to go ahead at the planned time, reschedule or cancel. Cancelling refunds them in full, however late. If their account is closed, held sessions are also refunded in full. Completed sessions are still paid to their tutors. Either person can ask to reschedule any booked session, and the other accepts, declines or proposes another time.
+
+**Why:** A tutor should not turn up for a student who cannot sign in, but cancelling straight away would undo sessions for a student an admin later clears. Holding the money means the tutor is not paid for a session that may never happen. The platform caused the disruption, so keeping a fee would be hard to justify under Irish and EU consumer law, which treats a trader keeping money for its own cancellation as a likely unfair term. Passing on the card fee could also count as a card surcharge.
+
+**Other options:** Cancelling held sessions as soon as the review starts, keeping them booked as normal, keeping the card fee and a late platform fee as a cancellation fee, or letting only the tutor reschedule.
+
+**Trade-off:** A held session whose time passes during the review never takes place, and the tutor is not paid unless the student reschedules. The platform pays the card fee on every session cancelled after a review. The tutor alert is on their sessions page, as there are no emails or pushed notifications yet.
+
+## 035 - The platform keeps a cancellation fee after the 14-day cooling-off period
+
+**Date:** 2026-12-27
+
+**Decision:** A student who cancels within 14 days of paying is refunded in full, however close to the start. After that, the platform keeps a cancellation fee and the tutor is not paid. The fee is Stripe's fee for a non-EU card on the price (3.25% + €0.25), rounded to the nearest euro, plus €1 for hosting. Less than 24 hours before the start, the platform's 15% share is kept as well. The tutor can no longer dispute a late cancellation's refund. Students see the rules and amounts before they pay and before they cancel.
+
+**Why:** EU and Irish consumer law give 14 days from booking to cancel a service bought online for a full refund, and no fee can be charged in that time. After that, a fee stated before booking that covers the platform's real costs is reasonable. A fixed fee, the same for every payment method, is not a card surcharge, which is banned, and the non-EU rate means it always covers Stripe's fee. The tutor loses nothing they had earned, so there is nothing for them to dispute, and admins no longer decide late cancellations.
+
+**Other options:** The tutor keeping the payment for a late cancellation, which decision 029 allowed, charging the actual card fee, or a percentage fee.
+
+**Trade-off:** Most sessions are booked less than 14 days ahead, so most cancellations are free and the platform pays the card fee on them. A tutor gets nothing when a student cancels at the last minute. Old payments and tickets can still be disputed refunds, so moderation and the session page still show them.
+
+## 036 - Tutors can dispute late cancellations, and students are offered a reschedule first
+
+**Date:** 2026-12-27
+
+**Decision:** After the 14-day cooling-off period, a tutor has 24 hours to answer a late cancellation (less than 24 hours before). If they let it go, the platform keeps only the fixed fee. If they ask for part of the payment, an admin decides, and can give the tutor at most half the price. If they do neither, the usual late fee is kept. Before a student cancels, they are asked if they would rather reschedule for free. A tutor accepting a new time can change the price. The student accepts a lower price and is refunded the difference, or pays a higher one, or keeps the original time. If a reschedule asked for instead of cancelling does not happen, the refund is worked out from when the student first asked. Admins see each person's late cancellations.
+
+**Why:** A tutor loses a slot at short notice, so they can ask to be paid for part of it, but a student with a good reason should not pay the platform's share once the tutor accepts it. Capping the tutor at half means the student always gets something back. Counting from the student's first request means a slow answer cannot cost them more. Under unfair terms law a trader cannot raise the price without letting the consumer back out, so refusing a higher price never costs the student more than cancelling when they asked. Counting late cancellations by tutors lets admins see a tutor who often cancels late, as that costs them nothing.
+
+**Other options:** No tutor dispute, as in decision 035, the tutor keeping the whole payment, charging only the difference for a higher price, or rescheduling only at the same price.
+
+**Trade-off:** For a higher price the student pays the new price in full and the first payment is refunded, so their card shows both for a few days and the platform loses Stripe's fee on the first payment. Charging only the difference would mean two payments per session in every refund, payout and chargeback. A partial payment to the tutor after a dispute replaces the fixed fee, and the platform takes its share from the tutor's part instead.
