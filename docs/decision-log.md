@@ -326,19 +326,31 @@ These entries record implemented decisions. Reasons and alternatives were writte
 
 **Trade-off:** There is one more layer to follow. Changing provider would still mean tutors setting up payouts again, and payments in progress finishing with the old provider.
 
-## 028 - Book a session when the student pays, and hold the money
+## 028 - Add a `budget` preference
+
+**Date:** 2026-12-22
+
+**Decision:** Add a `budget` preference to the user preference object, with options for €10, €15, and €20. This preference will be collected during setup and can be edited from the account page.
+
+**Why:** This allows students to specify their budget for tutoring sessions, which can help tutors understand the financial constraints of their students and tailor their offerings accordingly.
+
+**Other options:** Keep the existing preference structure without a budget option, or allow free-text input for budget preferences.
+
+**Trade-off:** The server must validate the budget input, and the frontend needs to provide a user-friendly interface for selecting the budget.
+
+## 029 - Book a session when the student pays, and hold the money
 
 **Date:** 2026-12-18
 
 **Decision:** A student requests a session and the tutor accepts by setting the price. The session is created only once the student has paid. The platform holds the money, and keeps 15% when the tutor is paid. Cancellations are refunded in full, except that a tutor can dispute the refund if the student cancels less than 24 hours before the start. If the tutor does not answer within 24 hours, the student is refunded.
 
-**Why:** Unpaid bookings would block a tutor's time. Holding the money means a student can be refunded without asking the tutor to pay it back. How the 15% is worked out is in 029.
+**Why:** Unpaid bookings would block a tutor's time. Holding the money means a student can be refunded without asking the tutor to pay it back. How the 15% is worked out is in 030.
 
 **Other options:** Book first and cancel if it is not paid for, or pay the tutor straight away.
 
 **Trade-off:** The platform loses Stripe's card fee on each refund. Booking happens a few seconds after payment, and needs two background workers. Disputed refunds wait until admins can resolve them (YGPT-93).
 
-## 029 - Pay tutors monthly, and take Stripe's charges off before the split
+## 030 - Pay tutors monthly, and take Stripe's charges off before the split
 
 **Date:** 2026-12-18
 

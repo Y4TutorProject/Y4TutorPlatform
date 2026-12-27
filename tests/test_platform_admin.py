@@ -113,7 +113,8 @@ def test_signup_ignores_requested_platform_admin_role(registration_client):
 
 def add_actor(s, roles, college_id):
     user = User(f"actor_{uuid.uuid4().hex[:8]}", "unused", f"{uuid.uuid4().hex[:8]}@other.test",
-                college_id=college_id, roles=roles, preferences_completed=True)
+                college_id=college_id, roles=roles,
+                learning_preferences_completed=True, teaching_preferences_completed=True)
     s["users_app"].extensions["users_dao"].add_user(user)
     s["actor"](user.id)
     return user

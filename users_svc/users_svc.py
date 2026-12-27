@@ -130,6 +130,14 @@ class UsersService(UsersInterface):
         user.set_location(type, location)
         return user if self.dao.update_user(user) else None
 
+    def set_budget(self, user_uuid, type, budget):
+        """Set and persist a budget for the specified preference type."""
+        user = self.dao.get_user(user_uuid)
+        if user is None:
+            return None
+        user.set_budget(type, budget)
+        return user if self.dao.update_user(user) else None
+
     def change_status(self, user_uuid, new_status):
         """Save and return the user with the new status, or None if the ID is unknown.
 

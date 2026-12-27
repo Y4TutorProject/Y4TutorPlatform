@@ -50,10 +50,10 @@ def test_preference_page_marks_availability_and_location_for_requested_kind(fron
     client, serve = frontend
     serve({"roles": ["student"], "preferences": {
         "learning": {
-            "styles": {}, "availability": "evening", "location": "in_person",
+            "styles": {}, "availability": "evening", "location": "in_person", "budget": 10,
         },
         "teaching": {
-            "styles": {}, "availability": "morning", "location": "online",
+            "styles": {}, "availability": "morning", "location": "online", "budget": 20,
         },
     }})
 
@@ -62,12 +62,14 @@ def test_preference_page_marks_availability_and_location_for_requested_kind(fron
     assert not re.search(r'name="availability"[^>]*value="morning"[^>]*checked', learning)
     assert re.search(r'name="location"[^>]*value="in_person"[^>]*checked', learning)
     assert not re.search(r'name="location"[^>]*value="online"[^>]*checked', learning)
+    assert re.search(r'name="budget"[^>]*value="10"[^>]*checked', learning)
 
     teaching = client.get("/preferences?type=teaching").get_data(as_text=True)
     assert re.search(r'name="availability"[^>]*value="morning"[^>]*checked', teaching)
     assert not re.search(r'name="availability"[^>]*value="evening"[^>]*checked', teaching)
     assert re.search(r'name="location"[^>]*value="online"[^>]*checked', teaching)
     assert not re.search(r'name="location"[^>]*value="in_person"[^>]*checked', teaching)
+    assert re.search(r'name="budget"[^>]*value="20"[^>]*checked', teaching)
 
 
 def test_preference_page_offers_and_preselects_flexible(frontend):
@@ -154,6 +156,7 @@ def test_native_preference_form_proxies_json_with_users_csrf(frontend, monkeypat
             }},
             "/users/me/preferences/availability/learning": {"availability": "evening"},
             "/users/me/preferences/location/learning": {"location": "in_person"},
+            "/users/me/preferences/budget/learning": {"budget": 15},
         }
         assert upstream.full_url.endswith(tuple(payloads))
         mutation_paths.append(upstream.full_url)
@@ -174,16 +177,18 @@ def test_native_preference_form_proxies_json_with_users_csrf(frontend, monkeypat
             "kinesthetic": "1",
             "availability": "evening",
             "location": "in_person",
+            "budget": "15",
         },
     )
 
     assert response.status_code == 302
     assert response.location == "/dashboard"
-    assert len(upstream_calls) == 7
+    assert len(upstream_calls) == 9
     assert mutation_paths == [
         "http://users.test/users/me/preferences/styles/learning",
         "http://users.test/users/me/preferences/availability/learning",
         "http://users.test/users/me/preferences/location/learning",
+        "http://users.test/users/me/preferences/budget/learning",
     ]
 
 
@@ -200,6 +205,7 @@ def test_preference_form_updates_only_changed_availability(frontend, monkeypatch
                 },
                 "availability": "morning",
                 "location": "online",
+                "budget": 15,
             },
             "teaching": {
                 "styles": {}, "availability": "morning", "location": "online",
@@ -238,6 +244,7 @@ def test_preference_form_updates_only_changed_availability(frontend, monkeypatch
             "kinesthetic": "1",
             "availability": "evening",
             "location": "online",
+            "budget": "15",
         },
     )
 

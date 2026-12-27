@@ -1,3 +1,4 @@
+import math
 import uuid
 from flask_login import UserMixin
 
@@ -5,6 +6,17 @@ from users_svc.Objects.Preferences import LearningTeachingStyles, Time, Location
 
 from .Role import Role
 from .UserStatus import UserStatus
+
+
+def _validate_budget(budget):
+    if budget is not None and (
+        not isinstance(budget, (int, float))
+        or isinstance(budget, bool)
+        or budget < 0
+        or (isinstance(budget, float) and not math.isfinite(budget))
+    ):
+        raise ValueError("Budget must be a non-negative finite number or null.")
+    return budget
 
 
 class Preferences:
@@ -30,12 +42,14 @@ class Preferences:
 
         self.availability = Time(preference_data.get("availability", Time.FLEXIBLE))
         self.location = Location(preference_data.get("location", Location.FLEXIBLE))
+        self.budget = _validate_budget(preference_data.get("budget"))
 
     def to_dict(self):
         return {
             "styles": {style.value: score for style, score in self.styles.items()},
             "availability": self.availability.value,
             "location": self.location.value,
+            "budget": self.budget,
         }
 class User(UserMixin):
     def __init__(self, username, passhash, email, college_id=None, user_id=None,
@@ -60,8 +74,9 @@ class User(UserMixin):
             learning_preferences (dict | None): Mapping with "styles" (a mapping of
                 LearningTeachingStyles enum or lowercase string keys to scores from
                 0 to 10), "availability" (a Time enum or string value), and "location"
-                (a Location enum or string value). Missing styles default to zero,
-                availability to flexible, and location to flexible.
+                (a Location enum or string value), and optional "budget" (a
+                non-negative finite number or None). Missing styles default to zero,
+                availability and location to flexible, and budget to None.
             email_verified (bool): Whether email ownership is verified. Defaults
                 to True for compatibility with existing accounts.
             learning_preferences_completed (bool): Whether learning preference onboarding is complete.
@@ -132,6 +147,26 @@ class User(UserMixin):
             raise ValueError("Location must be a Location enum or string value.")
         self.preferences[type].location = Location(location) if isinstance(location, str) else location
         return self.preferences[type].location      
+
+    def set_budget(self, type, budget):
+        """
+        Set the budget for the specified preference type.
+
+        Args:
+            type (str): Either "learning" or "teaching".
+            budget (float | None): The budget to set.
+
+        Returns:
+            float | None: The updated budget.
+
+        Raises:
+            ValueError: If the preference type is invalid or the budget is not a
+                non-negative finite number or None.
+        """
+        if type not in ["learning", "teaching"]:
+            raise ValueError("Invalid preference type.")
+        self.preferences[type].budget = _validate_budget(budget)
+        return self.preferences[type].budget
 
     def set_learning_preference_styles(self, preferences):
         """Update supplied learning preference scores, preserving unspecified preferences.

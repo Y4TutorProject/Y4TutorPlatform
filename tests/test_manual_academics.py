@@ -14,9 +14,9 @@ def setup_manual(integration, services):
     college_id = path.split('/')[2]
     users_app.extensions['users_dao'].collection.update_one({'id': admin['id']}, {'$set': {'college': college_id}})
     student = User('manual_student', 'unused', 'manual@college.test', college_id=college_id,
-                   preferences_completed=True)
+                   learning_preferences_completed=True, teaching_preferences_completed=True)
     tutor = User('manual_tutor', 'unused', 'tutor@college.test', college_id=college_id,
-                 preferences_completed=True)
+                 learning_preferences_completed=True, teaching_preferences_completed=True)
     for actor in (student, tutor):
         users_app.extensions['users_dao'].add_user(actor)
     base = f'/college/{college_id}/academic'
