@@ -22,6 +22,8 @@ DIRECTIONS = {"studentId": "student_to_tutor", "tutorId": "tutor_to_student"}
 ABOUT_ROLE = {"tutor": "student_to_tutor", "student": "tutor_to_student"}
 MAX_COMMENT = 1000
 MAX_LISTED = 100
+# The most people one ratings request can ask about, such as the tutors for one module.
+MAX_RATINGS = 200
 
 
 def timestamp(when):
@@ -177,6 +179,22 @@ def create_app(config=None, dao=None):
             "reviews": dao.reviews_about(user_id, direction, MAX_LISTED),
             "summary": dao.rating_summary(user_id, direction),
         }), 200
+
+    @app.route("/ratings", methods=["POST"])
+    def ratings():
+        """Average ratings for several people in one role, such as every tutor for a module."""
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Invalid JSON"}), 400
+        direction = ABOUT_ROLE.get(data.get("as"))
+        user_ids = data.get("userIds")
+        if direction is None:
+            return jsonify({"error": "Choose tutor or student."}), 400
+        if not isinstance(user_ids, list) or not all(is_id(user_id) for user_id in user_ids):
+            return jsonify({"error": "userIds must be a list of user IDs."}), 400
+        if len(user_ids) > MAX_RATINGS:
+            return jsonify({"error": f"Ask for at most {MAX_RATINGS} people at once."}), 400
+        return jsonify({"ratings": dao.rating_summaries(dict.fromkeys(user_ids), direction)}), 200
 
     @app.route("/users/<user_id>/review-windows", methods=["GET"])
     def open_windows(user_id):

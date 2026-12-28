@@ -130,3 +130,13 @@
   .tutor-section { min-height: 300px; }
   .tutor-state { min-height: 190px; }
 }
+/* Students' ratings of a tutor, and their reviews opened on the card (YGPT-128). */
+.tutor-rating { margin: 2px 0 0; color: #302636; font-size: .85rem; font-weight: 600; }
+.tutor-rating-none { color: #68616d; font-weight: 400; }
+.tutor-reviews { margin-top: 12px; padding-top: 12px; border-top: 1px solid #e5e5e5; }
+.tutor-review-list { display: grid; gap: 10px; max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.tutor-review p { margin: 0; }
+.tutor-review-top { display: flex; flex-wrap: wrap; gap: 8px; color: #68616d; font-size: .8rem; }
+.tutor-review-stars { color: #b7791f; letter-spacing: -1px; }
+.tutor-review-comment { margin-top: 2px !important; font-size: .9rem; overflow-wrap: anywhere; }
+.tutor-reviews-state { margin: 0; color: #68616d; font-size: .9rem; }

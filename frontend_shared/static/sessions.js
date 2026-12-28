@@ -340,6 +340,14 @@ document.addEventListener("DOMContentLoaded", () => {
     }, close("Decline")]];
   }
 
+  // What other tutors rated the student, shown to a tutor on a request before it is booked (YGPT-129).
+  function studentRating(item) {
+    const rating = item.otherRating;
+    if (item.role !== "tutor" || item.session || !rating) return "";
+    if (!rating.count) return "This student has no reviews from tutors yet.";
+    return `Rated ${rating.average.toFixed(1)} out of 5 by tutors · ${rating.count} ${rating.count === 1 ? "review" : "reviews"}`;
+  }
+
   // The review form, opened in place by the review button: 1 to 5 stars and an optional comment.
   function reviewForm(item, error) {
     const tutor = item.role === "tutor";
@@ -378,6 +386,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const top = node("div", "", "session-item-top");
     top.append(node("h3", item.moduleName), node("span", label, `session-badge session-badge-${style || "closed"}`));
     row.append(top, node("p", `${item.role === "tutor" ? "Student" : "Tutor"}: ${item.displayName} · ${when(item.startTime)} to ${when(item.endTime)}${item.price ? ` · ${euro(item.price)}` : ""}`, "session-facts"));
+    const rating = studentRating(item);
+    if (rating) row.append(node("p", rating, "session-rating"));
     if (text) row.append(node("p", text));
     const error = node("p", "", "session-error");
     error.setAttribute("role", "alert");

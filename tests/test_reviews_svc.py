@@ -285,3 +285,30 @@ def test_open_windows_list_what_each_person_can_still_review(client):
         ("soon", "student", "tutor-1"), ("later", "student", "tutor-1")]
     tutor = dashboard(client, "GET", "/users/tutor-1/review-windows").get_json()["windows"]
     assert [w["sessionId"] for w in tutor] == ["soon"]
+
+
+# Ratings for several people at once (YGPT-88)
+
+def test_ratings_for_several_tutors_at_once(client):
+    for n, (student, tutor, rating) in enumerate([("s1", "t1", 5), ("s2", "t1", 2), ("s3", "t2", 4)]):
+        complete(client, f"r{n}", student=student, tutor=tutor)
+        review(client, reviewer=student, session_id=f"r{n}", rating=rating)
+    review(client, reviewer="t1", session_id="r0", rating=1)  # about the student, so not counted
+
+    response = dashboard(client, "POST", "/ratings", {"userIds": ["t1", "t2", "t3", "t1"], "as": "tutor"})
+    assert response.status_code == 200
+    assert response.get_json() == {"ratings": {
+        "t1": {"count": 2, "average": 3.5}, "t2": {"count": 1, "average": 4.0}, "t3": {"count": 0, "average": None}}}
+    students = dashboard(client, "POST", "/ratings", {"userIds": ["s1"], "as": "student"}).get_json()
+    assert students == {"ratings": {"s1": {"count": 1, "average": 1.0}}}
+
+
+@pytest.mark.parametrize("payload", [
+    {"userIds": ["t1"]}, {"userIds": ["t1"], "as": "admin"}, {"userIds": "t1", "as": "tutor"},
+    {"userIds": ["t1", ""], "as": "tutor"}, {"userIds": [f"t{n}" for n in range(201)], "as": "tutor"}, ["t1"]])
+def test_ratings_requests_are_checked(client, payload):
+    assert dashboard(client, "POST", "/ratings", payload).status_code == 400
+
+
+def test_ratings_must_be_signed_by_the_dashboard(client):
+    assert dashboard(client, "POST", "/ratings", {"userIds": ["t1"], "as": "tutor"}, "wrong").status_code == 401

@@ -621,3 +621,18 @@ test('several sessions on one dashboard all show', async () => {
   assert.equal(page.document.querySelectorAll('.session-item').length, 3);
   assert.equal(page.document.getElementById('sessions-status').textContent, '');
 });
+
+test('a tutor sees what other tutors rated the student on a request', async () => {
+  const page = await load([
+    item({ role: 'tutor', status: 'requested', price: null, otherRating: { count: 3, average: 4.333 } }),
+    item({ id: 'p2', role: 'tutor', status: 'requested', price: null, otherRating: { count: 0, average: null } }),
+    item({ id: 'p3', role: 'tutor', status: 'requested', price: null }),
+    booked({ id: 'p4', role: 'tutor', otherRating: { count: 1, average: 2 } })], { role: 'tutor' });
+  const ratings = [...page.document.querySelectorAll('.session-item')].map(row => row.querySelector('.session-rating')?.textContent ?? null);
+  assert.deepEqual(ratings, ['Rated 4.3 out of 5 by tutors · 3 reviews', 'This student has no reviews from tutors yet.', null, null]);
+});
+
+test('a student does not see ratings on their own requests', async () => {
+  const page = await load([item({ status: 'requested', price: null, otherRating: { count: 3, average: 4 } })]);
+  assert.equal(page.document.querySelector('.session-rating'), null);
+});

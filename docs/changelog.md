@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documented ratings on tutor cards and reading a tutor's reviews, a student's rating on tutors' requests, the ratings call to reviews_svc, and decision log entry 039 on how reviews move tutors in the list.
 - Documented the shorter cancellation terms shown before paying: the cancellation fee and the late cancellation fee, without their parts.
 - Documented asking the student and tutor for a review after a completed session, and the review form on the sessions list.
 - Documented the review API: the review fields, who can review and until when, the dashboard routes and the dashboard secret for reviews_svc.

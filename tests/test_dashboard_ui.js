@@ -104,3 +104,72 @@ test("ignores an older response after selecting another module", async () => {
     assert.equal(ui.selected.textContent, "Module 2");
     assert.equal(ui.results.children[0].children[0].textContent, "No tutors found");
 });
+
+// Ratings and reviews on tutor cards (YGPT-128)
+
+function tutorWith(rating) {
+    return { id: "t/1", username: "Tutor", teaching_preferences_completed: true,
+        preferences: { teaching: { styles: { visual: 8 } } }, ...(rating === undefined ? {} : { rating }) };
+}
+
+test("a tutor card shows the average rating and how many reviews", async () => {
+    const ui = dashboard(async () => ({ ok: true, json: async () => ({ tutors: [
+        tutorWith({ count: 12, average: 4.25 }), tutorWith({ count: 1, average: 5 }),
+        tutorWith({ count: 0, average: null }), tutorWith()] }) }));
+    await ui.buttons[0].click();
+    const lines = ui.results.children[0].children.map(card => card.children[0].children[1].children[1]);
+    assert.equal(lines[0].textContent, "\u2605 4.3 out of 5 \u00b7 12 reviews");
+    assert.equal(lines[1].textContent, "\u2605 5.0 out of 5 \u00b7 1 review");
+    assert.equal(lines[2].textContent, "No reviews yet");
+    assert.equal(lines[3], undefined); // reviews couldn't be loaded, so no rating line
+    const actionLabels = ui.results.children[0].children.map(card => card.children[2].children.map(b => b.textContent));
+    assert.deepEqual(actionLabels[0], ["Message tutor", "Request session", "Read reviews"]);
+    assert.deepEqual(actionLabels[2], ["Message tutor", "Request session"]);
+});
+
+test("Read reviews opens the reviews on the card, loading them once", async () => {
+    const asked = [];
+    const ui = dashboard(async url => {
+        asked.push(url);
+        if (url.includes("/reviews")) return { ok: true, json: async () => ({ reviews: [
+            { rating: 4, reviewerName: "<b>sam</b>", createdAt: "2026-12-20T10:00:00+00:00", comment: "Very clear" },
+            { rating: 2, reviewerName: "lee", createdAt: "2026-12-21T10:00:00+00:00", comment: null }] }) };
+        return { ok: true, json: async () => ({ tutors: [tutorWith({ count: 2, average: 3 })] }) };
+    });
+    await ui.buttons[0].click();
+    const card = ui.results.children[0].children[0];
+    const button = card.children[2].children[2];
+    const panel = card.children[3];
+    assert.equal(panel.hidden, true);
+    await button.click();
+    assert.equal(asked[1], "/api/dashboard/users/t%2F1/reviews?as=tutor");
+    assert.equal(panel.hidden, false);
+    assert.equal(button.attributes["aria-expanded"], "true");
+    assert.equal(button.textContent, "Hide reviews");
+    const [first, second] = panel.children[0].children;
+    assert.equal(first.children[0].children[0].textContent, "\u2605\u2605\u2605\u2605\u2606");
+    assert.match(first.children[0].children[1].textContent, /^4 out of 5 \u00b7 <b>sam<\/b> \u00b7 /);
+    assert.equal(first.children[1].textContent, "Very clear");
+    assert.equal(second.children.length, 1); // no comment
+    await button.click();
+    assert.equal(panel.hidden, true);
+    assert.equal(button.textContent, "Read reviews");
+    await button.click();
+    assert.equal(asked.length, 2); // not loaded again
+});
+
+test("reviews that fail to load say so and are tried again", async () => {
+    let fail = true;
+    const ui = dashboard(async url => url.includes("/reviews")
+        ? (fail ? { ok: false, status: 502 } : { ok: true, json: async () => ({ reviews: [] }) })
+        : { ok: true, json: async () => ({ tutors: [tutorWith({ count: 1, average: 4 })] }) });
+    await ui.buttons[0].click();
+    const card = ui.results.children[0].children[0];
+    const [button, panel] = [card.children[2].children[2], card.children[3]];
+    await button.click();
+    assert.match(panel.children[0].textContent, /^Couldn't load the reviews/);
+    fail = false;
+    await button.click();
+    await button.click();
+    assert.equal(panel.children[0].textContent, "No reviews yet.");
+});

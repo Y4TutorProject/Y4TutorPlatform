@@ -28,6 +28,63 @@ document.addEventListener("DOMContentLoaded", function () {
         return element("span", `match-badge match-${tier}`, `${similarity}% match`);
     }
 
+    const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+    // Students' average rating of a tutor (YGPT-128). Left out if reviews couldn't be loaded.
+    function ratingLine(rating) {
+        if (!rating) return null;
+        if (!rating.count) return element("p", "tutor-rating tutor-rating-none", "No reviews yet");
+        return element("p", "tutor-rating", `\u2605 ${rating.average.toFixed(1)} out of 5 \u00b7 ${plural(rating.count, "review")}`);
+    }
+
+    function reviewItem(review) {
+        const item = element("li", "tutor-review");
+        const top = element("p", "tutor-review-top");
+        const stars = element("span", "tutor-review-stars", "\u2605".repeat(review.rating) + "\u2606".repeat(5 - review.rating));
+        stars.setAttribute("aria-hidden", "true");
+        const date = new Date(review.createdAt).toLocaleDateString([], { dateStyle: "medium" });
+        top.append(stars, element("span", "", `${review.rating} out of 5 \u00b7 ${review.reviewerName || "A student"} \u00b7 ${date}`));
+        item.append(top);
+        if (review.comment) item.append(element("p", "tutor-review-comment", review.comment));
+        return item;
+    }
+
+    // "Read reviews" opens the tutor's reviews on their card, loading them the first time.
+    function reviewsToggle(tutor) {
+        const button = element("button", "message-link", "Read reviews");
+        button.type = "button";
+        button.setAttribute("aria-expanded", "false");
+        const panel = element("div", "tutor-reviews");
+        panel.hidden = true;
+        let loaded = false;
+        button.addEventListener("click", async () => {
+            const opening = panel.hidden;
+            panel.hidden = !opening;
+            button.setAttribute("aria-expanded", String(opening));
+            button.textContent = opening ? "Hide reviews" : "Read reviews";
+            if (!opening || loaded) return;
+            panel.setAttribute("aria-busy", "true");
+            panel.replaceChildren(element("p", "tutor-reviews-state", "Loading reviews\u2026"));
+            try {
+                const response = await fetch(`/api/dashboard/users/${encodeURIComponent(tutor.id)}/reviews?as=tutor`);
+                if (!response.ok || response.redirected) throw new Error(`Request failed with status ${response.status}`);
+                const { reviews } = await response.json();
+                if (!Array.isArray(reviews)) throw new Error("Invalid reviews response");
+                const list = element("ul", "tutor-review-list");
+                reviews.forEach(review => list.append(reviewItem(review)));
+                panel.replaceChildren(reviews.length ? list : element("p", "tutor-reviews-state", "No reviews yet."));
+                loaded = true;
+            } catch (error) {
+                // Not marked as loaded, so hiding and opening them again tries again.
+                panel.replaceChildren(element("p", "tutor-reviews-state tutor-state-error",
+                    "Couldn't load the reviews. Hide them and select Read reviews to try again."));
+            } finally {
+                panel.setAttribute("aria-busy", "false");
+            }
+        });
+        return { button, panel };
+    }
+
     // Create a card element for a tutor with their details and messaging option
     function tutorCard(tutor, module) {
         const card = element("article", "tutor-card");
@@ -37,6 +94,8 @@ document.addEventListener("DOMContentLoaded", function () {
         avatar.setAttribute("aria-hidden", "true");
         const identity = element("div", "tutor-identity");
         identity.append(element("h3", "tutor-name", name));
+        const rating = ratingLine(tutor.rating);
+        if (rating) identity.append(rating);
         header.append(avatar, identity);
         if (typeof tutor.similarity === "number") header.append(matchBadge(tutor.similarity));
 
@@ -78,6 +137,11 @@ document.addEventListener("DOMContentLoaded", function () {
             { id: tutor.id, name }, [{ id: module.id, name: module.name }]));
         actions.append(message, request);
         card.append(header, preferences, actions);
+        if (tutor.rating && tutor.rating.count) {
+            const reviews = reviewsToggle(tutor);
+            actions.append(reviews.button);
+            card.append(reviews.panel);
+        }
         return card;
     }
 

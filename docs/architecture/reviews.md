@@ -4,7 +4,8 @@
 (YGPT-74). Each completed session opens a **review window**. While it is open, the student
 and the tutor can each leave one review of the other: 1 to 5 stars and an optional comment.
 Both people are asked for their review on their [sessions list](dashboard.md#sessions).
-Ratings on profiles build on this API in a later card.
+Tutors' ratings show on the [Find page](dashboard.md#tutor-matching) and move them a
+little in the list, and tutors see a student's rating on their requests.
 
 From Docker containers use `http://reviews_svc:5000`. From the host machine use
 `http://localhost:5060`. The gateway does not expose it: browsers use the
@@ -67,6 +68,7 @@ The dashboard signs these requests in the `X-Dashboard-Signature` header.
 | --- | --- |
 | `POST /reviews` | Saves a review from `sessionId`, `reviewerId`, `rating` and `comment`. Returns `201` with the review |
 | `GET /users/<id>/reviews?as=tutor` | Reviews about someone as a tutor, newest first, at most 100, and `summary` with `count` and `average` to one decimal place. `as=student` gives the reviews tutors left about them |
+| `POST /ratings` | Average ratings for up to 200 people in one role, from `userIds` and `as` (`tutor` or `student`): `{"ratings": {id: {"count", "average"}}}`. Someone with no reviews has `count` 0 and `average` `null` |
 | `GET /users/<id>/review-windows` | The completed sessions they can still review, the soonest to close first: `sessionId`, `moduleId`, `role`, `otherUserId`, `sessionEndedAt` and `closesAt` |
 
 Errors return `{"error": "..."}` with a message that can be shown as it is.

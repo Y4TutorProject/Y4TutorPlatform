@@ -143,9 +143,20 @@ service and their profiles from the users service. It aligns the student's
 learning preferences and tutors' teaching preferences by sorted key, using
 zero for missing values, then sends the vectors to the matching service.
 Tutor IDs whose profiles return 404 are skipped, so one unavailable profile
-does not hide other tutors. Returned scores are attached to profiles and sorted
-highest first. For handled matching failures, the dashboard logs the failure
-and returns tutors without scores.
+does not hide other tutors. Returned scores are attached to profiles. For handled matching
+failures, the dashboard logs the failure and returns tutors without scores.
+
+Each tutor also gets `rating`, their students' reviews as `count` and `average`, from one
+`POST /ratings` call to [reviews_svc](reviews.md). Tutors are sorted by their match, moved a
+little by their reviews (decision 039): a 3-star average moves nothing, and a 5-star or
+1-star average moves a tutor up or down by up to 10 points as reviews add up, under 2 points
+for one review. The match shown to students is not changed. If reviews_svc can't be
+reached, tutors have no `rating` and are sorted by match only.
+
+Each tutor card shows the rating, such as "★ 4.3 out of 5 · 12 reviews", or "No reviews
+yet". **Read reviews** opens the reviews on the card, loaded from
+`GET /users/<id>/reviews?as=tutor` the first time: stars, the reviewer, the date and the
+comment, newest first.
 See [Matching system](matching-system.md) for the ranking algorithm and API.
 
 Shared JavaScript is stored in `frontend_shared/static/`.
@@ -266,6 +277,11 @@ cancellation fee. The **Pay** question gives the two amounts for that price as o
 without the parts that make them up. A booked session
 says until when it can be cancelled for free, and **Cancel session** says what will be refunded
 first. The sign-up terms and conditions (YGPT-169) need to say the same.
+
+On a request that isn't booked yet, a tutor sees what other tutors rated the student, such as
+"Rated 4.3 out of 5 by tutors · 3 reviews", or that the student has no reviews from tutors
+yet. `/sessions/mine` adds it as `otherRating` to the tutor's side only, and leaves it out if
+reviews_svc can't be reached.
 
 During a session's dispute period, a student can select **Report a problem** and say what
 went wrong. This opens a [session dispute](moderation.md#session-disputes) that holds the

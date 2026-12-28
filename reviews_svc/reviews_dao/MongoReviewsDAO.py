@@ -76,3 +76,13 @@ class MongoReviewsDAO:
         if not result or not result[0]["count"]:
             return {"count": 0, "average": None}
         return {"count": result[0]["count"], "average": round(result[0]["average"], 1)}
+
+    def rating_summaries(self, user_ids, direction):
+        """rating_summary for several people at once, as {id: summary}. Nobody is left out."""
+        found = {row["_id"]: row for row in self.reviews.aggregate([
+            {"$match": {"revieweeId": {"$in": list(user_ids)}, "direction": direction}},
+            {"$group": {"_id": "$revieweeId", "count": {"$sum": 1}, "average": {"$avg": "$rating"}}},
+        ])}
+        return {user_id: ({"count": found[user_id]["count"], "average": round(found[user_id]["average"], 1)}
+                          if user_id in found and found[user_id]["count"] else {"count": 0, "average": None})
+                for user_id in user_ids}

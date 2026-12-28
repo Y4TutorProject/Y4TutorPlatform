@@ -457,3 +457,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Allow multiple services to access the notifications service directly.
 
 **Trade-off:** Limits flexibility for other services to send notifications directly, but enhances control and security over notification handling.
+
+## 039 - Reviews move a tutor a little in the list, without changing their match
+
+**Date:** 2026-12-28
+
+**Decision:** Tutors for a module are sorted by their match plus a small amount for their reviews: 10 points times how far their average is from 3 stars (as a share of the 2 stars either way), times count / (count + 5). A 3-star average moves nothing. One 5-star review moves a tutor under 2 points, and many move them up to 10. The match percentage students see is not changed. If reviews can't be loaded, tutors are sorted by match only.
+
+**Why:** Students should see well-reviewed tutors first, but the match is how the platform fits a tutor to how the student learns, and a few reviews say little. Weighting by the number of reviews stops one early 5-star or 1-star review from moving a new tutor far. Keeping the shown match unchanged keeps it meaning the same thing on every card.
+
+**Other options:** Sorting by rating, sorting by match only and showing ratings beside it, or a separate "top rated" sort.
+
+**Trade-off:** A tutor 10 points behind on match can only pass another with many reviews and a much higher average. The numbers are a starting point to tune once there are real reviews.

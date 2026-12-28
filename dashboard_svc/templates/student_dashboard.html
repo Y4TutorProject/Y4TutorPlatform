@@ -4,9 +4,9 @@
 {% block page %}student-dashboard{% endblock %}
 {% block head %}
 {{ super() }}
-<link rel="stylesheet" href="{{ url_for('static', filename='student_dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='student_dashboard.css') }}?v=2">
 <link rel="stylesheet" href="{{ url_for('static', filename='sessions.css') }}">
-<script src="{{ url_for('static', filename='dashboard.js') }}?v=3" defer></script>
+<script src="{{ url_for('static', filename='dashboard.js') }}?v=4" defer></script>
 {% endblock %}
 {% block main %}
 <script src="{{ url_for('static', filename='modules.js') }}" defer></script>
