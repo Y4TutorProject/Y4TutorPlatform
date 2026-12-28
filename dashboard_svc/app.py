@@ -27,7 +27,9 @@ def create_app(config=None):
     app.config["MESSAGING_API_URL"] = os.getenv("MESSAGING_API_URL", "http://gateway/api/messaging")
     app.config["MATCHING_API_URL"] = os.getenv("MATCHING_API_URL", "http://gateway/api/matching")
     app.config["SESSIONS_API_URL"] = os.getenv("SESSIONS_API_URL", "http://gateway/api/sessions")
+    app.config["PAYMENTS_API_URL"] = os.getenv("PAYMENTS_API_URL", "http://payments_svc:5000")
     app.config["MODERATION_API_URL"] = os.getenv("MODERATION_API_URL", "http://gateway/api/moderation")
+    app.config["DEV_MODE"] = os.getenv("DEV_MODE", "false").lower() == "true"  # shows the test buttons
     app.config["NOTIFICATIONS_API_URL"] = os.getenv(
         "NOTIFICATIONS_API_URL", "http://gateway/api/notifications"
     )

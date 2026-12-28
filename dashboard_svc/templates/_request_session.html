@@ -1,0 +1,28 @@
+{# Opened by openSessionRequest() in session_request.js. Needs sessions.css on the page. #}
+<dialog id="request-dialog" class="request-dialog" aria-labelledby="request-title">
+  <form id="request-form" method="dialog" data-csrf="{{ csrf_token() }}">
+    <h2 id="request-title">Request a session</h2>
+    <p>Your tutor sets the price when they accept. The session is booked once you pay.</p>
+    {# The amounts are shown before paying, by feeTerms() in sessions.js, once the tutor sets the price. #}
+    <p class="request-terms">You can cancel within 14 days of booking for a full refund. After that, a
+      cancellation fee for payment and hosting costs is kept, and the platform's share as well less
+      than 24 hours before the start. You will see the amounts before you pay.</p>
+    <label class="form-label" for="request-module">Module</label>
+    <select class="form-select mb-3" id="request-module" name="moduleId" required></select>
+    <label class="form-label" for="request-start">Start</label>
+    <input class="form-control mb-3" id="request-start" name="start" type="datetime-local" required>
+    <label class="form-label" for="request-length">Length</label>
+    <select class="form-select" id="request-length" name="minutes">
+      <option value="30">30 minutes</option>
+      <option value="60" selected>1 hour</option>
+      <option value="90">1.5 hours</option>
+      <option value="120">2 hours</option>
+    </select>
+    <p id="request-status" class="session-error" role="alert"></p>
+    <div class="request-buttons">
+      <button type="button" id="request-cancel" class="btn btn-outline-secondary">Cancel</button>
+      <button type="submit" class="btn btn-dark">Send request</button>
+    </div>
+  </form>
+</dialog>
+<script src="{{ url_for('static', filename='session_request.js') }}" defer></script>

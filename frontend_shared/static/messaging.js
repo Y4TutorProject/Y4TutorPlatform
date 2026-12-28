@@ -357,6 +357,8 @@ function getMessages(displayName, chatId, refresh = false) {
     input.value = chatDrafts.get(String(chatId)) || '';
   }
   currentChatId = chatId;
+  // session_request.js offers a session with this person.
+  if (!refresh) document.dispatchEvent(new CustomEvent("chat-opened", { detail: { chatId: String(chatId) } }));
   hideTypingIndicator();
   showMessageBox();
   document.getElementById('chat-header').innerText = displayName;

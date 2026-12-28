@@ -198,3 +198,151 @@ test('nothing is shown without notices or when moderation is down', async () => 
     assert.equal(document.getElementById('moderation-notices').hidden, true);
   }
 });
+
+const DISPUTE = {
+  id: 'h1', subject: 'Complaint about a session', requesterId: 's1', requesterUsername: 'student', collegeId: 'c1', level: 'college',
+  status: 'open', canAct: true, notes: [], createdAt: AT, updatedAt: AT, resolution: null,
+  messages: [{ authorId: 's1', authorUsername: 'student', fromAdmin: false, text: 'The tutor never joined.', createdAt: AT }],
+  payment: { sessionId: 'p1', kind: 'complaint', tutorId: 't1', studentId: 's1', amount: 2500, tutorUsername: 'tutor', studentUsername: 'student' },
+};
+
+async function openDispute(ticket = DISPUTE, answers = []) {
+  const page = await load('tickets.js', ticketsPage('college'), url => {
+    if (url.includes('/restrictions')) return { restrictions: [] };
+    if (url.includes('/mutes')) return { mutes: [] };
+    if (url.includes('help-tickets')) return url.split('?')[0].endsWith('/help-tickets') ? { tickets: [ticket] } : ticket;
+    return { tickets: [] };
+  });
+  page.window.confirm = () => answers.length ? answers.shift() : true;
+  await page.click(ticket.subject);
+  return page;
+}
+
+test('a dispute shows the held payment and cannot be dismissed', async () => {
+  const { document } = await openDispute();
+  assert.match(document.getElementById('ticket-detail').textContent,
+    /student reported a problem with a session with tutor, who rejected it\. The €25\.00 payment is on hold.*Both of them can read and reply/);
+  assert.match(document.getElementById('ticket-detail').textContent, /Reply to the student and tutor/);
+  const labels = [...document.querySelectorAll('#ticket-detail button')].map(button => button.textContent);
+  assert.ok(labels.includes('Resolve'));
+  assert.ok(!labels.includes('Dismiss'));
+});
+
+test('resolving a dispute sends the payment decision', async () => {
+  const page = await openDispute();
+  await page.click('Resolve');
+  assert.deepEqual(page.posts.at(-1).body, { status: 'resolved', note: '', paymentOutcome: 'pay_tutor' });
+
+  const partial = await openDispute();
+  const outcome = partial.document.getElementById('ticket-payment-outcome');
+  outcome.value = 'partial_refund';
+  outcome.dispatchEvent(new partial.window.Event('change'));
+  const amount = partial.document.getElementById('ticket-refund-amount');
+  assert.equal(amount.parentElement.hidden, false);
+  amount.value = '25';
+  await partial.click('Resolve');
+  assert.equal(partial.posts.length, 0);
+  assert.match(partial.document.getElementById('ticket-detail').textContent, /less than €25\.00/);
+  amount.value = '10.50';
+  await partial.click('Resolve');
+  assert.deepEqual(partial.posts.at(-1).body, { status: 'resolved', note: '', paymentOutcome: 'partial_refund', refundAmount: 1050 });
+
+  const refused = await openDispute(DISPUTE, [false]);
+  await refused.click('Resolve');
+  assert.equal(refused.posts.length, 0);
+});
+
+test('a disputed late cancellation gives the tutor at most half', async () => {
+  const late = { ...DISPUTE, payment: { ...DISPUTE.payment, kind: 'refund_dispute' } };
+  const page = await openDispute(late);
+  const options = [...page.document.querySelectorAll('#ticket-payment-outcome option')].map(option => option.value);
+  assert.deepEqual(options, ['refund', 'partial_refund']);
+  const outcome = page.document.getElementById('ticket-payment-outcome');
+  outcome.value = 'partial_refund';
+  outcome.dispatchEvent(new page.window.Event('change'));
+  const amount = page.document.getElementById('ticket-refund-amount');
+  amount.value = '10';
+  await page.click('Resolve');
+  assert.equal(page.posts.length, 0);
+  assert.match(page.document.getElementById('ticket-detail').textContent, /at least €12\.50/);
+  amount.value = '15';
+  await page.click('Resolve');
+  assert.deepEqual(page.posts.at(-1).body, { status: 'resolved', note: '', paymentOutcome: 'partial_refund', refundAmount: 1500 });
+});
+
+test('a resolved dispute says what happened to the payment', async () => {
+  const resolution = { byId: 'a1', byUsername: 'admin', at: AT, payment: { outcome: 'partial_refund', refundAmount: 1000 } };
+  const { document } = await openDispute({ ...DISPUTE, status: 'resolved', canAct: false, resolution });
+  assert.match(document.getElementById('ticket-detail').textContent, /refunding €10\.00 and paying the tutor the rest of €25\.00/);
+});
+
+const STUDENT_HISTORY = {
+  userId: 's1', username: 'student', flagged: true,
+  asStudent: { paidSessions: 4, refunds: 2, refundedTotal: 5000, complaints: 1, refundDisputes: 0, chargebacks: 1, last30Days: 3 },
+  asTutor: { paidSessions: 0, refunds: 0, refundedTotal: 0, complaints: 0, refundDisputes: 0, chargebacks: 0, last30Days: 0 },
+  recent: [{ sessionId: 'p1', role: 'student', otherUserId: 't1', at: AT, amount: 2500, reason: 'chargeback' }],
+};
+const TUTOR_HISTORY = { ...STUDENT_HISTORY, userId: 't1', username: '<b>tutor</b>', flagged: false, recent: [],
+  asStudent: STUDENT_HISTORY.asTutor, asTutor: { ...STUDENT_HISTORY.asStudent, chargebacks: 0 } };
+
+test('admins see each person\'s refund history on a dispute', async () => {
+  const { document } = await openDispute({ ...DISPUTE, history: [STUDENT_HISTORY, TUTOR_HISTORY] });
+  const text = document.getElementById('ticket-detail').textContent;
+  assert.match(text, /Refund history/);
+  assert.match(text, /student Flagged: chargeback as a student/);
+  assert.match(text, /As a student4 paid sessions · 2 refunds \(€50\.00\) · 1 complaint · 0 disputed refunds · 1 chargeback · 3 refunds or chargebacks in the last 30 days/);
+  assert.match(text, /€25\.00 · chargeback by the bank · as the student/);
+  assert.match(text, /<b>tutor<\/b>As a tutor4 paid sessions/);  // names are text, not HTML
+  assert.equal(document.querySelectorAll('.ticket-refund-history .ticket-badge').length, 1);
+});
+
+test('the history says when it could not be loaded', async () => {
+  const { document } = await openDispute({ ...DISPUTE, history: null });
+  assert.match(document.getElementById('ticket-detail').textContent, /Refund history could not be loaded/);
+});
+
+test('an automatic ticket has no one to reply to, but can be dismissed', async () => {
+  const automatic = {
+    ...DISPUTE, id: 'alert-1', subject: 'Refunds between the same student and tutor', requesterId: 'automatic',
+    requesterUsername: 'Automatic check', payment: null, history: [STUDENT_HISTORY, TUTOR_HISTORY],
+    automatic: { kind: 'pair', people: ['s1', 't1'], count: 2, sessionIds: ['a', 'b'], chargeback: null },
+    messages: [{ authorId: 'automatic', authorUsername: 'Automatic check', fromAdmin: false, text: 'Two refunds.', createdAt: AT }],
+  };
+  const { document } = await openDispute(automatic);
+  const text = document.getElementById('ticket-detail').textContent;
+  assert.match(text, /A student and tutor with repeated refunds together\. Opened automatically\. Nobody else can see this ticket/);
+  assert.equal(document.querySelector('#ticket-detail .help-reply, #ticket-detail .ticket-reply'), null);
+  assert.doesNotMatch(text, /Reply to/);
+  const labels = [...document.querySelectorAll('#ticket-detail button')].map(button => button.textContent);
+  assert.ok(labels.includes('Dismiss') && labels.includes('Resolve'));
+});
+
+const UNDER_REVIEW = {
+  ...DISPUTE, id: 'alert-2', subject: "Chargeback: a student's bank took back a payment", requesterId: 'automatic',
+  requesterUsername: 'Automatic check', payment: null, history: [STUDENT_HISTORY],
+  automatic: { kind: 'chargeback', people: ['s1', 't1'], count: 1, sessionIds: ['p1'], underReview: 's1',
+    chargeback: { amount: 2500, reason: 'fraudulent', tip: false, paidOut: false } },
+};
+
+test('a chargeback ticket decides the student\'s account and cannot be dismissed', async () => {
+  const page = await openDispute(UNDER_REVIEW);
+  const { document } = page;
+  assert.match(document.getElementById('ticket-detail').textContent, /account is under review: they cannot use it/);
+  const labels = [...document.querySelectorAll('#ticket-detail button')].map(button => button.textContent);
+  assert.ok(!labels.includes('Dismiss'));
+  const select = document.getElementById('ticket-account-outcome');
+  assert.deepEqual([...select.options].map(option => option.value), ['reinstate', 'close']);
+  assert.match(select.options[1].textContent, /platform admins only: escalate it/);
+  select.value = 'close';
+  await page.click('Resolve');
+  const sent = page.posts.at(-1);
+  assert.match(sent.url, /alert-2\/status$/);
+  assert.equal(sent.body.accountOutcome, 'close');
+});
+
+test('a resolved chargeback ticket says what happened to the account', async () => {
+  const resolution = { byId: 'p1', byUsername: 'platform', at: AT, account: 'close', cancelledSessions: 2 };
+  const { document } = await openDispute({ ...UNDER_REVIEW, status: 'resolved', resolution });
+  assert.match(document.getElementById('ticket-detail').textContent,
+    /closing the student's account and cancelling 2 upcoming sessions, which are refunded/);
+});

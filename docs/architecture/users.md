@@ -197,6 +197,11 @@ The sessions service uses the same token to read
 `/internal/users/<user_id>/restrictions` before
 [booking a session](sessions.md#suspended-banned-and-removed-people).
 
+The moderation service uses it to `POST /internal/users/<user_id>/review` after a
+[chargeback](moderation.md#automatic-refund-tickets). This suspends the account while
+admins look into it, and leaves a banned account banned. It has no CSRF check, because
+only services call it.
+
 ## Username selection
 
 Signup with a username sets `username_completed` to true. Signup without one

@@ -58,7 +58,9 @@ def create_app(config=None, dao=None):
     app.extensions['module_roles_client'] = ModuleRolesClient(
         app.config['LMS_API_URL'], app.config['COLLEGE_SYNC_TOKEN'])
 
-    CSRFProtect(app)
+    csrf = CSRFProtect(app)
+    # Called by other services with the service token, not from a browser, so no CSRF token.
+    csrf.exempt("users_svc.auth.put_under_review")
     login_manager = LoginManager()
     login_manager.session_protection = "strong"
     login_manager.init_app(app)

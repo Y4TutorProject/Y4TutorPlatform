@@ -176,3 +176,19 @@ def test_booking_restrictions_need_the_service_token(app, client, people):
     assert restrictions("student") == {"suspended": True, "tutor_removed": False}
     assert restrictions("elsewhere") == {"suspended": True, "tutor_removed": False}
     assert restrictions("tutor") == {"suspended": False, "tutor_removed": True}
+
+
+def test_a_chargeback_puts_an_account_under_review(app, client, people):
+    app.config["COLLEGE_SYNC_TOKEN"] = "service-secret"
+    headers = {"X-College-Sync-Token": "service-secret"}
+    path = f"/internal/users/{people['student']}/review"
+    assert client.post(path).status_code == 401
+    assert client.post("/internal/users/unknown/review", headers=headers).status_code == 404
+    assert client.post(path, headers=headers).json["user"]["status"] == "suspended"
+    assert client.post(path, headers=headers).json["user"]["status"] == "suspended"  # again is safe
+    restrictions = client.get(f"/internal/users/{people['student']}/restrictions", headers=headers).json
+    assert restrictions["suspended"] is True
+    # A ban is not turned back into a suspension.
+    platform, _ = sign_in(app, "platform")
+    act(platform, people, "elsewhere", "ban")
+    assert client.post(f"/internal/users/{people['elsewhere']}/review", headers=headers).json["user"]["status"] == "banned"

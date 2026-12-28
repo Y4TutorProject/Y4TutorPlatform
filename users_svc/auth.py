@@ -421,6 +421,27 @@ def user_restrictions(user_id):
     return jsonify(suspended=user.status in (UserStatus.SUSPENDED, UserStatus.BANNED), tutor_removed=user.tutor_removed)
 
 
+@auth.post("/internal/users/<user_id>/review")
+def put_under_review(user_id):
+    """Suspend an account while admins look into a chargeback (YGPT-147).
+
+    Called by the moderation service, which opens the ticket an admin decides it from.
+    They can lift it with reinstate. A banned account stays banned.
+
+    Returns:
+        Response | tuple[Response, int]: The account's ID and status, 401 without
+            the service token, or 404 for an unknown account.
+    """
+    if not service_token_is_valid():
+        return jsonify(error="Service authentication required."), 401
+    target = current_app.extensions["users_dao"].get_user(user_id)
+    if target is None:
+        return jsonify(error="User not found."), 404
+    if target.status in (UserStatus.SUSPENDED, UserStatus.BANNED):
+        return jsonify(user={"id": str(target.id), "status": target.status.value})
+    return change_status(target, UserStatus.SUSPENDED)
+
+
 @auth.get("/internal/college/<college_id>/removed-tutors")
 def removed_tutors(college_id):
     """Tell the LMS service which tutors to leave out of a college's tutor lists.

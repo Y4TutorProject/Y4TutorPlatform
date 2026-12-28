@@ -55,6 +55,7 @@ class MongoModerationDAO:
         self.help_tickets.create_index([("requesterId", ASCENDING), ("createdAt", ASCENDING)])
         # For the admin queues.
         self.help_tickets.create_index([("level", ASCENDING), ("collegeId", ASCENDING)])
+        self.help_tickets.create_index([("payment.sessionId", ASCENDING)], sparse=True)
         self.sanctions.create_index([("id", ASCENDING)], unique=True)
         # Looked up on every page and every message sent.
         self.sanctions.create_index([("userId", ASCENDING), ("type", ASCENDING)])
@@ -169,7 +170,8 @@ class MongoModerationDAO:
             college = counts.setdefault(document.get("collegeId"), {"open": 0, "escalated": 0})
             college["open"] += 1
             college["escalated"] += document["level"] == "platform" and document.get("collegeId") is not None
-        active = {"status": {"$in": [s.value for s in ACTIVE_STATUSES]}}
+        # Complaints still with the tutor are not for admins yet.
+        active = {"status": {"$in": [s.value for s in ACTIVE_STATUSES]}, "payment.stage": {"$ne": "tutor"}}
         for document in self.help_tickets.find(active, {"collegeId": 1, "escalatedAt": 1}):
             college = counts.setdefault(document["collegeId"], {"open": 0, "escalated": 0})
             college["open"] += 1
@@ -258,6 +260,12 @@ class MongoModerationDAO:
     def count_help_tickets_since(self, requester_id, since):
         """How many help tickets this person has opened since the ISO timestamp `since`."""
         return self.help_tickets.count_documents({"requesterId": requester_id, "createdAt": {"$gte": since}})
+
+    def find_session_complaint(self, session_id):
+        """The newest complaint ticket about a session."""
+        data = self.help_tickets.find_one({"payment.sessionId": session_id, "payment.kind": "complaint"}, {"_id": 0},
+                                          sort=[("createdAt", -1)])
+        return HelpTicket(data) if data else None
 
     def update_help_ticket(self, ticket, changes, message=None, note=None):
         """Change a ticket that is still active and with the same admins as when it was loaded.

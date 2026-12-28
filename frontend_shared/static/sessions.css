@@ -1,0 +1,37 @@
+.sessions-section { margin-top: 28px; }
+.sessions-list { display: grid; gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }
+.session-item { padding: 16px; border: 1px solid #e5e5e5; border-radius: 8px; background: #fff; }
+.session-item-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.session-item h3 { margin: 0; font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
+.session-item p { margin: 6px 0 0; }
+.session-facts { color: #68616d; font-size: .9rem; }
+.session-badge { padding: 2px 9px; border-radius: 999px; background: #eee; color: #444; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+.session-badge-waiting { background: #fef9c3; color: #854d0e; }
+.session-badge-booked { background: #dcfce7; color: #166534; }
+.session-badge-refund { background: #dbeafe; color: #1e40af; }
+.session-badge-disputed { background: #fee2e2; color: #991b1b; }
+.session-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.session-error { color: #991b1b; font-size: .85rem; }
+.session-error:empty { display: none; }
+.sessions-section h2 { margin: 0; font-size: 1.2rem; font-weight: 700; }
+.sessions-placeholder { margin: 16px 0 0; padding: 10px 14px; border: 1px dashed #ad97c1; border-radius: 8px; background: #f5eff9; color: #302636; }
+.session-price { display: flex; align-items: center; gap: 8px; margin: 0; font-size: .9rem; }
+.session-price input { width: 110px; }
+.request-dialog { width: min(440px, calc(100% - 32px)); padding: 24px; border: 1px solid #ded5e5; border-radius: 12px; color: #222; }
+.request-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.request-dialog h2 { margin: 0 0 8px; font-size: 1.1rem; font-weight: 700; }
+.request-dialog p { color: #68616d; font-size: .9rem; }
+.request-dialog .request-terms { font-size: .8rem; }
+.request-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.chat-session { margin-left: auto; text-align: right; font-size: .85rem; }
+.chat-session a { white-space: nowrap; }
+.sessions-section h3 { font-size: 1rem; font-weight: 700; }
+.payout-amount { margin: 12px 0 0; font-size: 1.3rem; font-weight: 700; }
+.payout-breakdown { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; max-width: 360px; margin: 10px 0 16px; font-size: .9rem; }
+.payout-breakdown dt { font-weight: 400; }
+.payout-breakdown dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.payout-breakdown dt:last-of-type, .payout-breakdown dd:last-of-type { padding-top: 4px; border-top: 1px solid #ded5e5; font-weight: 700; }
+#payouts h3 { margin: 20px 0 8px; }
+.payout-past { padding: 8px 0; border-top: 1px solid #e5e5e5; font-size: .9rem; }
+.session-message { display: block; margin: 12px 0 0; font-size: .9rem; }
+.session-message textarea { margin-top: 6px; }

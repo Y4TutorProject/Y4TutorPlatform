@@ -77,8 +77,12 @@ python3.12 -m venv .venv-matching
 | Warning, muting, banning, tutor removal and who can undo them | `test_moderation_actions.py`, `test_can_moderate.py`, `test_message_mute.py`, `moderation_actions_ui.test.cjs` |
 | College admin dashboard | `admin_tabs_ui.test.cjs`, `academic_admin_ui.test.cjs`, `csv_upload_ui.test.cjs`, `lms_catalog_ui.test.cjs` |
 | Help tickets | `test_help_tickets.py`, `test_help_page.py`, `help_ui.test.cjs` |
-| Sessions and session test controls | `test_sessions_svc.py`, `test_dashboard_sessions.py` |
-| Payments, session events and webhooks | `test_payments_svc.py` |
+| Session requests, sessions, and where they appear | `test_sessions_svc.py`, `test_dashboard_sessions.py`, `sessions_ui.test.cjs` |
+| Payments, refunds and webhooks | `test_payments_svc.py` |
+| Tutor payouts | `test_payouts.py`, `payouts_ui.test.cjs` |
+| Session disputes | `test_disputes.py`, `test_help_tickets.py`, `moderation_actions_ui.test.cjs`, `help_ui.test.cjs` |
+| Chargebacks and refund watch | `test_chargebacks.py`, `test_refund_watch.py`, `test_help_tickets.py`, `moderation_actions_ui.test.cjs` |
+| Tips | `test_tips.py`, `test_dashboard_sessions.py`, `sessions_ui.test.cjs`, `payouts_ui.test.cjs` |
 
 Tutor account-role tests cover existing approvals, login and authenticated-request
 promotion, preservation of student access, college boundaries, service-token

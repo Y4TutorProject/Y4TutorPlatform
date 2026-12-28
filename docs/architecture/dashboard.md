@@ -90,7 +90,8 @@ the route blueprints on the app. Dashboard routes use `@login_required` from
 - `help_tickets.py` - `/help` and, for admins, `/tickets`. See [Help page](#help-page) and [Tickets](#tickets).
 - `pwa.py` - public manifest, service worker and PWA assets. See the [PWA guide](../setup/pwa.md).
 - `messaging.py` - `/messages` (chat list) and `/getmessages` (opens or creates a chat with another user).
-- `sessions.py` - temporary test routes `POST /sessions` and `POST /sessions/<id>/complete|cancel`. See [Session test controls](#session-test-controls).
+- `payouts.py` - what a tutor is owed, setting up payouts and taking money out. See [Payouts](#payouts).
+- `sessions.py` - requesting, accepting, paying for and cancelling sessions. See [Sessions](#sessions).
 
 ## Role switching and preferences
 
@@ -241,25 +242,93 @@ Its script, `frontend_shared/static/help.js`, calls the
 status changes appear when the page loads or a ticket is opened; there are no
 notifications yet.
 
-## Session test controls
+## Sessions
 
-Each tutor card on the student dashboard has **Create session**, **Complete
-session** and **Cancel session** buttons beside **Message tutor**. They exist
-only to create sessions for testing the reviews and payments services.
+Students and tutors work with sessions inside the pages they already use:
 
-**Create session** books a session between the signed-in student and that tutor
-for the selected module. It starts tomorrow, lasts one hour and costs €25.00.
-**Complete session** and **Cancel session** work on the session the card just
-created. The dashboard checks that the signed-in user is the session's tutor or
-student before passing the request to the [sessions service](sessions.md).
+- **Student dashboard:** each tutor card has **Request session** beside **Message tutor**.
+  The student's sessions are listed below the tutors, where they pay or cancel.
+- **Messages:** a student sees **Request session** in the chat heading. If they already have
+  a request or an upcoming session with that person, its status is shown instead.
+- **Tutor dashboard:** a list where the tutor sets a price to accept a request, or declines.
+  This is a placeholder for testing, and the page says so. Replace it when the tutor
+  dashboard is designed.
 
-These controls are not the real booking flow. A student can complete their own
-session, and the time and price are fixed. Replace them when session scheduling
-(YGPT-34) is built:
+`dashboard_svc/routes/sessions.py` checks who is asking, and that the tutor is approved for
+the student's module, then calls the [sessions](sessions.md) and [payments](payments.md)
+services. The price always comes from the saved request, not the student's browser.
 
-- `frontend_shared/static/dashboard.js` - `sessionControls()` and `postSession()`
-- `dashboard_svc/routes/sessions.py` - the test routes
-- `#tutor-results` in `student_dashboard.html` - the `data-csrf` attribute
-- `tests/test_dashboard_sessions.py`
+Before booking, the request form and the question shown when the student selects **Pay** tell
+them the [cancellation rules](payments.md#cancellation-fee): a full refund within 14 days of
+booking, and after that a cancellation fee, with the amounts for that price. A booked session
+says until when it can be cancelled for free, and **Cancel session** says what will be refunded
+first. The sign-up terms and conditions (YGPT-169) need to say the same.
 
-Keep `sessions_client.py`; real booking can use it to call the sessions service.
+During a session's dispute period, a student can select **Report a problem** and say what
+went wrong. This opens a [session dispute](moderation.md#session-disputes) that holds the
+payment. The tutor then has 24 hours to select **Accept and refund**, or **Reject** with a
+reason, which passes it to the college's admins.
+
+Both people see the payment is on hold and, later, what was decided. They follow the ticket
+and reply on the **Help** page. Admins decide it from their **Tickets** tab.
+
+After a completed session, a student can select **Tip your tutor**, enter €1 to €100 and pay
+on Stripe's page. `POST /sessions/<id>/tip` checks they are the session's student and it is
+completed. Both people then see the tip on the session, and the tutor sees it in
+[Payouts](#payouts) apart from their sessions.
+
+If a student's bank disputes a payment, both people see it is on hold, and later whether the
+bank took it back. A tutor who owes money after a lost chargeback is told how much in Payouts.
+Admins see each person's refund history on dispute tickets and on
+[automatic refund tickets](moderation.md#automatic-refund-tickets).
+
+While a student's account is under review, their upcoming sessions show as on hold. A tutor sees
+**Do not attend** on a held session from 72 hours before, and a line at the top of the list says
+how many. Once the student is let back in, they select **Continue as planned**, **Reschedule** or
+**Cancel session** on each one, and cancelling refunds them in full. See
+[account review](sessions.md#account-review-after-a-chargeback).
+
+On any booked session that has not started, either person can select **Reschedule** and choose
+a new start time. The session keeps its length. The other person selects **Accept new time**,
+**Propose another time** or **Decline new time**, and the person who asked can take it back.
+The dashboard routes are `POST /sessions/<id>/continue`, `/sessions/<id>/reschedule` and
+`/sessions/<id>/reschedule/answer`, each sent as the signed-in person.
+
+When a student selects **Cancel session**, they are asked first if they would rather reschedule
+for free: **Reschedule instead**, **Cancel anyway** or **Back**. A tutor answering a new time can
+select **Accept at a new price**. The student then sees **Accept and pay** for a higher price,
+which `POST /sessions/<id>/reschedule/pay` sends to Stripe's page, or **Accept new time** for a
+lower one, or **Keep the original time**.
+
+After a late cancellation the tutor sees **Let it go**, which calls `POST /sessions/<id>/refund`,
+or **Ask for part of the payment**, which opens a [session dispute](moderation.md#session-disputes).
+Admins deciding one can give the tutor at most half the price.
+
+`_sessions.html` and `sessions.js` show the list, and refresh it while a booking or refund is
+in progress. `_request_session.html` and `session_request.js` are the request form and the
+button in Messages. Scheduling (YGPT-34) can reuse the same routes.
+
+### Cancellation rules and the law
+
+This is not legal advice, and needs checking before the platform is used for real. EU and Irish
+consumer law give 14 days to cancel a service bought online, so cancelling in that time is
+always refunded in full. A fee that only passes on the card fee could count as a card
+surcharge, which is not allowed, so the fixed fee is the same whatever the student paid with.
+The terms and conditions agreed at sign-up (YGPT-169) need to set out both, and how to cancel.
+
+### Payouts
+
+Below their sessions, tutors see what they can take out and each charge on it, then their
+past payouts. `_payouts.html` and `payouts.js` show it, and `routes/payouts.py` only allows
+tutors. The rules are in the [payments service](payments.md#payouts).
+
+### Session test buttons
+
+With `DEV_MODE=true` in `.env`, the student or tutor also sees:
+
+- **Test: complete now** on a booked session, instead of waiting for its end time.
+- **Test: skip dispute period** on a completed one, instead of waiting 24 hours.
+- **Test: pay out as if the 15th** beside the tutor's payout button, for the monthly payout.
+
+The sessions and payments services refuse these when `DEV_MODE` is off. Restart the
+dashboard, sessions and payments containers after changing it.

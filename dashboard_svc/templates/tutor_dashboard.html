@@ -4,12 +4,14 @@
 {% block head %}
 {{ super() }}
 <link rel="stylesheet" href="{{ url_for('static', filename='tutor_dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='sessions.css') }}">
 {% endblock %}
 {% block dashboard_content %}
 <header class="dashboard-heading">
   <h1>Tutor Dashboard</h1>
 </header>
-<div>
-  Under constructionnnnn... 
-</div>
+{# Placeholder for testing session requests until the tutor dashboard is designed. #}
+<p class="sessions-placeholder"><strong>Placeholder for testing.</strong> The finished tutor dashboard will replace this page.</p>
+{% with session_role = "tutor" %}{% include "_sessions.html" %}{% endwith %}
+{% include "_payouts.html" %}
 {% endblock %}
