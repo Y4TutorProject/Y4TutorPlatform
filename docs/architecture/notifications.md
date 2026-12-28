@@ -139,3 +139,5 @@ when the notification center opens. Its read-state endpoints use the
 authenticated dashboard user and require CSRF protection for the update.
 Dashboard-to-notification-service list, count, and mark-read requests are signed
 with `DASHBOARD_SHARED_SECRET`, binding each request to its method and path.
+
+Guide for notification post payload structure is located in `/notification_svc/guide.md` within the repository, providing details on required fields, optional fields, and example payloads for creating notifications.

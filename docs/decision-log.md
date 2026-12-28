@@ -337,3 +337,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Keep the existing preference structure without a budget option, or allow free-text input for budget preferences.
 
 **Trade-off:** The server must validate the budget input, and the frontend needs to provide a user-friendly interface for selecting the budget.
+
+## 029 - Add notifications service
+
+**Date:** 2026-12-28
+
+**Decision:** Introduce a notifications service to handle all user notifications, including in-app and email notifications. The service will have its own API and will be integrated with other services as needed.
+
+**Why:** Centralizing notifications allows for consistent handling, easier maintenance, and better user experience. It also decouples notification logic from other services.
+
+**Other options:** Send notifications directly from each service.
+
+**Trade-off:** Adds another service to maintain and deploy, but improves overall system architecture and user experience.
