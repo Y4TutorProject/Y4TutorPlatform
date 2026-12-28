@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added the reviews service guide: review windows opened by completed sessions, their settings and ports.
 - Documented tutors disputing late cancellations for at most half the price or letting them go, offering students a free reschedule before they cancel, tutors changing the price of a new time, paying a higher price, late cancellation counts in refund history and decision log entry 036.
 - Documented the cancellation fee the platform keeps after the 14-day cooling-off period, the fixed fee, removing the tutor's late refund dispute, the rules shown before booking and decision log entry 035.
 - Documented holding a student's sessions during an account review, the 72-hour notice to tutors, the student's choice once let back in with a full refund if they cancel, rescheduling any session, the cancellation rules shown before booking, notes on the 14-day right to cancel and decision log entry 034.

@@ -236,7 +236,7 @@ services:
       - USERS_API_URL=http://users_svc:5000
       - COLLEGE_SYNC_TOKEN=${COLLEGE_SYNC_TOKEN:-}
       - EVENTS_SHARED_SECRET=${EVENTS_SHARED_SECRET:-}
-      - REVIEWS_API_URL=${REVIEWS_API_URL:-}
+      - REVIEWS_API_URL=${REVIEWS_API_URL:-http://reviews_svc:5000}
       - PAYMENTS_API_URL=http://payments_svc:5000
     depends_on:
       sessions_db:
@@ -317,6 +317,23 @@ services:
       payments_db:
         condition: service_healthy
   
+  reviews_svc:
+    container_name: reviews_svc
+    build:
+      context: ./reviews_svc
+      dockerfile: Dockerfile
+    ports:
+      - "5060:5000"
+    environment:
+      - FLASK_ENV=development
+      - MONGO_URI=mongodb://admin:password@reviews_db:27017/?authSource=admin
+      - MONGO_DB_NAME=reviews_db
+      - EVENTS_SHARED_SECRET=${EVENTS_SHARED_SECRET:-}
+      - REVIEW_WINDOW_DAYS=${REVIEW_WINDOW_DAYS:-14}
+    depends_on:
+      reviews_db:
+        condition: service_healthy
+
   notification_svc:
     container_name: notification_svc
     build:
@@ -453,6 +470,22 @@ services:
       - MONGO_INITDB_ROOT_PASSWORD=password
     volumes:
       - ./payments_svc/payments_db_data:/data/db
+
+  reviews_db:
+    container_name: reviews_db
+    image: mongo:latest
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    ports:
+      - "27025:27017"
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=admin
+      - MONGO_INITDB_ROOT_PASSWORD=password
+    volumes:
+      - ./reviews_svc/reviews_db_data:/data/db
 
   notification_db:
     container_name: notification_db

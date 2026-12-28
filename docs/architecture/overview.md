@@ -39,6 +39,8 @@ flowchart LR
     dashboard -->|Signed payment requests| payments
     payments -->|Checkout, refunds and payouts| stripe[Stripe]
     payments --> paymentsdb[(Payments database)]
+    sessions -->|Signed session events| reviews[Reviews service]
+    reviews --> reviewsdb[(Reviews database)]
     moderation --> moderationdb[(Moderation database)]
     messaging -->|Signed reports| moderation
     moderation -->|Admin session checks| gateway
@@ -63,6 +65,7 @@ The diagram omits individual route prefixes for readability. See the API overvie
 | Matching | Standalone preference-vector ranking endpoint | Supplied vectors |
 | Sessions and worker | Session requests, booked sessions and signed session events for reviews and payments | Sessions database |
 | Payments and worker | Checkout, held payments, refunds, tutor payouts and provider webhooks | Payments database and Stripe |
+| Reviews | Review windows opened by completed sessions | Reviews database |
 | Moderation | Reports about messages and reviews, and admin tickets | Moderation database |
 
 ## Registration flow
