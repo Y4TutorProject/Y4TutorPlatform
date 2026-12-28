@@ -430,7 +430,13 @@ test('a cancellation after an account review is refunded in full', async () => {
 test('before paying, the student is told the cancellation rules and the 14-day right', async () => {
   const page = await load([item({ cancellationFee: FEE })]);
   await page.click('Pay €25.00');
-  assert.match(page.questions[0], /Book this session for €25.00\? You can cancel within 14 days of booking for a full refund, as EU consumer law allows. After that, a €2.00 cancellation fee for payment and hosting costs is kept if you cancel 24 hours or more before the start, or €5.75, including the platform's share, if you cancel later/);
+  assert.equal(page.questions[0], 'Book this session for €25.00?\n\nYou can cancel for free within 14 days of booking. After that:\n'
+    + 'Cancellation fee: €2.00\nLate cancellation fee: €5.75 (less than 24 hours before the start)');
+  assert.doesNotMatch(page.questions[0], /platform|hosting|share/);
+
+  const noFee = await load([item()]);
+  await noFee.click('Pay €25.00');
+  assert.match(noFee.questions[0], /After that, a cancellation fee applies, or a late cancellation fee less than 24 hours before the start\.$/);
 
   const declined = await load([item()], { confirm: false });
   await declined.click('Pay €25.00');

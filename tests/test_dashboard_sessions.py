@@ -102,7 +102,7 @@ def test_student_dashboard_lists_sessions_after_the_tutors(frontend):
     assert 'data-role="student"' in html
     assert 'id="request-dialog"' in html
     # The cancellation rules are shown before booking.
-    assert "cancel within 14 days of booking for a full refund" in html and "cancellation fee" in html
+    assert "cancel for free within 14 days of booking" in html and "late cancellation fee" in html
 
 
 def test_tutor_dashboard_is_marked_as_a_placeholder(frontend, services):

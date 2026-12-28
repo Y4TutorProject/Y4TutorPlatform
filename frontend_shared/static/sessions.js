@@ -57,14 +57,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // What cancelling costs, from payments: {fixedFee, early, late}. The fixed fee covers payment and hosting
   // costs. Less than 24 hours before, the platform's share is kept as well. The tutor gets none of it.
+  // Shown before paying as a short summary, without the parts of each fee.
   function feeTerms(fee) {
-    if (!fee) return "After that, a cancellation fee for payment and hosting costs is kept, and the platform's share as well if it is less than 24 hours before the start.";
-    return `After that, a ${euro(fee.early)} cancellation fee for payment and hosting costs is kept if you cancel 24 hours or more before the start, `
-      + `or ${euro(fee.late)}, including the platform's share, if you cancel later.`;
+    if (!fee) return "After that, a cancellation fee applies, or a late cancellation fee less than 24 hours before the start.";
+    return `After that:\nCancellation fee: ${euro(fee.early)}\nLate cancellation fee: ${euro(fee.late)} (less than 24 hours before the start)`;
   }
 
-  // Shown before a student pays, as paying books the session. The terms and conditions (YGPT-169) need to say the same.
-  const RIGHT_TO_CANCEL = "You can cancel within 14 days of booking for a full refund, as EU consumer law allows.";
+  // Shown before a student pays, as paying books the session. EU consumer law gives 14 days to cancel.
+  // The terms and conditions (YGPT-169) need to say the same.
+  const RIGHT_TO_CANCEL = "You can cancel for free within 14 days of booking.";
 
   // Whether the student can still cancel for a full refund, within 14 days of paying.
   const coolingOff = (item, at = new Date()) => Boolean(item.payment && item.payment.coolingOffEndsAt && new Date(item.payment.coolingOffEndsAt) > at);
@@ -334,7 +335,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (tutor) return ["Accepted", "waiting", "Waiting for the student to pay.", [close("Withdraw")]];
     return ["Accepted", "waiting", "Your tutor accepted. The session is booked once you pay.", [{
       label: `Pay ${euro(item.price)}`, primary: true, leaves: true,
-      question: `Book this session for ${euro(item.price)}? ${RIGHT_TO_CANCEL} ${feeTerms(item.cancellationFee)}`,
+      question: `Book this session for ${euro(item.price)}?\n\n${RIGHT_TO_CANCEL} ${feeTerms(item.cancellationFee)}`,
       run: async () => window.location.assign((await send(`/proposals/${path}/pay`)).url),
     }, close("Decline")]];
   }

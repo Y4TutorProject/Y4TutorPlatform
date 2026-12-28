@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documented the shorter cancellation terms shown before paying: the cancellation fee and the late cancellation fee, without their parts.
 - Documented asking the student and tutor for a review after a completed session, and the review form on the sessions list.
 - Documented the review API: the review fields, who can review and until when, the dashboard routes and the dashboard secret for reviews_svc.
 - Added the reviews service guide: review windows opened by completed sessions, their settings and ports.

@@ -261,7 +261,9 @@ services. The price always comes from the saved request, not the student's brows
 
 Before booking, the request form and the question shown when the student selects **Pay** tell
 them the [cancellation rules](payments.md#cancellation-fee): a full refund within 14 days of
-booking, and after that a cancellation fee, with the amounts for that price. A booked session
+booking, and after that a cancellation fee or, less than 24 hours before the start, a late
+cancellation fee. The **Pay** question gives the two amounts for that price as one line each,
+without the parts that make them up. A booked session
 says until when it can be cancelled for free, and **Cancel session** says what will be refunded
 first. The sign-up terms and conditions (YGPT-169) need to say the same.
 
