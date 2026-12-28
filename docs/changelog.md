@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documented the Reviews section on the profile, with the reviews about you and Report on each.
 - Documented reporting reviews, admins hiding a reported review when resolving its ticket, automatic tickets for people who get or give many low reviews, their settings and decision log entry 040.
 - Documented ratings on tutor cards and reading a tutor's reviews, a student's rating on tutors' requests, the ratings call to reviews_svc, and decision log entry 039 on how reviews move tutors in the list.
 - Documented the shorter cancellation terms shown before paying: the cancellation fee and the late cancellation fee, without their parts.

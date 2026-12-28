@@ -86,19 +86,19 @@ document.addEventListener("DOMContentLoaded", function () {
                 send.disabled = cancel.disabled = false;
             }
         });
-        const buttons = element("div", "tutor-card-actions");
+        const buttons = element("div", "tutor-review-report-actions");
         buttons.append(send, cancel);
         form.append(reasonLabel, reason, detailsLabel, details, buttons, status);
         return form;
     }
 
-    function reviewItem(review) {
+    function reviewItem(review, reviewer = "A student") {
         const item = element("li", "tutor-review");
         const top = element("p", "tutor-review-top");
         const stars = element("span", "tutor-review-stars", "\u2605".repeat(review.rating) + "\u2606".repeat(5 - review.rating));
         stars.setAttribute("aria-hidden", "true");
         const date = new Date(review.createdAt).toLocaleDateString([], { dateStyle: "medium" });
-        top.append(stars, element("span", "", `${review.rating} out of 5 \u00b7 ${review.reviewerName || "A student"} \u00b7 ${date}`));
+        top.append(stars, element("span", "", `${review.rating} out of 5 \u00b7 ${review.reviewerName || reviewer} \u00b7 ${date}`));
         item.append(top);
         if (review.comment) item.append(element("p", "tutor-review-comment", review.comment));
         if (review.canReport) {
@@ -257,6 +257,39 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     });
 
-    
-    
+    // Reviews about the signed-in person, on their profile, for the role they're using.
+    const profileReviews = document.getElementById("profile-reviews");
+    if (profileReviews) loadProfileReviews(profileReviews);
+
+    async function loadProfileReviews(section) {
+        const role = section.dataset.role === "tutor" ? "tutor" : "student";
+        const reviewers = role === "tutor" ? "students" : "tutors";
+        const summary = document.getElementById("profile-reviews-summary");
+        const body = document.getElementById("profile-reviews-body");
+        section.setAttribute("aria-busy", "true");
+        try {
+            const response = await fetch(`/api/dashboard/users/${encodeURIComponent(section.dataset.userId)}/reviews?as=${role}`);
+            if (!response.ok || response.redirected) throw new Error(`Request failed with status ${response.status}`);
+            const data = await response.json();
+            if (!Array.isArray(data.reviews)) throw new Error("Invalid reviews response");
+            const count = data.summary && data.summary.count;
+            if (!count) {
+                summary.textContent = "";
+                body.replaceChildren(element("p", "tutor-reviews-state",
+                    `No reviews yet. Your ${reviewers} can review you for 14 days after each completed session.`));
+                return;
+            }
+            summary.textContent = `\u2605 ${data.summary.average.toFixed(1)} out of 5 from ${plural(count, reviewers.slice(0, -1))}`;
+            const list = element("ul", "tutor-review-list");
+            data.reviews.forEach(review => list.append(reviewItem(review, role === "tutor" ? "A student" : "A tutor")));
+            body.replaceChildren(list);
+        } catch (error) {
+            summary.textContent = "";
+            body.replaceChildren(element("p", "tutor-reviews-state tutor-state-error",
+                "Couldn't load your reviews. Refresh the page to try again."));
+            console.error("Error fetching profile reviews:", error);
+        } finally {
+            section.setAttribute("aria-busy", "false");
+        }
+    }
 });

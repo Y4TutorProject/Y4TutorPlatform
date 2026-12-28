@@ -137,3 +137,15 @@ def test_a_refused_report_says_why(frontend, services):
     services.replies[("POST", "/reviews/r1/report")] = FakeResponse(409, {"error": "You have already reported this"})
     response = frontend.post("/reviews/r1/report", json={"reason": "spam"})
     assert (response.status_code, response.json["error"]) == (409, "You have already reported this")
+
+
+# Reviews on the profile (YGPT-89)
+
+@pytest.mark.parametrize("roles, role", [(["student"], "student"), (["tutor"], "tutor")])
+def test_the_profile_has_a_reviews_section_for_the_role_in_use(monkeypatch, roles, role):
+    from test_account_page import _client, _sets
+    user = {"id": "me-1", "username": "me", "email": "me@example.test", "roles": roles, "email_verified": True,
+            "learning_preferences_completed": True, "teaching_preferences_completed": True, "preferences": _sets()}
+    html = _client(monkeypatch, user).get("/account").get_data(as_text=True)
+    assert '<h2 id="profile-reviews-title">Reviews</h2>' in html
+    assert f'data-user-id="me-1" data-role="{role}"' in html

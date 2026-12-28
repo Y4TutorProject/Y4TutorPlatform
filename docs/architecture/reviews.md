@@ -117,10 +117,17 @@ service does not start with either below 1.
 
 `REVIEWS_API_URL` in sessions_svc and the dashboard is `http://reviews_svc:5000` in Docker Compose.
 
+## Reviews on the profile
+
+The profile page has a **Reviews** section with the reviews about the signed-in person in the
+role they are using: from students when they are using the platform as a tutor, from tutors
+when they are a student. It shows their average and each review, newest first, each with
+**Report**. With no reviews it says who can review them and for how long.
+
 ## Reporting and hiding reviews
 
-On a tutor's card, **Read reviews** shows a **Report** button on each review the signed-in
-person didn't write. It opens a form under the review with the reason and optional details for
+On a tutor's card under **Read reviews**, and in **Reviews** on the profile, each review the
+signed-in person didn't write has a **Report** button. It opens a form under the review with the reason and optional details for
 admins. The report joins the review's [moderation ticket](moderation.md#tickets), and the copy
 admins see is the stars and comment.
 

@@ -85,6 +85,16 @@
           <a class="profile-button" href="/preferences?type={{ preference_kind }}">{{ 'Set up' if preference_completed is sameas false else 'Edit' }} your {{ preference_kind }} preferences</a>
         </div>
       </section>
+      <section class="profile-card profile-reviews" id="profile-reviews" aria-labelledby="profile-reviews-title"
+               data-user-id="{{ user.id }}" data-role="{{ 'tutor' if preference_kind == 'teaching' else 'student' }}">
+        <div class="profile-section-heading">
+          <div>
+            <h2 id="profile-reviews-title">Reviews</h2>
+            <p id="profile-reviews-summary"></p>
+          </div>
+        </div>
+        <div id="profile-reviews-body" aria-live="polite"><p class="tutor-reviews-state">Loading reviews&hellip;</p></div>
+      </section>
 
     </div>
   </div>

@@ -36,7 +36,7 @@ function dashboard(fetch, csrf = "page-token") {
     const document = {
         addEventListener: (_, callback) => callback(),
         querySelectorAll: () => buttons,
-        getElementById: id => id === "tutor-results" ? results : selected,
+        getElementById: id => ({ "tutor-results": results, "selected-module": selected })[id] || null,
         createElement: tag => new Element(tag),
         querySelector: selector => selector === "[data-csrf]" ? { dataset: { csrf } } : null
     };
@@ -237,4 +237,53 @@ test("Cancel closes the report form", async () => {
     assert.equal(first.children.length, 2);
     assert.equal(open.hidden, false);
     assert.equal(open.attributes["aria-expanded"], "false");
+});
+
+// Reviews on the profile (YGPT-89)
+
+async function profile(role, reply) {
+    const urls = [];
+    const section = new Element("section");
+    section.dataset.userId = "me-1";
+    section.dataset.role = role;
+    const summary = new Element("p");
+    const body = new Element("div");
+    const document = {
+        addEventListener: (_, callback) => callback(),
+        querySelectorAll: () => [],
+        getElementById: id => ({ "profile-reviews": section, "profile-reviews-summary": summary, "profile-reviews-body": body })[id] || null,
+        createElement: tag => new Element(tag),
+        querySelector: () => ({ dataset: { csrf: "t" } })
+    };
+    const code = fs.readFileSync(path.join(__dirname, "..", "frontend_shared", "static", "dashboard.js"), "utf8");
+    vm.runInNewContext(code, { document, console: { error() {} }, fetch: async url => { urls.push(url); return reply(); } });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return { urls, section, summary, body };
+}
+
+test("a tutor's profile shows the reviews students gave them, each reportable", async () => {
+    const { urls, summary, body, section } = await profile("tutor", () => ({ ok: true, json: async () => ({
+        reviews: [{ id: "r1", rating: 4, reviewerName: "sam", createdAt: "2026-12-20T10:00:00+00:00", comment: "Clear", canReport: true },
+                  { id: "r2", rating: 2, createdAt: "2026-12-19T10:00:00+00:00", comment: null, canReport: true }],
+        summary: { count: 2, average: 3 } }) }));
+    assert.deepEqual(urls, ["/api/dashboard/users/me-1/reviews?as=tutor"]);
+    assert.equal(summary.textContent, "\u2605 3.0 out of 5 from 2 students");
+    const [first, second] = body.children[0].children;
+    assert.match(first.children[0].children[1].textContent, /^4 out of 5 · sam · /);
+    assert.equal(first.children[1].textContent, "Clear");
+    assert.match(second.children[0].children[1].textContent, /^2 out of 5 · A student · /);
+    assert.equal(first.children[0].children[2].textContent, "Report");
+    assert.equal(section.attributes["aria-busy"], "false");
+});
+
+test("a student's profile shows tutors' reviews, or says how they get some", async () => {
+    const { urls, summary, body } = await profile("student", () => ({ ok: true, json: async () => ({ reviews: [], summary: { count: 0, average: null } }) }));
+    assert.deepEqual(urls, ["/api/dashboard/users/me-1/reviews?as=student"]);
+    assert.equal(summary.textContent, "");
+    assert.equal(body.children[0].textContent, "No reviews yet. Your tutors can review you for 14 days after each completed session.");
+});
+
+test("the profile says when reviews can't be loaded", async () => {
+    const { body } = await profile("student", () => ({ ok: false, status: 502, json: async () => ({}) }));
+    assert.equal(body.children[0].textContent, "Couldn't load your reviews. Refresh the page to try again.");
 });
