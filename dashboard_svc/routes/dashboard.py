@@ -6,7 +6,7 @@ import requests
 
 from users_client import login_required
 from .roles import switchable_roles, resolve_active_role
-from .account import can_manage_college, is_platform_admin
+from .account import _preference_onboarding, can_manage_college, is_platform_admin
 from .admin import render_admin_dashboard
 from .student import render_student_dashboard
 from .tutor import needs_teaching_preferences, render_tutor_dashboard
@@ -34,6 +34,11 @@ def dashboard():
     active_role = resolve_active_role(user)
     if user.get("username_completed") is False:
         return redirect("/choose-username")
+
+    if not user.get("roles"):
+        return redirect("/account")
+    if _preference_onboarding("learning", user):
+        return redirect("/preferences")
 
     manages_college = can_manage_college(user)
 

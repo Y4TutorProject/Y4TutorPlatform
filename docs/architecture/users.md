@@ -205,8 +205,8 @@ only services call it.
 ## Username selection
 
 Signup with a username sets `username_completed` to true. Signup without one
-sets it to false, so login and dashboard visits lead to `/choose-username` before
-preference or college setup. Existing generated `user_<20 hexadecimal digits>`
+sets it to false, so login, dashboard, account and preference visits lead to
+`/choose-username` before preference or college setup. Existing generated `user_<20 hexadecimal digits>`
 usernames also prompt when no completion flag is stored; existing chosen names
 continue normally.
 

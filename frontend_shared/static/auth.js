@@ -40,6 +40,10 @@ function errorMessage(error) {
   return error instanceof TypeError ? "Unable to connect. Check your connection and try again." : error.message;
 }
 
+function needsLearningPreferences(user) {
+  return (user.learning_preferences_completed ?? user.preferences_completed) === false;
+}
+
 function setupForm(id, base, endpoint, destination) {
   const form = document.getElementById(id);
   const button = form.querySelector('button[type="submit"]');
@@ -72,7 +76,7 @@ function setupForm(id, base, endpoint, destination) {
       form.reset();
       if (id === "login-form" && result.user.username_completed === false) {
         window.location.assign("/choose-username");
-      } else if (id === "login-form" && result.user.preferences_completed === false) {
+      } else if (id === "login-form" && needsLearningPreferences(result.user)) {
         window.location.assign("/preferences");
       } else if (id === "login-form" && result.user.roles.includes("college_admin") && !result.user.college_id) {
         window.location.assign("/register-college");
@@ -442,7 +446,7 @@ function setupUsername() {
       const { user } = await submitToAPI("/api/users", "/users/me/username", {
         username: form.elements.username.value.trim(),
       });
-      window.location.assign(user.preferences_completed === false ? "/preferences" :
+      window.location.assign(needsLearningPreferences(user) ? "/preferences" :
         user.roles.includes("college_admin") && !user.college_id ? "/register-college" : "/dashboard");
     } catch (error) {
       if (error.status === 401) window.location.replace("/login");

@@ -80,7 +80,7 @@ the route blueprints on the app. Dashboard routes use `@login_required` from
 
 - `auth.py` - onboarding step `/choose-username`.
 - `account.py` - `/account`, and `GET`/`POST /preferences` (`?type=learning` or `?type=teaching`). See [Preference saving](#preference-saving). Also holds `can_manage_college`, the check for admins who have a college.
-- `dashboard.py` - `/dashboard` entry point, `/admin-dashboard`, `/lecturer-dashboard`, `/tutor-applications` and `POST /dashboard/switch/<role>`. The main entry point handles username and tutor preference onboarding, then selects the tutor, student or admin view. Platform admins with no other dashboard go to `/platform-dashboard`. College admins can access `/admin-dashboard`; users with both student and tutor roles can switch between them.
+- `dashboard.py` - `/dashboard` entry point, `/admin-dashboard`, `/lecturer-dashboard`, `/tutor-applications` and `POST /dashboard/switch/<role>`. The main entry point handles username, learning and tutor preference onboarding, then selects the tutor, student or admin view. Platform admins with no other dashboard go to `/platform-dashboard`. College admins can access `/admin-dashboard`; users with both student and tutor roles can switch between them.
 - `student.py` - student view and `/get_tutors`, which fetches eligible tutors for a module, attaches matching scores and sorts the results.
 - `tutor.py` - tutor view, plus `is_tutor` and `needs_teaching_preferences`. It defines no routes; `dashboard.py` and `account.py` call it.
 - `admin.py` - college admin view. It defines no routes; `dashboard.py` calls it.

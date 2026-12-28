@@ -103,10 +103,14 @@ def dao():
 
 
 @pytest.fixture
-def app(dao):
-    import app as app_module
+def messaging_app_module():
+    from messaging_svc import app as app_module
+    return app_module
 
-    return app_module.create_app({
+
+@pytest.fixture
+def app(dao, messaging_app_module):
+    return messaging_app_module.create_app({
         "TESTING": True,
         "SECRET_KEY": "x" * 32,
         "SESSION_COOKIE_SECURE": False,

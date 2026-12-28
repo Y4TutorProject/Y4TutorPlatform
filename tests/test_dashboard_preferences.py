@@ -267,22 +267,42 @@ def test_tutor_with_teaching_preferences_reaches_the_dashboard(frontend):
     assert client.get("/dashboard").status_code == 200
 
 
-def test_tutor_dashboard_shows_both_preference_sets(frontend):
+def test_tutor_account_shows_preferences_for_active_role(frontend):
     client, serve = frontend
-    serve({"roles": ["tutor"], "teaching_preferences_completed": True,
-           "preferences": {"visual": 9}, "teaching_preferences": {"visual": 3}})
+    serve({
+        "roles": ["student", "tutor"], "teaching_preferences_completed": True,
+        "learning_preferences_completed": True,
+        "preferences": {
+            "learning": {"styles": {"visual": 9}, "availability": "morning", "location": "online"},
+            "teaching": {"styles": {"visual": 3}, "availability": "evening", "location": "online"},
+        },
+    })
     html = client.get("/dashboard").get_data(as_text=True)
-    assert "Your learning preferences" in html and "Your teaching preferences" in html
-    assert 'href="/preferences?type=teaching"' in html
-    assert 'value="9"' in html and 'value="3"' in html
-    assert html.count("<meter ") == 8
+    assert "Tutor Dashboard" in html
     assert "tutor_dashboard.css" in html
+    html = client.get("/account").get_data(as_text=True)
+    assert 'href="/preferences?type=teaching"' in html
+    assert '<span>3<span class="profile-score-max"> / 10</span></span>' in html
+    csrf_token = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+    assert client.post("/dashboard/switch/student", data={"csrf_token": csrf_token}).status_code == 302
+    html = client.get("/account").get_data(as_text=True)
+    assert 'href="/preferences?type=learning"' in html
+    assert '<span>9<span class="profile-score-max"> / 10</span></span>' in html
 
 
 @pytest.mark.parametrize("roles", [["student"], ["tutor"], ["student", "tutor"]])
-def test_account_does_not_link_teaching_preferences(frontend, roles):
+def test_account_links_preferences_for_active_role(frontend, roles):
     client, serve = frontend
-    serve({"roles": roles, "email": "a@example.test"})
+    serve({
+        "roles": roles, "email": "a@example.test",
+        "preferences": {
+            "learning": {"styles": {}, "availability": "flexible", "location": "online"},
+            "teaching": {"styles": {}, "availability": "flexible", "location": "online"},
+        },
+    })
     html = client.get("/account").get_data(as_text=True)
-    assert 'href="/preferences?type=teaching"' not in html
-    assert 'Learning preferences' in html
+    kind = "teaching" if "tutor" in roles else "learning"
+    other_kind = "learning" if kind == "teaching" else "teaching"
+    assert f'href="/preferences?type={kind}"' in html
+    assert f'href="/preferences?type={other_kind}"' not in html
+    assert f'{kind.capitalize()} preferences' in html

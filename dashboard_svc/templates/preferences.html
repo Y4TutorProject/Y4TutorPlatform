@@ -46,7 +46,7 @@
     <p class="alert alert-{{ 'success' if category == 'success' else 'danger' }}" role="status">{{ message }}</p>
     {% endfor %}
   {% endwith %}
-  <form id="preferences-form" action="/preferences?type={{ kind }}" method="post" aria-describedby="preferences-help" data-kind="{{ kind }}">
+  <form id="preferences-form" action="/preferences?type={{ kind }}" method="post" aria-describedby="preferences-help" data-kind="{{ kind }}" data-onboarding="{{ 'true' if onboarding else 'false' }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <fieldset>
       <legend class="visually-hidden">Your ratings</legend>

@@ -72,10 +72,8 @@ def test_upload_rejects_empty_file(client, login, chat, dao):
     assert dao.files == {}
 
 
-def test_upload_rejects_file_over_size_limit(client, login, chat, dao, monkeypatch):
-    import app as app_module
-
-    monkeypatch.setattr(app_module, "MAX_UPLOAD_BYTES", 4)
+def test_upload_rejects_file_over_size_limit(client, login, chat, dao, monkeypatch, messaging_app_module):
+    monkeypatch.setattr(messaging_app_module, "MAX_UPLOAD_BYTES", 4)
     login("1")
 
     response = _upload(client, data=b"12345")

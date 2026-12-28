@@ -13,6 +13,10 @@ def _text_payload(sender_id="1", message="hi"):
     }
 
 
+def test_app_fixture_uses_messaging_service(app):
+    assert app.import_name == "messaging_svc.app"
+
+
 def test_socket_text_message_is_stored_and_emitted_as_text(app, client, login, chat, dao, emitted):
     login("1")
     socket = _socket(app, client, "1")

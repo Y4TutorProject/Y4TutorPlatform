@@ -14,7 +14,7 @@ UNTIL = "2026-12-14T10:00:00+00:00"
 
 
 @pytest.fixture
-def blocks(monkeypatch):
+def blocks(monkeypatch, messaging_app_module):
     asked = []
 
     def set_reply(reply):
@@ -23,7 +23,7 @@ def blocks(monkeypatch):
             if isinstance(reply, Exception):
                 raise reply
             return {"mutedUntil": None, "suspendedAt": None, **reply}
-        monkeypatch.setattr("app.get_send_blocks", fake)
+        monkeypatch.setattr(messaging_app_module, "get_send_blocks", fake)
         return asked
     return set_reply
 

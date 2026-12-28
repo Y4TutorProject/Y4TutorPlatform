@@ -54,7 +54,7 @@ def create_app(config=None):
         if user:
             if user.get("username_completed") is False:
                 return redirect("/choose-username")
-            if user.get("preferences_completed") is False:
+            if user.get("learning_preferences_completed", user.get("preferences_completed")) is False:
                 return redirect("/preferences")
             if "college_admin" in (user.get("roles") or []) and not user.get("college_id"):
                 return redirect("/register-college")

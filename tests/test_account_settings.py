@@ -6,6 +6,7 @@ from urllib.error import HTTPError, URLError
 import pytest
 
 from dashboard_svc.app import create_app
+from users_svc.Objects.User import Preferences
 
 
 @pytest.fixture
@@ -26,6 +27,12 @@ def serve_user(monkeypatch, app, roles, college_id="college-id"):
         assert timeout == 5
         return BytesIO(json.dumps({"user": {
             "email_verified": True, "roles": roles, "college_id": college_id,
+            "preferences": {
+                "learning": Preferences().to_dict(),
+                "teaching": Preferences().to_dict(),
+            },
+            "learning_preferences_completed": True,
+            "teaching_preferences_completed": True,
         }}).encode())
     monkeypatch.setattr(app.extensions["users_opener"], "open", authenticate)
 
@@ -41,7 +48,10 @@ def test_settings_html_is_rendered_only_for_assigned_admin(frontend, monkeypatch
     app, client = frontend
     serve_user(monkeypatch, app, roles, college_id)
     response = client.get("/dashboard", headers={"User-Agent": "original-browser", "X-Role": "college_admin"})
-    assert response.status_code == (302 if roles == ["college_admin"] and not college_id else 403 if not roles else 200)
+    redirected = not roles or (roles == ["college_admin"] and not college_id)
+    assert response.status_code == (302 if redirected else 200)
+    if redirected:
+        assert response.location == "/account"
     html = response.get_data(as_text=True)
     for marker in ['id="lms-settings"', 'id="lms-form"', 'id="lms-key"', 'id="lms-sync-button"']:
         assert (marker in html) is allowed
@@ -98,8 +108,12 @@ def test_anonymous_preferences_redirects_to_login(frontend):
 @pytest.mark.parametrize("completed", [False, True])
 def test_preference_page_loads_ratings_and_onboarding_state(frontend, monkeypatch, completed):
     app, client = frontend
-    user = {"roles": ["student"], "preferences_completed": completed,
-            "preferences": {"visual": 9, "auditory": 2}}
+    learning = Preferences({"styles": {"visual": 9, "auditory": 2}}).to_dict()
+    user = {
+        "roles": ["student"], "email_verified": True,
+        "learning_preferences_completed": completed,
+        "preferences": {"learning": learning, "teaching": Preferences().to_dict()},
+    }
     monkeypatch.setattr(app.extensions["users_opener"], "open",
                         lambda *args, **kwargs: BytesIO(json.dumps({"user": user}).encode()))
     response = client.get("/preferences")
@@ -121,7 +135,7 @@ def test_dashboard_resumes_incomplete_preference_onboarding(frontend, monkeypatc
             raise HTTPError(request.full_url, 404, "No import", {}, None)
         return BytesIO(json.dumps({"user": {
             "username": "student", "roles": ["student"], "email_verified": True,
-            "preferences_completed": completed,
+            "learning_preferences_completed": completed,
         }}).encode())
     monkeypatch.setattr(app.extensions["users_opener"], "open", upstream)
     response = client.get("/dashboard")
@@ -133,7 +147,7 @@ def test_dashboard_resumes_incomplete_preference_onboarding(frontend, monkeypatc
         assert response.location == "/preferences"
 
 
-def test_student_moodle_information_is_rendered_and_escaped(frontend, monkeypatch):
+def test_student_moodle_modules_are_rendered_and_escaped(frontend, monkeypatch):
     app, client = frontend
     def upstream(request, timeout):
         if request.full_url.endswith('/users/me'):
@@ -142,23 +156,19 @@ def test_student_moodle_information_is_rendered_and_escaped(frontend, monkeypatc
         else:
             assert request.full_url.endswith('/students/me')
             assert request.get_header('Cookie') == 'tutor_session=signed-session'
-            data = {'student': {'first_name': '<script>alert(1)</script>', 'last_name': 'Example',
-                                'username': 'moodle-student', 'email': 'student@example.test'},
-                    'college': {'name': 'Example College'}, 'imported_at': '2026-11-03T12:00:00Z',
-                    'mapping': 'academic', 'enrolments_available': True, 'courses': [{'id': '1', 'source_id': '1', 'name': 'Computing &amp; Informatics'}],
-                    'modules': [{'course_id': '1', 'name': 'Databases &amp; SQL &lt;script&gt;alert(1)&lt;/script&gt;', 'code': 'DB4'}]}
+            data = {'student': {'username': 'moodle-student'},
+                    'modules': [{'id': 'module-1',
+                                 'display_name': 'Databases &amp; SQL &lt;script&gt;alert(1)&lt;/script&gt;'}]}
         return BytesIO(json.dumps(data).encode())
     monkeypatch.setattr(app.extensions['users_opener'], 'open', upstream)
     response = client.get('/dashboard')
     html = response.get_data(as_text=True)
     assert response.status_code == 200
-    assert 'Welcome, moodle-student' in html
-    assert 'Databases' in html and 'Computing' in html
+    assert 'Your modules' in html and 'data-module="module-1"' in html
+    assert 'Databases' in html
     assert '&lt;script&gt;' in html and '<script>alert' not in html
-    assert '<h3 class="h6 mt-3">Computing &amp; Informatics</h3>' in html
-    assert 'Computing &amp;amp; Informatics' not in html
     assert 'Databases &amp; SQL &lt;script&gt;alert(1)&lt;/script&gt;' in html
-    assert 'Your programmes and modules' in html
+    assert 'Databases &amp;amp; SQL' not in html
     assert 'id="lms-settings"' not in html
     assert 'id="account-details" hidden' not in html
 
@@ -202,10 +212,27 @@ def test_users_frontend_keeps_login_and_redirects_to_dashboard(monkeypatch, comp
     client.set_cookie("tutor_session", "signed-session")
     monkeypatch.setattr(app.extensions["users_opener"], "open", lambda *args, **kwargs:
                         BytesIO(json.dumps({"user": {"roles": ["student"],
-                                                     "preferences_completed": completed}}).encode()))
+                                                     "learning_preferences_completed": completed}}).encode()))
     assert client.get("/login").location == ("/dashboard" if completed else "/preferences")
     assert client.get("/account").status_code == 404
     assert client.get("/preferences").status_code == 404
+
+
+@pytest.mark.parametrize("fields, destination", [
+    ({"preferences_completed": False}, "/preferences"),
+    ({"learning_preferences_completed": True, "preferences_completed": False}, "/dashboard"),
+    ({"username_completed": False, "learning_preferences_completed": False}, "/choose-username"),
+])
+def test_login_onboarding_order_and_legacy_flag(monkeypatch, fields, destination):
+    from users_frontend.app import create_app as create_users_frontend
+    app = create_users_frontend({"TESTING": True})
+    client = app.test_client()
+    client.set_cookie("tutor_session", "signed-session")
+    user = {"roles": ["student"], **fields}
+    monkeypatch.setattr(app.extensions["users_opener"], "open", lambda *args, **kwargs:
+                        BytesIO(json.dumps({"user": user}).encode()))
+
+    assert client.get("/login").location == destination
 
 
 @pytest.mark.parametrize('path', ['/dashboard', '/account', '/preferences'])
@@ -219,6 +246,52 @@ def test_dashboard_requires_username_before_other_setup(frontend, monkeypatch, p
     response = client.get('/choose-username')
     assert response.status_code == 200
     assert b'id="username-form"' in response.data
+
+
+def test_saving_preferences_requires_username(frontend, monkeypatch):
+    app, client = frontend
+    app.config["WTF_CSRF_ENABLED"] = False
+    user = {"roles": ["student"], "email_verified": True, "username_completed": False}
+    monkeypatch.setattr(app.extensions["users_opener"], "open", lambda *args, **kwargs:
+                        BytesIO(json.dumps({"user": user}).encode()))
+
+    response = client.post("/preferences")
+
+    assert response.status_code == 302
+    assert response.location == "/choose-username"
+
+
+def test_username_completion_resumes_learning_preferences(frontend, monkeypatch):
+    app, client = frontend
+    user = {
+        "roles": ["student"], "email_verified": True, "username_completed": True,
+        "learning_preferences_completed": False,
+    }
+    monkeypatch.setattr(app.extensions["users_opener"], "open", lambda *args, **kwargs:
+                        BytesIO(json.dumps({"user": user}).encode()))
+
+    assert client.get("/choose-username").location == "/preferences"
+
+
+def test_learning_onboarding_precedes_tutor_onboarding(frontend, monkeypatch):
+    app, client = frontend
+    user = {
+        "roles": ["tutor"], "email_verified": True,
+        "learning_preferences_completed": False, "teaching_preferences_completed": False,
+    }
+    monkeypatch.setattr(app.extensions["users_opener"], "open", lambda *args, **kwargs:
+                        BytesIO(json.dumps({"user": user}).encode()))
+
+    assert client.get("/dashboard").location == "/preferences"
+
+
+def test_dashboard_without_roles_redirects_to_account(frontend, monkeypatch):
+    app, client = frontend
+    user = {"roles": [], "email_verified": True, "learning_preferences_completed": False}
+    monkeypatch.setattr(app.extensions["users_opener"], "open", lambda *args, **kwargs:
+                        BytesIO(json.dumps({"user": user}).encode()))
+
+    assert client.get("/dashboard").location == "/account"
 
 
 def test_choose_username_route_renders_onboarding_for_incomplete_user(frontend, monkeypatch):

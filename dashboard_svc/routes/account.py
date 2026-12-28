@@ -25,6 +25,8 @@ def is_platform_admin(user):
 @bp.get("/account")
 @login_required
 def account():
+    if g.user.get("username_completed") is False:
+        return redirect("/choose-username")
     return render_template(
         "account.html",
         user=g.user,
@@ -35,6 +37,8 @@ def account():
 @bp.get("/preferences")
 @login_required
 def preferences():
+    if g.user.get("username_completed") is False:
+        return redirect("/choose-username")
     kind = request.args.get("type", "learning")
     if kind not in {"learning", "teaching"}:
         abort(404)
@@ -45,6 +49,8 @@ def preferences():
 @login_required
 def save_preferences():
     """Validate the submitted preference form and save its ratings upstream."""
+    if g.user.get("username_completed") is False:
+        return redirect("/choose-username")
     kind = request.args.get("type", "learning")
     if kind not in {"learning", "teaching"}:
         abort(404)
