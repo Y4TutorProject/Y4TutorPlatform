@@ -20,6 +20,7 @@
       {% if not is_platform_admin %}
       <a class="platform-nav-link" href="/help" {% if request.path == '/help' %}aria-current="page"{% endif %}><svg class="platform-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01"/></svg><span>Help</span></a>
       {% endif %}
+      <a class="platform-nav-link" href="/notification-center" {% if request.path == '/notification-center' %}aria-current="page"{% endif %}><svg class="platform-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="M12 6v6l4 2"/></svg><span>Notifications</span><span id="notification-badge" class="badge rounded-pill bg-danger" data-csrf="{{ csrf_token() }}" aria-live="polite" hidden></span></a>
       <a class="platform-nav-link" href="/account" {% if request.path in ('/account', '/preferences') %}aria-current="page"{% endif %}><svg class="platform-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg><span>My account</span></a>
      {% if can_switch %}
   {% set other_roles = switchable_roles | reject('equalto', active_role) | list %}
@@ -42,6 +43,7 @@
 </nav>
 <div id="moderation-notices" class="container" role="region" aria-label="Notices from admins" hidden></div>
 <script src="{{ url_for('static', filename='moderation_notices.js') }}" defer></script>
+<script src="{{ url_for('static', filename='notification_badge.js') }}" defer></script>
 {% endblock %}
 {% block main %}
 <main class="container py-5">

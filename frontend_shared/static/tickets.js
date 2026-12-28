@@ -71,6 +71,17 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  function notifyTicketUpdated(ticket) {
+    fetch(`/api/dashboard/help-tickets/${encodeURIComponent(ticket.id)}/notify`, {
+      method: "POST",
+      headers: { "X-CSRFToken": section.dataset.notificationCsrf },
+    }).then((response) => {
+      if (!response.ok) throw new Error(`Notification request failed (${response.status})`);
+    }).catch((error) => {
+      console.error("Unable to send ticket notification:", error);
+    });
+  }
+
   const euro = cents => new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR" }).format(cents / 100);
 
   // The session payment a dispute is holding, for the admins deciding it.
@@ -558,6 +569,7 @@ document.addEventListener("DOMContentLoaded", () => {
       message.textContent = "Sending…";
       try {
         await change(`${ticket.base}/${encodeURIComponent(ticket.id)}/replies`, { message: reply.value });
+        if (ticket.base === HELP) notifyTicketUpdated(ticket);
         await openTicket(ticket.base, ticket.id);
       } catch (error) {
         message.textContent = errorMessage(error);
@@ -608,13 +620,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const path = `${ticket.base}/${encodeURIComponent(ticket.id)}`;
     const text = () => note.value.trim();
+    // Help tickets notify the requester after a status change. Notes and escalations do not.
+    const updateStatus = async (body) => {
+      await change(`${path}/status`, body);
+      if (isHelp) notifyTicketUpdated(ticket);
+    };
     buttons.append(button("Add note", "btn-outline-secondary", () => {
       if (!text()) throw new Error("Write a note first.");
       return change(`${path}/notes`, { note: text() });
     }));
     if (ticket.status === "open") {
       buttons.append(button("Start working on it", "btn-outline-secondary",
-        () => change(`${path}/status`, { status: "in_progress", note: text() })));
+        () => updateStatus({ status: "in_progress", note: text() })));
     }
     if (!isPlatform) {
       buttons.append(button("Escalate to platform admins", "btn-outline-secondary",
@@ -623,11 +640,11 @@ document.addEventListener("DOMContentLoaded", () => {
     // A held payment or an account under review needs a decision, so these can only be resolved.
     if (!ticket.payment && !underReview) {
       buttons.append(button("Dismiss", "btn-outline-secondary",
-        () => change(`${path}/status`, { status: "dismissed", note: text() })));
+        () => updateStatus({ status: "dismissed", note: text() })));
     }
     buttons.append(button("Resolve", "btn-dark", async () => {
       const chosen = userAction ? userAction.read() : {};
-      await change(`${path}/status`, { status: "resolved", note: text(), ...chosen });
+      await updateStatus({ status: "resolved", note: text(), ...chosen });
       if (chosen.action === "mute") loadMuted();
       else if (chosen.action) loadRestricted();
     }));

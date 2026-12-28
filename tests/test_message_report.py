@@ -25,7 +25,7 @@ def message(dao, chat):
 
 
 @pytest.fixture
-def filed(monkeypatch):
+def filed(monkeypatch, messaging_app_module):
     """Records reports sent to moderation and answers with `reply`."""
     class Recorder(list):
         reply = (201, {"id": "report-1", "status": "open"})
@@ -38,7 +38,7 @@ def filed(monkeypatch):
             raise recorder.reply
         return recorder.reply
 
-    monkeypatch.setattr("app.file_report", fake_file_report)
+    monkeypatch.setattr(messaging_app_module, "file_report", fake_file_report)
     return recorder
 
 

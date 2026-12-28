@@ -192,6 +192,24 @@ function markChatRead(chatId) {
   }
 }
 
+/** Requests a best-effort notification after the messaging service confirms delivery. */
+function notifyNewMessage(chatId) {
+  fetch("/api/dashboard/notifications/new-message", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CSRFToken": appEl.dataset.notificationCsrf,
+    },
+    body: JSON.stringify({ chatId }),
+  }).then((response) => {
+    if (!response.ok) {
+      throw new Error(`Notification request failed (${response.status})`);
+    }
+  }).catch((error) => {
+    console.error("Unable to send new-message notification:", error);
+  });
+}
+
 /** Renders one message bubble (text and/or file link) at the bottom of the conversation. */
 function createChatItem(message, displayName) {
   const mine = String(message.senderId) === String(currentUserId);
@@ -393,6 +411,7 @@ function sendMessage() {
       showChatStatus(mutedText(result) || result?.error || 'Delivery could not be confirmed. Check the conversation before trying again.');
       return;
     }
+    notifyNewMessage(sendingChatId);
     if (String(currentChatId) === String(sendingChatId) && msgInput.value === msg) msgInput.value = "";
     if (chatDrafts.get(String(sendingChatId)) === msg) chatDrafts.delete(String(sendingChatId));
   });

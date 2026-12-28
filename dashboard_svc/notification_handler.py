@@ -1,0 +1,149 @@
+import hashlib
+import hmac
+import json
+from urllib.parse import quote, urlencode
+
+import requests
+from flask import current_app
+
+
+def get_notifications(recipient_id):
+    """Retrieve notifications for a specific recipient."""
+    path = f"/user_notifications/{quote(str(recipient_id), safe='')}"
+    response = requests.get(
+        current_app.config["NOTIFICATIONS_API_URL"].rstrip("/") + path,
+        headers=_notification_headers("GET", f"/user_notifications/{recipient_id}"),
+        timeout=5,
+        allow_redirects=False,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def _notification_headers(method, path):
+    secret = current_app.config.get("DASHBOARD_SHARED_SECRET")
+    if not isinstance(secret, str) or not secret:
+        raise ValueError("DASHBOARD_SHARED_SECRET is required.")
+    message = f"{method}:{path}".encode("utf-8")
+    return {"X-Dashboard-Signature": hmac.new(
+        secret.encode("utf-8"), message, hashlib.sha256
+    ).hexdigest()}
+
+
+def get_unread_count(recipient_id):
+    path = f"/user_notifications/{quote(str(recipient_id), safe='')}/unread_count"
+    response = requests.get(
+        current_app.config["NOTIFICATIONS_API_URL"].rstrip("/") + path,
+        headers=_notification_headers(
+            "GET", f"/user_notifications/{recipient_id}/unread_count"
+        ),
+        timeout=5,
+        allow_redirects=False,
+    )
+    response.raise_for_status()
+    return response.json()["count"]
+
+
+def mark_notifications_read(recipient_id):
+    path = f"/user_notifications/{quote(str(recipient_id), safe='')}/read"
+    response = requests.post(
+        current_app.config["NOTIFICATIONS_API_URL"].rstrip("/") + path,
+        headers=_notification_headers("POST", f"/user_notifications/{recipient_id}/read"),
+        timeout=5,
+        allow_redirects=False,
+    )
+    response.raise_for_status()
+    return response.json()["marked"]
+
+
+def post_notification(notification_type, payload):
+    """Sign a notification payload with the dashboard secret and send it to the notification service."""
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    signature = hmac.new(
+        current_app.config["DASHBOARD_SHARED_SECRET"].encode("utf-8"),
+        body,
+        hashlib.sha256,
+    ).hexdigest()
+    response = requests.post(
+        current_app.config["NOTIFICATIONS_API_URL"].rstrip("/")
+        + f"/send_notification/{notification_type}",
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "X-Dashboard-Signature": signature,
+        },
+        timeout=5,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def send_new_message_notification(
+    recipient_id,
+    recipient_role,
+    actor_id,
+    actor_name,
+):
+    """Send an in-app notification when a message is sent.
+
+    The message text is intentionally not sent to the notification service.
+    """
+    required_values = {
+        "recipient_id": recipient_id,
+        "recipient_role": recipient_role,
+        "actor_id": actor_id,
+    }
+    if any(not isinstance(value, str) or not value.strip()
+           for value in required_values.values()):
+        raise ValueError("Recipient, actor, and chat details are required")
+    if not isinstance(actor_name, str) or not actor_name.strip():
+        actor_name = actor_id
+
+    query = urlencode({"user_id": actor_id, "username": actor_name})
+    payload = {
+        "recipient_id": recipient_id,
+        "recipient_role": recipient_role,
+        "actor_id": actor_id,
+        "payload": {
+            "actor_name": actor_name,
+            "link": f"/getmessages?{query}",
+        },
+    }
+    return post_notification("message_new", payload)
+
+
+def send_ticket_update_notification(
+    notification_type,
+    recipient_id,
+    actor_id,
+    actor_name,
+    ticket_id,
+):
+    """Send an in-app notification to a student about their help ticket.
+
+    """
+    required_values = {
+        "recipient_id": recipient_id,
+        "actor_id": actor_id,
+        "ticket_id": ticket_id,
+    }
+    if any(not isinstance(value, str) or not value.strip()
+           for value in required_values.values()):
+        raise ValueError("Recipient, actor, and ticket details are required")
+    if not isinstance(actor_name, str) or not actor_name.strip():
+        actor_name = actor_id
+
+    ticket_payload = {
+        "actor_name": actor_name,
+        "ticket_id": ticket_id
+    }
+    if notification_type == "ticket_updated":
+        # The updated message links back to the student's own tickets page. 
+        ticket_payload["link"] = "/help"
+    payload = {
+        "recipient_id": recipient_id,
+        "recipient_role": "student",
+        "actor_id": actor_id,
+        "payload": ticket_payload,
+    }
+    return post_notification(notification_type, payload)

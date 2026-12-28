@@ -392,6 +392,18 @@ def service_token_is_valid():
     return bool(token) and hmac.compare_digest(token.encode(), request.headers.get("X-College-Sync-Token", "").encode())
 
 
+@auth.get("/internal/users/<user_id>/notification-email")
+def notification_email(user_id):
+    token = current_app.config["NOTIFICATION_USER_LOOKUP_TOKEN"]
+    supplied_token = request.headers.get("X-Notification-User-Lookup-Token", "")
+    if not token or not hmac.compare_digest(token.encode(), supplied_token.encode()):
+        return jsonify(error="Service authentication required."), 401
+    user = current_app.extensions["users_dao"].get_user(user_id)
+    if user is None or not user.is_active:
+        return jsonify(error="User not found."), 404
+    return jsonify(email=user.email)
+
+
 @auth.get("/internal/users/<user_id>/restrictions")
 def user_restrictions(user_id):
     """Tell the sessions service what should stop someone being booked.

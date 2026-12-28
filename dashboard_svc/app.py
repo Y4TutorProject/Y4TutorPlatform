@@ -1,4 +1,3 @@
-from logging import getLogger
 import os
 from pathlib import Path
 
@@ -11,9 +10,7 @@ from routes.roles import resolve_active_role, switchable_roles
 from users_client import create_opener
 
 
-logger = getLogger(__name__)
 from flask_wtf.csrf import CSRFProtect
-
 
 
 def create_app(config=None):
@@ -33,6 +30,9 @@ def create_app(config=None):
     app.config["PAYMENTS_API_URL"] = os.getenv("PAYMENTS_API_URL", "http://payments_svc:5000")
     app.config["MODERATION_API_URL"] = os.getenv("MODERATION_API_URL", "http://gateway/api/moderation")
     app.config["DEV_MODE"] = os.getenv("DEV_MODE", "false").lower() == "true"  # shows the test buttons
+    app.config["NOTIFICATIONS_API_URL"] = os.getenv(
+        "NOTIFICATIONS_API_URL", "http://gateway/api/notifications"
+    )
     app.config["DASHBOARD_SHARED_SECRET"] = os.getenv("DASHBOARD_SHARED_SECRET")
     app.config["SECRET_KEY"] = os.getenv("SESSION_SECRET")
     if config:

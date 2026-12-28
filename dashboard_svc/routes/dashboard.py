@@ -1,9 +1,12 @@
-from flask import Blueprint, abort, g, redirect, render_template, session
+from flask import Blueprint, abort, g, jsonify, redirect, render_template, session
 import logging
+from urllib.parse import urlsplit
+
+import requests
 
 from users_client import login_required
 from .roles import switchable_roles, resolve_active_role
-from .account import can_manage_college, is_platform_admin
+from .account import _preference_onboarding, can_manage_college, is_platform_admin
 from .admin import render_admin_dashboard
 from .student import render_student_dashboard
 from .tutor import needs_teaching_preferences, render_tutor_dashboard
@@ -31,6 +34,11 @@ def dashboard():
     active_role = resolve_active_role(user)
     if user.get("username_completed") is False:
         return redirect("/choose-username")
+
+    if not user.get("roles"):
+        return redirect("/account")
+    if _preference_onboarding("learning", user):
+        return redirect("/preferences")
 
     manages_college = can_manage_college(user)
 
@@ -61,6 +69,57 @@ def switch_dashboard(role):
 def lecturer_applications():
     return render_template('lecturer_applications.html', user=g.user,
                            can_manage_college=can_manage_college(g.user))
+
+@bp.get('/notification-center')
+@login_required
+def notifications():
+    from notification_handler import get_notifications
+    recipient_id = g.user.get("id")
+    notifications = get_notifications(recipient_id)
+    for notification in notifications["items"]:
+        link = notification.get("link")
+        if (not isinstance(link, str) or not link or "\\" in link
+                or any(ord(char) < 32 or ord(char) == 127 for char in link)):
+            if link:
+                logger.warning("Notification has an invalid link")
+            notification["display_link"] = None
+            continue
+        try:
+            parsed = urlsplit(link)
+            valid = (
+                (link.startswith("/") and not link.startswith("//") and not parsed.netloc)
+                or (parsed.scheme in ("http", "https") and bool(parsed.netloc))
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            logger.warning("Notification has an invalid link")
+        notification["display_link"] = link if valid else None
+    return render_template('notifications.html', user=g.user, notifications=notifications)
+
+
+@bp.get("/notification-unread-count")
+@login_required
+def notification_unread_count():
+    from notification_handler import get_unread_count
+    try:
+        count = get_unread_count(g.user["id"])
+    except (requests.RequestException, ValueError, KeyError):
+        logger.exception("Could not retrieve unread notification count")
+        return jsonify(error="Notification count unavailable."), 503
+    return jsonify(count=count)
+
+
+@bp.post("/notification-center/read")
+@login_required
+def mark_notifications_read():
+    from notification_handler import mark_notifications_read as mark_read
+    try:
+        marked = mark_read(g.user["id"])
+    except (requests.RequestException, ValueError, KeyError):
+        logger.exception("Could not mark notifications as read")
+        return jsonify(error="Could not mark notifications as read."), 503
+    return jsonify(marked=marked)
 
 
 @bp.get('/lecturer-dashboard')

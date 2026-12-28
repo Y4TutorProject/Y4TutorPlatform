@@ -10,7 +10,8 @@
 {% block main %}
 {% if active_role == "student" %}{% include "_request_session.html" %}{% endif %}
 <script src="{{ url_for('static', filename='messaging.js') }}?v=2" defer></script>
-<div id="chat-app" data-user-id="{{ user }}" data-open-chat-id="{{ openChat or '' }}"></div>
+<div id="chat-app" data-user-id="{{ user }}" data-open-chat-id="{{ openChat or '' }}"
+     data-notification-csrf="{{ csrf_token() }}"></div>
 <main class="messages-shell">
   <header class="messages-heading">
     <h1>Messages</h1>

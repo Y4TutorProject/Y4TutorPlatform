@@ -1,8 +1,8 @@
 # API specs
 
-[openapi.yaml](openapi.yaml) contains the OpenAPI 3.1 reference for registration, users, colleges, dashboard routes, messaging, sessions, payments, moderation, LMS connections and gateway health. Open it in Swagger Editor or import it into Postman.
+[openapi.yaml](openapi.yaml) contains the OpenAPI 3.1 reference for registration, users, colleges, dashboard routes, messaging, notifications, sessions, payments, moderation, LMS connections and gateway health. Open it in Swagger Editor or import it into Postman. Notification service endpoints use the internal Docker Compose server specified on those operations; they are not exposed through the public gateway.
 
-For POST requests, get a CSRF token from the receiving service and keep its session cookie. College and LMS requests use the users-service token and session. Local verification emails appear at <http://localhost:8025>.
+Browser POST requests need a CSRF token from the receiving service and its matching session cookie. College and LMS requests use the users-service token and session. Internal notification requests use the dashboard signatures documented in the specification instead of browser CSRF. Local verification emails appear at <http://localhost:8025>.
 
 ## Reference coverage
 

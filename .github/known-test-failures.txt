@@ -1,4 +1,3 @@
---ignore=tests/test_account_settings.py
 --deselect=tests/test_auth.py::test_invalid_onboarding_does_not_complete_or_save[None]
 --deselect=tests/test_auth.py::test_invalid_onboarding_does_not_complete_or_save[preferences1]
 --deselect=tests/test_auth.py::test_invalid_onboarding_does_not_complete_or_save[preferences2]
@@ -32,16 +31,6 @@
 --deselect=tests/test_csv_import.py::test_size_and_row_limits
 --deselect=tests/test_csv_import.py::test_user_csv_domain_and_conflicting_rows_are_validated
 --deselect=tests/test_csv_import.py::test_users_directory_and_assignments_link_after_registration
---deselect=tests/test_dashboard_preferences.py::test_account_does_not_link_teaching_preferences[roles0]
---deselect=tests/test_dashboard_preferences.py::test_account_does_not_link_teaching_preferences[roles1]
---deselect=tests/test_dashboard_preferences.py::test_account_does_not_link_teaching_preferences[roles2]
---deselect=tests/test_dashboard_preferences.py::test_learning_onboarding_follows_completion[False-true]
---deselect=tests/test_dashboard_preferences.py::test_learning_onboarding_follows_completion[True-false]
---deselect=tests/test_dashboard_preferences.py::test_teaching_onboarding_follows_completion_for_tutors[False-true]
---deselect=tests/test_dashboard_preferences.py::test_teaching_onboarding_follows_completion_for_tutors[True-false]
---deselect=tests/test_dashboard_preferences.py::test_teaching_page_does_not_onboard_non_tutors
---deselect=tests/test_dashboard_preferences.py::test_teaching_page_uses_teaching_scores
---deselect=tests/test_dashboard_preferences.py::test_tutor_dashboard_shows_both_preference_sets
 --deselect=tests/test_learning_preferences.py::test_all_enum_styles_persist_and_complete_onboarding
 --deselect=tests/test_learning_preferences.py::test_invalid_preferences_do_not_mutate_or_save_user[invalid1]
 --deselect=tests/test_learning_preferences.py::test_invalid_preferences_do_not_mutate_or_save_user[invalid2]
@@ -78,7 +67,6 @@
 --deselect=tests/test_platform_admin.py::test_owning_college_admin_can_reach_their_college
 --deselect=tests/test_platform_admin.py::test_platform_admin_cannot_use_college_admin_routes
 --deselect=tests/test_platform_admin.py::test_script_creates_first_platform_admin
---deselect=tests/test_platform_dashboard.py::test_platform_nav_link_only_for_platform_admins
 --deselect=tests/test_process_preferences.py::test_preference_to_vector_builds_sorted_vectors_and_validates_scores
 --deselect=tests/test_process_preferences.py::test_preference_to_vector_rejects_malformed_matcher_response[matcher_response0]
 --deselect=tests/test_process_preferences.py::test_preference_to_vector_rejects_malformed_matcher_response[matcher_response1]

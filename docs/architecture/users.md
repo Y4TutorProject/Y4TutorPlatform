@@ -11,6 +11,7 @@ Set these in `.env`, then run `docker compose up -d --build`:
 - `SESSION_COOKIE_SECURE=false` for local HTTP; `true` with HTTPS.
 - `PUBLIC_BASE_URL=http://localhost:8080` for verification links.
 - `COLLEGE_SYNC_TOKEN`: the same service token used by the college, LMS and sessions services.
+- `NOTIFICATION_USER_LOOKUP_TOKEN`: a separate token shared with the notification service for internal email lookups.
 - `LMS_API_URL`: the internal LMS API base URL; Compose sets `http://lms_svc:5000`.
 
 Generate a secret with:
@@ -204,8 +205,8 @@ only services call it.
 ## Username selection
 
 Signup with a username sets `username_completed` to true. Signup without one
-sets it to false, so login and dashboard visits lead to `/choose-username` before
-preference or college setup. Existing generated `user_<20 hexadecimal digits>`
+sets it to false, so login, dashboard, account and preference visits lead to
+`/choose-username` before preference or college setup. Existing generated `user_<20 hexadecimal digits>`
 usernames also prompt when no completion flag is stored; existing chosen names
 continue normally.
 

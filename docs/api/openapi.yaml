@@ -29,6 +29,9 @@ tags:
 - name: Payments
   description: Payment provider webhooks served by payments_svc. Session events are sent to the service
     directly and are not available through the gateway.
+- name: Notifications
+  description: Internal notification service endpoints. They are called directly by dashboard_svc,
+    not through the public Nginx gateway.
 - name: Gateway
 security: []
 paths:
@@ -2221,15 +2224,232 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /send_notification/{notification_type}:
+    servers:
+    - url: http://notification_svc:5000
+      description: Internal Docker Compose notification service
+    post:
+      tags: [Notifications]
+      summary: Send a notification to one recipient
+      operationId: sendNotification
+      description: >
+        Internal dashboard request. The signature is the HMAC-SHA256 hex digest of the exact
+        request body using DASHBOARD_SHARED_SECRET. Allowed recipient roles and message templates
+        depend on the notification type. Missing template values use defaults. For message_new,
+        the service uses its fixed /messages link and sends both an in-app notification and email;
+        if recipient_email is omitted it is looked up by recipient_id. The in-app notification is
+        saved before email delivery, so an email failure can occur after persistence.
+      security:
+      - DashboardSignature: []
+      parameters:
+      - name: notification_type
+        in: path
+        required: true
+        description: Supported notification type.
+        schema:
+          $ref: '#/components/schemas/NotificationType'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationSendRequest'
+            example:
+              recipient_id: student-42
+              recipient_role: student
+              actor_id: tutor-7
+              payload:
+                student_name: Aisling
+                tutor_name: Rory
+                session_date: Friday
+                session_time: '10:30'
+                link: /sessions/session-123
+      responses:
+        '201':
+          description: The created in-app notification.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        '400':
+          description: Invalid type, recipient, role, payload, link, or required email address.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid dashboard signature.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request body exceeds 16 KiB.
+        '503':
+          description: The notification database or recipient email lookup is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /user_notifications/{id}:
+    servers:
+    - url: http://notification_svc:5000
+      description: Internal Docker Compose notification service
+    get:
+      tags: [Notifications]
+      summary: List a recipient's notifications
+      operationId: listRecipientNotifications
+      description: >
+        Internal dashboard request. Signs GET:/user_notifications/{id}; the endpoint returns the
+        first 20 notifications, newest first. It does not expose pagination or unread-only query
+        parameters and does not mark notifications as read.
+      security:
+      - NotificationPathSignature: []
+      parameters:
+      - $ref: '#/components/parameters/NotificationRecipientId'
+      responses:
+        '200':
+          description: The first page of notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        '401':
+          description: Missing or invalid dashboard signature.
+        '503':
+          description: Notification database unavailable.
+  /user_notifications/{id}/unread_count:
+    servers:
+    - url: http://notification_svc:5000
+      description: Internal Docker Compose notification service
+    get:
+      tags: [Notifications]
+      summary: Count a recipient's unread notifications
+      operationId: countUnreadNotifications
+      description: Internal dashboard request. Signs GET:/user_notifications/{id}/unread_count.
+      security:
+      - NotificationPathSignature: []
+      parameters:
+      - $ref: '#/components/parameters/NotificationRecipientId'
+      responses:
+        '200':
+          description: Number of unread notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationUnreadCount'
+        '401':
+          description: Missing or invalid dashboard signature.
+        '503':
+          description: Notification database unavailable.
+  /user_notifications/{id}/read:
+    servers:
+    - url: http://notification_svc:5000
+      description: Internal Docker Compose notification service
+    post:
+      tags: [Notifications]
+      summary: Mark all of a recipient's notifications as read
+      operationId: markRecipientNotificationsRead
+      description: >
+        Internal dashboard request. Signs POST:/user_notifications/{id}/read. Repeating the
+        request returns zero when no unread notifications remain.
+      security:
+      - NotificationPathSignature: []
+      parameters:
+      - $ref: '#/components/parameters/NotificationRecipientId'
+      responses:
+        '200':
+          description: Number of notifications newly marked read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationMarkedCount'
+        '401':
+          description: Missing or invalid dashboard signature.
+        '503':
+          description: Notification database unavailable.
+  /notification-center:
+    get:
+      tags: [Dashboard]
+      summary: Open the notification center
+      operationId: getNotificationCenter
+      description: >
+        Renders the first page of notifications for the signed-in user. The page's JavaScript
+        calls the dashboard mark-read route when opened.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Notification center page.
+          content:
+            text/html:
+              schema:
+                type: string
+        '302':
+          description: Redirect to /login when signed out.
+        '503':
+          description: The users service is unavailable.
+  /api/dashboard/notification-unread-count:
+    get:
+      tags: [Dashboard]
+      summary: Get the signed-in user's unread notification count
+      operationId: getDashboardNotificationUnreadCount
+      description: The recipient is determined from the verified users session, not from request parameters.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Number of unread notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationUnreadCount'
+        '302':
+          description: Redirect to /login when signed out.
+        '503':
+          description: The users or notification service is unavailable.
+  /api/dashboard/notification-center/read:
+    post:
+      tags: [Dashboard]
+      summary: Mark the signed-in user's notifications as read
+      operationId: markDashboardNotificationsRead
+      description: >
+        The recipient is determined from the verified users session. Send the dashboard CSRF
+        token and its matching dashboard session cookie.
+      security:
+      - UsersSession: []
+        DashboardSession: []
+        CsrfToken: []
+      responses:
+        '200':
+          description: Number of notifications newly marked read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationMarkedCount'
+        '400':
+          description: Missing or invalid dashboard CSRF token.
+        '302':
+          description: Redirect to /login when signed out.
+        '503':
+          description: The users or notification service is unavailable.
   /health:
     get:
       tags:
       - Gateway
-      summary: Check Nginx health
+      summary: Check gateway or notification service health
       operationId: getGatewayHealth
+      description: >
+        Choose the gateway server for a plain-text response, or the internal notification service
+        server for a JSON response. Neither health check verifies upstream dependencies.
+      servers:
+      - url: http://localhost:8080
+        description: Local Nginx gateway
+      - url: http://notification_svc:5000
+        description: Internal Docker Compose notification service
       responses:
         '200':
-          description: Gateway is reachable; this does not check upstream services.
+          description: The selected server is reachable; this does not check upstream services.
           content:
             text/plain:
               schema:
@@ -2237,6 +2457,16 @@ paths:
               example: 'ok
 
                 '
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+              example:
+                status: ok
   /api/payments/webhooks/stripe:
     post:
       tags: [Payments]
@@ -3599,6 +3829,11 @@ components:
       name: registration_session
       description: Anonymous registration session created by the registration CSRF endpoint. This is separate
         from the signed-in users session.
+    DashboardSession:
+      type: apiKey
+      in: cookie
+      name: session
+      description: Dashboard session cookie holding the dashboard CSRF state.
     CsrfToken:
       type: apiKey
       in: header
@@ -3622,6 +3857,14 @@ components:
       in: header
       name: X-Payments-Signature
       description: HMAC-SHA256 hex digest of the raw request body using EVENTS_SHARED_SECRET.
+    NotificationPathSignature:
+      type: apiKey
+      in: header
+      name: X-Dashboard-Signature
+      description: >
+        Hex HMAC-SHA256 using DASHBOARD_SHARED_SECRET over the UTF-8 bytes of
+        METHOD:/request/path, with an uppercase method and the actual decoded request path.
+        For example, GET:/user_notifications/student-42/unread_count.
     StripeSignature:
       type: apiKey
       in: header
@@ -3633,6 +3876,13 @@ components:
       name: X-Moderation-Signature
       description: HMAC-SHA256 hex digest of the raw request body using MODERATION_SHARED_SECRET.
   parameters:
+    NotificationRecipientId:
+      name: id
+      in: path
+      required: true
+      description: Recipient user ID.
+      schema:
+        type: string
     ChatId:
       name: chat_id
       in: path
@@ -3653,6 +3903,114 @@ components:
         type: string
         format: uuid
   schemas:
+    NotificationType:
+      type: string
+      enum:
+      - become_tutor_request_created
+      - become_tutor_request_approved
+      - session_created
+      - session_updated
+      - session_canceled
+      - session_reminder
+      - message_new
+      - tutor_request_created
+      - tutor_request_proposal
+      - tutor_request_proposal_accepted
+      - ticket_updated
+      - college_created
+    NotificationSendRequest:
+      type: object
+      required: [recipient_id, recipient_role]
+      properties:
+        recipient_id:
+          type: string
+          minLength: 1
+          description: ID of the user receiving the notification.
+        recipient_role:
+          type: string
+          minLength: 1
+          description: Recipient role used to select the delivery policy for this type.
+        recipient_email:
+          type: [string, 'null']
+          description: Optional recipient email. Required for email delivery if lookup cannot supply one.
+        actor_id:
+          type: [string, 'null']
+          description: ID of the user who triggered the notification, if applicable.
+        payload:
+          type: [object, 'null']
+          description: >
+            Optional template values. For types without a fixed link, link may be a relative
+            path starting with one slash. The supplied link is ignored for message_new.
+          additionalProperties: true
+    Notification:
+      type: object
+      required: [id, recipient_id, actor_id, type, title, body, link, payload, read_at, created_at, updated_at, event_id, count]
+      properties:
+        id:
+          type: string
+        recipient_id:
+          type: string
+        actor_id:
+          type: [string, 'null']
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        title:
+          type: string
+        body:
+          type: string
+        link:
+          type: [string, 'null']
+        payload:
+          type: object
+          additionalProperties: true
+        read_at:
+          type: [string, 'null']
+          format: date-time
+          description: Null until marked read.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: [string, 'null']
+          format: date-time
+        event_id:
+          type: [string, 'null']
+        count:
+          type: integer
+          minimum: 1
+    NotificationPage:
+      type: object
+      required: [items, total, page, per_page, has_next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        per_page:
+          type: integer
+          minimum: 1
+        has_next:
+          type: boolean
+    NotificationUnreadCount:
+      type: object
+      required: [count]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+    NotificationMarkedCount:
+      type: object
+      required: [marked]
+      properties:
+        marked:
+          type: integer
+          minimum: 0
     ReportCreate:
       type: object
       properties:

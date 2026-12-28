@@ -8,7 +8,20 @@ from dashboard_svc.app import create_app
 
 PLATFORM_ADMIN = {"id": "admin-1", "username": "platform", "roles": ["platform_admin"],
                   "email_verified": True, "username_completed": True}
-STUDENT = {"id": "student-1", "username": "student", "roles": ["student"], "email_verified": True}
+STUDENT = {
+    "id": "student-1", "username": "student", "roles": ["student"], "email_verified": True,
+    "preferences": {
+        "learning": {
+            "styles": {"visual": 0, "auditory": 0, "reading_writing": 0, "kinesthetic": 0},
+            "availability": "flexible", "location": "flexible", "budget": None,
+        },
+        "teaching": {
+            "styles": {"visual": 0, "auditory": 0, "reading_writing": 0, "kinesthetic": 0},
+            "availability": "flexible", "location": "flexible", "budget": None,
+        },
+    },
+    "learning_preferences_completed": False, "teaching_preferences_completed": False,
+}
 
 SUMMARY = {"total": 5, "by_role": {"student": 3, "tutor": 1, "college_admin": 1, "platform_admin": 1},
            "by_status": {"active": 4, "suspended": 1},

@@ -1,0 +1,29 @@
+{% extends "dashboard_base.html" %}
+{% block title %}Notifications{% endblock %}
+{% block body_class %}dashboard-page notifications-page{% endblock %}
+{% block head %}
+{{ super() }}
+<link rel="stylesheet" href="{{ url_for('static', filename='notifications.css') }}">
+{% endblock %}
+{% block dashboard_content %}
+<h1>Notifications</h1>
+<p id="notification-read-error" class="alert alert-warning" role="alert" hidden>Could not mark notifications as read. Please refresh the page to try again.</p>
+<span id="notification-center-open" hidden></span>
+
+{% if notifications["items"] %}
+    <ul class="notifications-list">
+    {% for notification in notifications["items"] %}
+        <li>
+          {% if notification.display_link %}
+          <a class="notification-card" href="{{ notification.display_link }}">{{ (notification.body | replace(notification.display_link, '')).rstrip(' :') }}</a>
+          {% else %}
+          <div class="notification-card">{{ notification.body }}</div>
+          {% endif %}
+        </li>
+    {% endfor %}
+    </ul>
+{% else %}
+    <p>No notifications.</p>
+{% endif %}
+
+{% endblock %}

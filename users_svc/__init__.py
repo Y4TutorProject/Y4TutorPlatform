@@ -41,6 +41,7 @@ def create_app(config=None, dao=None):
         COLLEGE_API_URL=os.getenv("COLLEGE_API_URL", "http://college_svc:5000"),
         LMS_API_URL=os.getenv("LMS_API_URL", "http://lms_svc:5000"),
         COLLEGE_SYNC_TOKEN=os.getenv("COLLEGE_SYNC_TOKEN", ""),
+        NOTIFICATION_USER_LOOKUP_TOKEN=os.getenv("NOTIFICATION_USER_LOOKUP_TOKEN", ""),
     )
     if config:
         app.config.update(config)

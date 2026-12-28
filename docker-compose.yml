@@ -75,6 +75,7 @@ services:
       - MONGO_COLLECTION_NAME=users
       - LMS_API_URL=http://lms_svc:5000
       - COLLEGE_SYNC_TOKEN=${COLLEGE_SYNC_TOKEN:-}
+      - NOTIFICATION_USER_LOOKUP_TOKEN=${NOTIFICATION_USER_LOOKUP_TOKEN:-}
     depends_on:
       users_db:
         condition: service_healthy
@@ -184,6 +185,7 @@ services:
       - DEV_MODE=${DEV_MODE:-false}
       - PAYMENTS_API_URL=http://payments_svc:5000
       - MODERATION_API_URL=http://moderation_svc:5000
+      - NOTIFICATIONS_API_URL=http://notification_svc:5000
       - SESSION_SECRET=${SESSION_SECRET}
     depends_on:
       users_svc:
@@ -195,6 +197,8 @@ services:
       lms_svc:
         condition: service_started
       sessions_svc:
+        condition: service_started
+      notification_svc:
         condition: service_started
   matching_svc:
     container_name: matching_svc
@@ -312,6 +316,29 @@ services:
     depends_on:
       payments_db:
         condition: service_healthy
+  
+  notification_svc:
+    container_name: notification_svc
+    build:
+      context: ./notification_svc
+      dockerfile: Dockerfile
+    ports:
+      - "5059:5000"
+    environment:
+      - FLASK_ENV=development
+      - MONGO_URI=mongodb://admin:password@notification_db:27017/?authSource=admin
+      - MONGO_DB_NAME=notification_db
+      - MONGO_COLLECTION_NAME=notifications
+      - SMTP_HOST=mailpit
+      - SMTP_PORT=1025
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - MAIL_FROM=${MAIL_FROM:-no-reply@tutorplatform.com}
+      - NOTIFICATIONS_KEY=${NOTIFICATIONS_KEY:-}
+      - DASHBOARD_SHARED_SECRET=${DASHBOARD_SHARED_SECRET}
+      - USERS_API_URL=http://users_svc:5000
+      - NOTIFICATION_USER_LOOKUP_TOKEN=${NOTIFICATION_USER_LOOKUP_TOKEN:-}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8080}
 
 # DATABASES
 
@@ -426,6 +453,22 @@ services:
       - MONGO_INITDB_ROOT_PASSWORD=password
     volumes:
       - ./payments_svc/payments_db_data:/data/db
+
+  notification_db:
+    container_name: notification_db
+    image: mongo:latest
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    ports:
+      - "27024:27017"
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=admin
+      - MONGO_INITDB_ROOT_PASSWORD=password
+    volumes:
+      - ./notification_svc/notification_db_data:/data/db
 
 # TOOLS
 
