@@ -49,7 +49,7 @@ message.new
 tutor_request.created
 tutor_request.proposal
 tutor_request.proposal.accepted
-ticket.created
+ticket_updated
 college.created
 ```
 
@@ -133,3 +133,9 @@ When serialized, timestamps are ISO-formatted strings. `Notification.is_read` is
 - `mark_all_read(user_id)` — mark all of that user's unread notifications and return the number changed.
 
 The user ID is included in read updates so one recipient cannot mark another recipient's notification as read through the DAO.
+
+The dashboard displays an unread-count badge and marks all notifications read
+when the notification center opens. Its read-state endpoints use the
+authenticated dashboard user and require CSRF protection for the update.
+Dashboard-to-notification-service list, count, and mark-read requests are signed
+with `DASHBOARD_SHARED_SECRET`, binding each request to its method and path.
