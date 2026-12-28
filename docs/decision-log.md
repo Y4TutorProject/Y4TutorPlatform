@@ -434,7 +434,7 @@ These entries record implemented decisions. Reasons and alternatives were writte
 
 **Trade-off:** For a higher price the student pays the new price in full and the first payment is refunded, so their card shows both for a few days and the platform loses Stripe's fee on the first payment. Charging only the difference would mean two payments per session in every refund, payout and chargeback. A partial payment to the tutor after a dispute replaces the fixed fee, and the platform takes its share from the tutor's part instead.
 
-## 029 - Add notifications service
+## 037 - Add notifications service
 
 **Date:** 2026-12-28
 
@@ -445,3 +445,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Send notifications directly from each service.
 
 **Trade-off:** Adds another service to maintain and deploy, but improves overall system architecture and user experience.
+
+## 038 - Allow only the dashboard to access notification service
+
+**Date:** 2026-12-28
+
+**Decision:** Restrict access to the notifications service so that only the dashboard service can interact with it.
+
+**Why:** This ensures that all notifications are funneled through a single point, maintaining consistency and security. It also prevents other services from bypassing the centralized notification logic.
+
+**Other options:** Allow multiple services to access the notifications service directly.
+
+**Trade-off:** Limits flexibility for other services to send notifications directly, but enhances control and security over notification handling.
