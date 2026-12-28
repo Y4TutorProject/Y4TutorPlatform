@@ -31,7 +31,7 @@ vectors; matching does not fetch tutor profiles itself.
 - `app.py` - creates the Flask app, configures shared templates and static files, and registers routes.
 - `users_client.py` - checks authentication and forwards session information to upstream services.
 - `messaging_client.py` - signs requests to messaging and forwards its session cookie.
-- `sessions_client.py` - signs requests to the sessions service.
+- `sessions_client.py` - signs requests to the sessions, payments and reviews services.
 - `clean_text.py` - cleans text data used by the dashboard.
 - `process_preferences.py` - builds preference vectors and calls the matching service.
 - `routes/` - contains route blueprints, role selection and dashboard rendering helpers.
@@ -92,6 +92,7 @@ the route blueprints on the app. Dashboard routes use `@login_required` from
 - `messaging.py` - `/messages` (chat list) and `/getmessages` (opens or creates a chat with another user).
 - `payouts.py` - what a tutor is owed, setting up payouts and taking money out. See [Payouts](#payouts).
 - `sessions.py` - requesting, accepting, paying for and cancelling sessions. See [Sessions](#sessions).
+- `reviews.py` - leaving a review after a completed session, the sessions still to review and the reviews about someone. See [Reviews](reviews.md#dashboard-routes).
 
 ## Role switching and preferences
 

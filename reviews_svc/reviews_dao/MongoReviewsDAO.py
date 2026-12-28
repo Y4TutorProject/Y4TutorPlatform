@@ -1,19 +1,26 @@
 import os
 
-from pymongo import ASCENDING, MongoClient
+from pymongo import ASCENDING, DESCENDING, MongoClient
+from pymongo.errors import DuplicateKeyError
+
+
+class DuplicateReview(Exception):
+    """This person has already reviewed this session."""
 
 
 class MongoReviewsDAO:
-    """MongoDB access for review windows.
+    """MongoDB access for review windows and reviews.
 
     A review window opens when a session is completed, so its student and tutor can each
-    review the other until it closes. There is one window for each session.
+    review the other until it closes. There is one window for each session, and at most one
+    review from each person in it.
     """
 
     def __init__(self, uri=None, db_name=None):
         self.client = MongoClient(uri or os.environ["MONGO_URI"], serverSelectionTimeoutMS=5000)
         self.db = self.client[db_name or os.getenv("MONGO_DB_NAME", "reviews_db")]
         self.windows = self.db["review_windows"]
+        self.reviews = self.db["reviews"]
 
     def connect_to_database(self):
         self.client.admin.command("ping")
@@ -22,6 +29,8 @@ class MongoReviewsDAO:
         self.windows.create_index([("sessionId", ASCENDING)], unique=True)
         self.windows.create_index([("studentId", ASCENDING), ("closesAt", ASCENDING)])
         self.windows.create_index([("tutorId", ASCENDING), ("closesAt", ASCENDING)])
+        self.reviews.create_index([("sessionId", ASCENDING), ("reviewerId", ASCENDING)], unique=True)
+        self.reviews.create_index([("revieweeId", ASCENDING), ("direction", ASCENDING), ("createdAt", DESCENDING)])
 
     def open_window(self, window):
         """Save a session's review window. sessions_svc may send the same event again, so a
@@ -33,3 +42,37 @@ class MongoReviewsDAO:
 
     def get_window(self, session_id):
         return self.windows.find_one({"sessionId": session_id}, {"_id": 0})
+
+    def open_windows_for(self, user_id, now):
+        """Windows still open where this person took part and has not left a review yet."""
+        windows = list(self.windows.find(
+            {"$or": [{"studentId": user_id}, {"tutorId": user_id}], "closesAt": {"$gt": now}},
+            {"_id": 0},
+        ).sort("closesAt", ASCENDING))
+        reviewed = {review["sessionId"] for review in self.reviews.find(
+            {"reviewerId": user_id, "sessionId": {"$in": [w["sessionId"] for w in windows]}},
+            {"sessionId": 1},
+        )}
+        return [window for window in windows if window["sessionId"] not in reviewed]
+
+    def add_review(self, review):
+        """Save a review. Raises DuplicateReview if this person already reviewed the session."""
+        try:
+            self.reviews.insert_one(dict(review))
+        except DuplicateKeyError as error:
+            raise DuplicateReview() from error
+
+    def reviews_about(self, user_id, direction, limit):
+        return list(self.reviews.find(
+            {"revieweeId": user_id, "direction": direction}, {"_id": 0},
+        ).sort("createdAt", DESCENDING).limit(limit))
+
+    def rating_summary(self, user_id, direction):
+        """How many reviews someone has in one direction, and their average to one decimal place."""
+        result = list(self.reviews.aggregate([
+            {"$match": {"revieweeId": user_id, "direction": direction}},
+            {"$group": {"_id": None, "count": {"$sum": 1}, "average": {"$avg": "$rating"}}},
+        ]))
+        if not result or not result[0]["count"]:
+            return {"count": 0, "average": None}
+        return {"count": result[0]["count"], "average": round(result[0]["average"], 1)}

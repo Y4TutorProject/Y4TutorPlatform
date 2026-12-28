@@ -79,7 +79,8 @@ python3.12 -m venv .venv-matching
 | Help tickets | `test_help_tickets.py`, `test_help_page.py`, `help_ui.test.cjs` |
 | Session requests, sessions, and where they appear | `test_sessions_svc.py`, `test_dashboard_sessions.py`, `sessions_ui.test.cjs` |
 | Payments, refunds and webhooks | `test_payments_svc.py` |
-| Review windows from completed sessions | `test_reviews_svc.py` |
+| Review windows, reviews and who can review | `test_reviews_svc.py` |
+| Dashboard review routes | `test_dashboard_reviews.py` |
 | Tutor payouts | `test_payouts.py`, `payouts_ui.test.cjs` |
 | Session disputes | `test_disputes.py`, `test_help_tickets.py`, `moderation_actions_ui.test.cjs`, `help_ui.test.cjs` |
 | Chargebacks and refund watch | `test_chargebacks.py`, `test_refund_watch.py`, `test_help_tickets.py`, `moderation_actions_ui.test.cjs` |

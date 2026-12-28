@@ -184,6 +184,7 @@ services:
       - SESSIONS_API_URL=http://sessions_svc:5000
       - DEV_MODE=${DEV_MODE:-false}
       - PAYMENTS_API_URL=http://payments_svc:5000
+      - REVIEWS_API_URL=http://reviews_svc:5000
       - MODERATION_API_URL=http://moderation_svc:5000
       - NOTIFICATIONS_API_URL=http://notification_svc:5000
       - SESSION_SECRET=${SESSION_SECRET}
@@ -329,6 +330,7 @@ services:
       - MONGO_URI=mongodb://admin:password@reviews_db:27017/?authSource=admin
       - MONGO_DB_NAME=reviews_db
       - EVENTS_SHARED_SECRET=${EVENTS_SHARED_SECRET:-}
+      - DASHBOARD_SHARED_SECRET=${DASHBOARD_SHARED_SECRET}
       - REVIEW_WINDOW_DAYS=${REVIEW_WINDOW_DAYS:-14}
     depends_on:
       reviews_db:

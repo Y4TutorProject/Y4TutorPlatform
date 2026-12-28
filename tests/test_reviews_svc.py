@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+from datetime import datetime, timedelta, timezone
 
 import mongomock
 import pytest
@@ -9,6 +10,7 @@ from reviews_svc.app import create_app
 from reviews_svc.reviews_dao.MongoReviewsDAO import MongoReviewsDAO
 
 EVENTS_SECRET = "events-secret"
+DASHBOARD_SECRET = "dashboard-secret"
 SESSION = {"id": "session-1", "tutorId": "tutor-1", "studentId": "student-1", "moduleId": "module-1",
            "startTime": "2026-12-01T10:00:00+00:00", "endTime": "2026-12-01T11:00:00+00:00",
            "status": "completed", "price": 2500}
@@ -24,7 +26,8 @@ def dao(monkeypatch):
 
 @pytest.fixture
 def client(dao):
-    return create_app({"EVENTS_SHARED_SECRET": EVENTS_SECRET}, dao=dao).test_client()
+    return create_app({"EVENTS_SHARED_SECRET": EVENTS_SECRET, "DASHBOARD_SHARED_SECRET": DASHBOARD_SECRET},
+                      dao=dao).test_client()
 
 
 def send(client, payload, secret=EVENTS_SECRET):
@@ -114,3 +117,171 @@ def test_sessions_svc_sends_completed_events_to_reviews():
 
     config = {"EVENTS_SHARED_SECRET": "x", "REVIEWS_API_URL": "http://reviews_svc:5000"}
     assert {"event": SESSION_COMPLETED, "target": "REVIEWS_API_URL"} in events_to_send(config, SESSION_COMPLETED)
+
+
+# Reviews (YGPT-120 to YGPT-123)
+
+def ago(**delta):
+    return (datetime.now(timezone.utc) - timedelta(**delta)).replace(microsecond=0).isoformat()
+
+
+def complete(client, session_id="session-2", ended=None, student="student-1", tutor="tutor-1"):
+    """A session that has just been completed, so its review window is open."""
+    session = {**SESSION, "id": session_id, "studentId": student, "tutorId": tutor, "endTime": ended or ago(hours=1)}
+    assert send(client, {"event": "session.completed", "session": session}).status_code == 200
+
+
+def dashboard(client, method, path, payload=None, secret=DASHBOARD_SECRET):
+    body = b"" if payload is None else json.dumps(payload).encode()
+    headers = {"Content-Type": "application/json"}
+    if secret:
+        headers["X-Dashboard-Signature"] = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return client.open(path, method=method, data=body or None, headers=headers)
+
+
+def review(client, reviewer="student-1", session_id="session-2", rating=5, comment="Clear and patient."):
+    return dashboard(client, "POST", "/reviews",
+                     {"sessionId": session_id, "reviewerId": reviewer, "rating": rating, "comment": comment})
+
+
+def test_student_reviews_their_tutor(client):
+    complete(client)
+    response = review(client)
+
+    assert response.status_code == 201
+    saved = response.get_json()["review"]
+    assert {k: saved[k] for k in ("sessionId", "moduleId", "reviewerId", "revieweeId", "direction", "rating",
+                                  "comment")} == {
+        "sessionId": "session-2", "moduleId": "module-1", "reviewerId": "student-1", "revieweeId": "tutor-1",
+        "direction": "student_to_tutor", "rating": 5, "comment": "Clear and patient."}
+    assert saved["createdAt"] == saved["updatedAt"]
+
+
+def test_tutor_reviews_their_student(client):
+    complete(client)
+    saved = review(client, reviewer="tutor-1", rating=4, comment=None).get_json()["review"]
+    assert (saved["revieweeId"], saved["direction"], saved["comment"]) == ("student-1", "tutor_to_student", None)
+
+
+def test_both_people_can_review_the_same_session(client, dao):
+    complete(client)
+    assert review(client).status_code == 201
+    assert review(client, reviewer="tutor-1").status_code == 201
+    assert dao.reviews.count_documents({}) == 2
+
+
+def test_one_review_per_person_per_session(client, dao):
+    complete(client)
+    review(client)
+    again = review(client, rating=1)
+    assert again.status_code == 409
+    assert again.get_json()["error"] == "You have already reviewed this session."
+    assert dao.reviews.find_one({})["rating"] == 5
+
+
+def test_only_completed_sessions_can_be_reviewed(client):
+    response = review(client, session_id="never-completed")
+    assert response.status_code == 404
+    assert response.get_json()["error"] == "Only completed sessions can be reviewed."
+
+
+def test_only_the_two_people_in_the_session_can_review_it(client, dao):
+    complete(client)
+    response = review(client, reviewer="someone-else")
+    assert response.status_code == 403
+    assert dao.reviews.count_documents({}) == 0
+
+
+def test_reviews_close_after_the_window(client, dao):
+    complete(client, ended=ago(days=15))
+    response = review(client)
+    assert response.status_code == 409
+    assert response.get_json()["error"].startswith("Reviews for this session closed on ")
+    assert dao.reviews.count_documents({}) == 0
+
+
+def test_last_day_of_the_window_is_still_open(client):
+    complete(client, ended=ago(days=13, hours=23))
+    assert review(client).status_code == 201
+
+
+@pytest.mark.parametrize("rating", [0, 6, 4.5, "5", True, None])
+def test_rating_must_be_one_to_five_whole_stars(client, rating):
+    complete(client)
+    response = review(client, rating=rating)
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "Choose a rating from 1 to 5 stars."
+
+
+def test_comment_is_trimmed_and_blank_means_none(client):
+    complete(client)
+    assert review(client, comment="   ").get_json()["review"]["comment"] is None
+
+
+def test_long_comment_says_how_long_it_is(client):
+    complete(client)
+    response = review(client, comment="a" * 1001)
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "Keep the comment to 1000 characters. It has 1001."
+
+
+@pytest.mark.parametrize("payload", [
+    {"reviewerId": "student-1", "rating": 5},
+    {"sessionId": "session-2", "rating": 5},
+    {"sessionId": "session-2", "reviewerId": " ", "rating": 5},
+    {"sessionId": "session-2", "reviewerId": "student-1", "rating": 5, "comment": 12},
+])
+def test_incomplete_reviews_are_refused(client, payload):
+    complete(client)
+    assert dashboard(client, "POST", "/reviews", payload).status_code == 400
+
+
+@pytest.mark.parametrize("method, path", [
+    ("POST", "/reviews"), ("GET", "/users/tutor-1/reviews"), ("GET", "/users/tutor-1/review-windows")])
+@pytest.mark.parametrize("secret", [None, "wrong", EVENTS_SECRET])
+def test_review_routes_must_be_signed_by_the_dashboard(client, method, path, secret):
+    payload = {"sessionId": "s", "reviewerId": "r", "rating": 5} if method == "POST" else None
+    assert dashboard(client, method, path, payload, secret).status_code == 401
+
+
+def test_session_events_cannot_use_the_dashboard_secret(client):
+    assert send(client, {"event": "session.completed", "session": SESSION}, DASHBOARD_SECRET).status_code == 401
+
+
+def test_reviews_about_a_tutor_with_their_average(client):
+    for n, rating in enumerate([5, 4, 4]):
+        complete(client, f"s{n}", student=f"student-{n}")
+        review(client, reviewer=f"student-{n}", session_id=f"s{n}", rating=rating)
+    # The tutor's review of a student is about the student, so it isn't counted here.
+    review(client, reviewer="tutor-1", session_id="s0", rating=1)
+
+    data = dashboard(client, "GET", "/users/tutor-1/reviews").get_json()
+    assert data["summary"] == {"count": 3, "average": 4.3}
+    assert sorted(r["reviewerId"] for r in data["reviews"]) == ["student-0", "student-1", "student-2"]
+
+    about_student = dashboard(client, "GET", "/users/student-0/reviews?as=student").get_json()
+    assert about_student["summary"] == {"count": 1, "average": 1.0}
+    assert about_student["reviews"][0]["direction"] == "tutor_to_student"
+
+
+def test_nobody_reviewed_yet(client):
+    assert dashboard(client, "GET", "/users/tutor-1/reviews").get_json() == {
+        "reviews": [], "summary": {"count": 0, "average": None}}
+
+
+def test_reviews_about_needs_tutor_or_student(client):
+    assert dashboard(client, "GET", "/users/tutor-1/reviews?as=admin").status_code == 400
+
+
+def test_open_windows_list_what_each_person_can_still_review(client):
+    complete(client, "soon", ended=ago(days=10))
+    complete(client, "later", ended=ago(hours=1))
+    complete(client, "closed", ended=ago(days=20))
+    complete(client, "not-theirs", student="student-9", tutor="tutor-9")
+    review(client, session_id="later", reviewer="tutor-1")
+
+    student = dashboard(client, "GET", "/users/student-1/review-windows").get_json()["windows"]
+    assert [(w["sessionId"], w["role"], w["otherUserId"]) for w in student] == [
+        ("soon", "student", "tutor-1"), ("later", "student", "tutor-1")]
+    tutor = dashboard(client, "GET", "/users/tutor-1/review-windows").get_json()["windows"]
+    assert [w["sessionId"] for w in tutor] == ["soon"]
