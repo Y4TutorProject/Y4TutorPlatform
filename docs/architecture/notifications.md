@@ -15,9 +15,6 @@ NotificationService
     | builds and routes a NotificationEvent per recipient
     | checks the notification definition for role and delivery channels
     v
-NotificationStore interface
-    |
-    v
 MongoNotificationDAO
     | persists and fetches notification documents
     v
@@ -33,10 +30,8 @@ Caller / future dashboard API
 
 - `Models/NotificationType.py` defines the supported notification type values.
 - `Models/NotificationDefinitions.py` is the single source for each type's roles, delivery channels, title/body templates, and optional fixed link. A fixed link takes precedence over a payload link. `build_notification_content(type, payload)` formats available context and supplies defaults.
-- `Models/NotificationBody.py` and `Models/NotificationPolicy.py` remain thin compatibility exports for the renderer and channel lookup.
 - `Models/NotificationEvent.py` describes one notification event for one recipient. It validates its identifiers, type, role, and data fields. `actor_id` identifies who triggered it; it may be null for system-generated notifications.
-- `Models/NotificationStore.py` defines the storage contract independently of MongoDB.
-- `notification_service.py` applies the role/type policy, creates events, and delegates saving and fetching to the store.
+- `notification_service.py` applies the role/type policy, creates events, and delegates saving and fetching to `MongoNotificationDAO`.
 - `app.py` exposes the health check and `POST /send_notification/<notification_type>` endpoint.
 - `Objects/Notification.py` represents a persisted notification. It converts MongoDB documents to dictionaries, formats timestamps, and exposes `is_read`.
 - `notifications_dao/mongo_notification_dao.py` implements the storage contract using MongoDB.
@@ -104,7 +99,7 @@ service.send_notification(
 
 New-message notifications are sent both in-app and by email. They always link to `/messages` on `PUBLIC_BASE_URL`, regardless of a supplied payload link. After the messaging socket acknowledges that a text message was persisted, the browser calls the authenticated dashboard callback. The dashboard verifies the chat against the messaging service, looks up the other participant's role, and signs the request to the notification service. It does not send the message text or require the participant's email. The callback is best-effort; delivery is not retried if the browser closes or a service is unavailable.
 
-`save_event()` inserts a separate unread notification for each event. Event-based documents store the type, actor, template payload, link, and read metadata; they do not store the rendered title or body. The `Notification` object generates those display strings from the type and payload when documents are fetched.
+`save_event()` inserts a separate unread notification for each event. Event-based documents store the type, actor, template payload, link, and read metadata; they do not store the rendered title or body. The payload includes the recipient role only when the notification definition has role-specific text. The `Notification` object generates display strings from the type and payload when documents are fetched.
 
 ## Stored notification shape
 
@@ -129,7 +124,7 @@ When serialized, timestamps are ISO-formatted strings. `Notification.is_read` is
 
 ## Fetching and updating read state
 
-`NotificationStore` and `MongoNotificationDAO` provide:
+`MongoNotificationDAO` provides:
 
 - `get(notification_id)` — fetch one notification by its MongoDB ObjectId.
 - `list_for_user(user_id, unread_only=False, page=1, per_page=20)` — fetch that user's notifications newest first. The result includes `items`, `total`, `page`, `per_page`, and `has_next`.
