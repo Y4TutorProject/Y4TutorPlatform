@@ -42,11 +42,14 @@ Each review is one document in `reviews`:
 
 | Field | Meaning |
 | --- | --- |
+| `id` | UUID, used to report or hide the review. Reviews saved before YGPT-89 have none |
 | `sessionId`, `moduleId` | The completed session and its module |
 | `reviewerId`, `revieweeId` | Who wrote it and who it is about |
 | `direction` | `student_to_tutor` or `tutor_to_student` |
 | `rating` | A whole number of stars from 1 to 5 |
 | `comment` | Up to 1000 characters, or `null`. Spaces at either end are removed |
+| `collegeId` | The reviewer's college, so reports and automatic tickets go to its admins. `null` without one |
+| `hidden` | `null`, or `at` and `ticketId` once an admin hides it. Hidden reviews are kept but are left out of every list, average and automatic check |
 | `createdAt`, `updatedAt` | UTC times. Reviews can't be changed yet, so they are the same |
 
 A review is saved only if:
@@ -70,6 +73,10 @@ The dashboard signs these requests in the `X-Dashboard-Signature` header.
 | `GET /users/<id>/reviews?as=tutor` | Reviews about someone as a tutor, newest first, at most 100, and `summary` with `count` and `average` to one decimal place. `as=student` gives the reviews tutors left about them |
 | `POST /ratings` | Average ratings for up to 200 people in one role, from `userIds` and `as` (`tutor` or `student`): `{"ratings": {id: {"count", "average"}}}`. Someone with no reviews has `count` 0 and `average` `null` |
 | `GET /users/<id>/review-windows` | The completed sessions they can still review, the soonest to close first: `sessionId`, `moduleId`, `role`, `otherUserId`, `sessionEndedAt` and `closesAt` |
+| `POST /reviews/<id>/report` | Reports a review to admins, from `reporterId`, `reporterUsername`, `reason` (`harassment`, `spam`, `inappropriate` or `other`), optional `details` up to 1000 characters and `collegeId`. Returns `201`. Writers can't report their own review, and hidden reviews give `404`. moderation_svc's `409` (already reported) and `429` (too many reports) are passed on |
+
+moderation_svc signs `POST /internal/reviews/<id>/hide` in the `X-Moderation-Signature` header,
+with the `ticketId` of the ticket that hid it. Hiding a review twice keeps the first.
 
 Errors return `{"error": "..."}` with a message that can be shown as it is.
 
@@ -82,7 +89,8 @@ Through the gateway they are under `/api/dashboard/`.
 | --- | --- |
 | `POST /reviews` | Leaves a review as the signed-in person, from `sessionId`, `rating` and `comment` |
 | `GET /reviews/pending` | Their sessions still to review, each with the other person's `displayName` |
-| `GET /users/<id>/reviews?as=tutor` | Reviews about someone as a tutor or student, each with `reviewerName` |
+| `GET /users/<id>/reviews?as=tutor` | Reviews about someone as a tutor or student, each with `reviewerName` and `canReport`: true for anyone but the writer, when the review has an `id` |
+| `POST /reviews/<id>/report` | Reports a review as the signed-in person, from `reason` and `details` |
 
 If reviews_svc can't be reached, they return `502` with "This is unavailable right now. Try
 again soon."
@@ -99,4 +107,36 @@ REVIEW_WINDOW_DAYS
 How many days after a session ends its review window stays open. Defaults to 14. The
 service does not start with a value below 1.
 
+MODERATION_API_URL, MODERATION_SHARED_SECRET
+moderation_svc, for review reports and automatic tickets, and the secret it signs hide
+requests with. The same secret as in moderation_svc.
+
+REVIEW_ALERT_COUNT, REVIEW_ALERT_DAYS
+How many low reviews in how many days raise an automatic ticket. Default 3 and 30. The
+service does not start with either below 1.
+
 `REVIEWS_API_URL` in sessions_svc and the dashboard is `http://reviews_svc:5000` in Docker Compose.
+
+## Reporting and hiding reviews
+
+On a tutor's card, **Read reviews** shows a **Report** button on each review the signed-in
+person didn't write. It opens a form under the review with the reason and optional details for
+admins. The report joins the review's [moderation ticket](moderation.md#tickets), and the copy
+admins see is the stars and comment.
+
+An admin resolving that ticket can tick **hide this review**. moderation_svc hides it before the
+ticket is resolved, so if reviews_svc doesn't answer the ticket stays open. Admins can also
+warn, mute or take other action against the writer, as for any report.
+
+## Automatic tickets for low reviews
+
+After a review of 1 or 2 stars, reviews_svc counts the shown low reviews in the last
+`REVIEW_ALERT_DAYS` days:
+
+- about the reviewee: a `low_ratings` alert, "gets many low ratings"
+- written by the reviewer: a `harsh_reviews` alert, "gives many low ratings"
+
+At `REVIEW_ALERT_COUNT` or more it saves an alert in `review_alerts`, at most one of each kind
+per person in that time, and sends it to moderation_svc's `/internal/review-alerts` with the
+reviews it counted. An alert moderation doesn't accept stays unsent and is tried again after
+the next review. See decision log entry 040.

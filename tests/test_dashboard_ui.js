@@ -11,17 +11,19 @@ class Element {
         this.attributes = {};
         this.dataset = {};
         this.textContent = "";
+        this.value = "";
     }
 
-    append(...children) { this.children.push(...children); }
-    replaceChildren(...children) { this.children = children; }
+    append(...children) { children.forEach(child => { if (child instanceof Element) child.parent = this; }); this.children.push(...children); }
+    replaceChildren(...children) { this.children = []; this.append(...children); }
+    remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
     setAttribute(name, value) { this.attributes[name] = value; }
     addEventListener(name, callback) { this[name] = callback; }
     querySelector(selector) { return selector === ".module-name" ? this.name : null; }
     get childElementCount() { return this.children.length; }
 }
 
-function dashboard(fetch) {
+function dashboard(fetch, csrf = "page-token") {
     const buttons = ["module-1", "module-2"].map((id, index) => {
         const button = new Element("button");
         button.dataset.module = id;
@@ -35,7 +37,8 @@ function dashboard(fetch) {
         addEventListener: (_, callback) => callback(),
         querySelectorAll: () => buttons,
         getElementById: id => id === "tutor-results" ? results : selected,
-        createElement: tag => new Element(tag)
+        createElement: tag => new Element(tag),
+        querySelector: selector => selector === "[data-csrf]" ? { dataset: { csrf } } : null
     };
     const code = fs.readFileSync(path.join(__dirname, "..", "frontend_shared", "static", "dashboard.js"), "utf8");
     vm.runInNewContext(code, { document, fetch, console: { error() {} } });
@@ -172,4 +175,66 @@ test("reviews that fail to load say so and are tried again", async () => {
     await button.click();
     await button.click();
     assert.equal(panel.children[0].textContent, "No reviews yet.");
+});
+
+// Reporting a review (YGPT-89)
+
+async function openReviews(onPost) {
+    const posts = [];
+    const ui = dashboard(async (url, options = {}) => {
+        if (options.method === "POST") { posts.push({ url, options }); return onPost(); }
+        if (url.includes("/reviews")) return { ok: true, json: async () => ({ reviews: [
+            { id: "r1", rating: 1, reviewerName: "sam", createdAt: "2026-12-20T10:00:00+00:00", comment: "Bad", canReport: true },
+            { id: "r2", rating: 5, reviewerName: "me", createdAt: "2026-12-21T10:00:00+00:00", comment: null, canReport: false }] }) };
+        return { ok: true, json: async () => ({ tutors: [tutorWith({ count: 2, average: 3 })] }) };
+    });
+    await ui.buttons[0].click();
+    const card = ui.results.children[0].children[0];
+    await card.children[2].children[2].click();
+    const [first, second] = card.children[3].children[0].children;
+    return { first, second, posts };
+}
+
+test("only reviews someone can report have a Report button", async () => {
+    const { first, second } = await openReviews();
+    assert.equal(first.children[0].children[2].textContent, "Report");
+    assert.equal(second.children[0].children.length, 2);
+});
+
+test("Report opens a form under the review and sends the reason and details", async () => {
+    const { first, posts } = await openReviews(async () => ({ ok: true, json: async () => ({ reported: true }) }));
+    const open = first.children[0].children[2];
+    await open.click();
+    assert.equal(open.hidden, true);
+    assert.equal(open.attributes["aria-expanded"], "true");
+    const form = first.children[2];
+    assert.equal(form.children[0].textContent, "Why are you reporting this review?");
+    assert.deepEqual(form.children[1].children.map(option => option.textContent), ["Harassment", "Spam", "Inappropriate", "Something else"]);
+    form.children[1].value = "inappropriate";
+    form.children[3].value = "  Personal remarks ";
+    await form.children[4].children[0].click();
+    assert.equal(posts[0].url, "/api/dashboard/reviews/r1/report");
+    assert.equal(posts[0].options.headers["X-CSRFToken"], "page-token");
+    assert.deepEqual(JSON.parse(posts[0].options.body), { reason: "inappropriate", details: "Personal remarks" });
+    assert.equal(form.children[0].textContent, "Thanks. Your report was sent to the admins.");
+});
+
+test("a refused report says why and can be sent again", async () => {
+    const { first } = await openReviews(async () => ({ ok: false, status: 409, json: async () => ({ error: "You have already reported this" }) }));
+    await first.children[0].children[2].click();
+    const form = first.children[2];
+    const send = form.children[4].children[0];
+    await send.click();
+    assert.equal(form.children[5].textContent, "You have already reported this");
+    assert.equal(send.disabled, false);
+});
+
+test("Cancel closes the report form", async () => {
+    const { first } = await openReviews();
+    const open = first.children[0].children[2];
+    await open.click();
+    await first.children[2].children[4].children[1].click();
+    assert.equal(first.children.length, 2);
+    assert.equal(open.hidden, false);
+    assert.equal(open.attributes["aria-expanded"], "false");
 });

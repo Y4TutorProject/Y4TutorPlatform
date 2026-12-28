@@ -18,7 +18,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const restricted = { list: document.getElementById("restricted-list"), status: document.getElementById("restricted-status") };
   const isPlatform = section.dataset.scope === "platform";
   const STATUS_LABELS = { open: "Open", in_progress: "In progress", resolved: "Resolved", dismissed: "Dismissed" };
-  const REASON_LABELS = { harassment: "Harassment", spam: "Spam", inappropriate: "Inappropriate", other: "Other" };
+  const REASON_LABELS = { harassment: "Harassment", spam: "Spam", inappropriate: "Inappropriate", other: "Other",
+    // Raised automatically by the reviews service (YGPT-89).
+    low_ratings: "Gets many low ratings", harsh_reviews: "Gives many low ratings" };
   let selectedId = null;
   // Tickets only hold a college ID. Names are given to platform admins, who see every college.
   const collegeNames = JSON.parse(section.dataset.collegeNames || "{}");
@@ -390,7 +392,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!raisedByMe) parts.push(node("h4", "Internal notes"), noteList(ticket));
     if (ticket.resolution) {
       const by = person(ticket.resolution.byUsername, ticket.resolution.byId);
-      parts.push(node("p", `${STATUS_LABELS[ticket.status]} by ${by}${outcomeText(ticket.resolution, name)}${paymentOutcomeText(ticket.resolution.payment, ticket.payment && ticket.payment.amount, { ...ticket.resolution, lateCancellation: Boolean(ticket.payment && ticket.payment.kind === "refund_dispute") })}${accountOutcomeText(ticket.resolution)} · ${when(ticket.resolution.at)}`, "ticket-outcome"));
+      parts.push(node("p", `${STATUS_LABELS[ticket.status]} by ${by}${outcomeText(ticket.resolution, name)}${ticket.resolution.hiddenReview ? " and hid the review" : ""}${paymentOutcomeText(ticket.resolution.payment, ticket.payment && ticket.payment.amount, { ...ticket.resolution, lateCancellation: Boolean(ticket.payment && ticket.payment.kind === "refund_dispute") })}${accountOutcomeText(ticket.resolution)} · ${when(ticket.resolution.at)}`, "ticket-outcome"));
       if (ticket.resolution.userMessage) parts.push(node("h4", `Message sent to ${name}`), node("p", ticket.resolution.userMessage, "text-break"));
     } else if (raisedByMe) {
       parts.push(replyForm(ticket, "Reply to platform admins"));
@@ -534,7 +536,7 @@ document.addEventListener("DOMContentLoaded", () => {
       } else {
         if (report.content.fileName) copy.append(node("span", `File: ${report.content.fileName}`, "ticket-file"));
         if (report.content.text) copy.append(node("span", report.content.text));
-        copy.append(node("small", `Sent ${when(report.content.sentAt)}`));
+        copy.append(node("small", `${ticket.source === "review" ? "Written" : "Sent"} ${when(report.content.sentAt)}`));
       }
       item.append(copy);
       reports.append(item);
@@ -644,12 +646,26 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     buttons.append(button("Resolve", "btn-dark", async () => {
       const chosen = userAction ? userAction.read() : {};
-      await updateStatus({ status: "resolved", note: text(), ...chosen });
+      await updateStatus({ status: "resolved", note: text(), ...chosen, ...(hide && hide.checked ? { hideReview: true } : {}) });
       if (chosen.action === "mute") loadMuted();
       else if (chosen.action) loadRestricted();
     }));
 
-    form.append(node("h4", "Actions"), label, note, ...(userAction ? userAction.parts : []), buttons, message);
+    // A ticket about one review can hide it when resolved (YGPT-89).
+    let hide = null;
+    const hideParts = [];
+    if (ticket.canHideReview) {
+      const box = node("div", null, "form-check mt-3");
+      hide = node("input", null, "form-check-input");
+      hide.type = "checkbox";
+      hide.id = "ticket-hide-review";
+      const hideLabel = node("label", "When resolving, hide this review. It stays stored, but nobody sees it and it no longer counts in ratings.", "form-check-label");
+      hideLabel.htmlFor = hide.id;
+      box.append(hide, hideLabel);
+      hideParts.push(box);
+    }
+
+    form.append(node("h4", "Actions"), label, note, ...(userAction ? userAction.parts : []), ...hideParts, buttons, message);
     return form;
   }
 

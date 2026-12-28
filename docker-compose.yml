@@ -274,6 +274,7 @@ services:
       - COLLEGE_SYNC_TOKEN=${COLLEGE_SYNC_TOKEN:-}
       - SESSIONS_API_URL=http://sessions_svc:5000
       - PAYMENTS_API_URL=http://payments_svc:5000
+      - REVIEWS_API_URL=http://reviews_svc:5000
       - MODERATION_REPORT_LIMIT=${MODERATION_REPORT_LIMIT:-10}
     depends_on:
       moderation_db:
@@ -331,7 +332,11 @@ services:
       - MONGO_DB_NAME=reviews_db
       - EVENTS_SHARED_SECRET=${EVENTS_SHARED_SECRET:-}
       - DASHBOARD_SHARED_SECRET=${DASHBOARD_SHARED_SECRET}
+      - MODERATION_SHARED_SECRET=${MODERATION_SHARED_SECRET:-}
+      - MODERATION_API_URL=http://moderation_svc:5000
       - REVIEW_WINDOW_DAYS=${REVIEW_WINDOW_DAYS:-14}
+      - REVIEW_ALERT_COUNT=${REVIEW_ALERT_COUNT:-3}
+      - REVIEW_ALERT_DAYS=${REVIEW_ALERT_DAYS:-30}
     depends_on:
       reviews_db:
         condition: service_healthy

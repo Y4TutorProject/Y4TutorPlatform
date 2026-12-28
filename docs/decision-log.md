@@ -469,3 +469,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Sorting by rating, sorting by match only and showing ratings beside it, or a separate "top rated" sort.
 
 **Trade-off:** A tutor 10 points behind on match can only pass another with many reviews and a much higher average. The numbers are a starting point to tune once there are real reviews.
+
+## 040 - Automatic tickets after 3 low reviews in 30 days
+
+**Date:** 2026-12-28
+
+**Decision:** When someone gets 3 or more reviews of 1 or 2 stars in 30 days, or writes 3 or more, reviews_svc raises a moderation ticket about them for their college's admins. Each kind is raised at most once per person in 30 days, and hidden reviews don't count. Both numbers are settings.
+
+**Why:** One bad review can be a bad day, but a pattern is something an admin should look at: a tutor who keeps leaving students unhappy, or someone using reviews to hit back. Counting the people who write many low reviews protects tutors and students from unfair reviews as well as finding poor tutoring. Sending them to admins as tickets reuses the warn, mute and remove actions they already have, and a person decides what to do.
+
+**Other options:** Hiding or lowering low reviews automatically, a share of low reviews instead of a count, or only flagging tutors.
+
+**Trade-off:** A busy tutor gets more reviews, so reaches 3 low ones sooner than a quiet tutor with the same share. The ticket shows the reviews so admins can judge, and the numbers can be tuned once there are real reviews.

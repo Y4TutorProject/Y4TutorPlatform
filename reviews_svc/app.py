@@ -7,10 +7,12 @@ of the other (YGPT-120 to YGPT-123). The dashboard signs every other request.
 import hashlib
 import hmac
 import os
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from flask import Flask, jsonify, request
 
+from reviews_svc.moderation_client import ModerationClient, ModerationUnavailable
 from reviews_svc.reviews_dao.MongoReviewsDAO import DuplicateReview
 
 SESSION_COMPLETED = "session.completed"
@@ -24,6 +26,13 @@ MAX_COMMENT = 1000
 MAX_LISTED = 100
 # The most people one ratings request can ask about, such as the tutors for one module.
 MAX_RATINGS = 200
+# Reasons a person can give for reporting a review, the same as for messages.
+REPORT_REASONS = ("harassment", "spam", "inappropriate", "other")
+MAX_REPORT_DETAILS = 1000
+# A low review, for the automatic checks: 1 or 2 stars.
+LOW_RATING = 2
+# The automatic checks, and who each one is about.
+ALERT_KINDS = {"low_ratings": "revieweeId", "harsh_reviews": "reviewerId"}
 
 
 def timestamp(when):
@@ -63,16 +72,42 @@ def _signed(secret, signature):
     return hmac.compare_digest(signature.encode(), expected.encode())
 
 
-def create_app(config=None, dao=None):
+def positive_int(name, value):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        number = 0
+    if number < 1:
+        raise RuntimeError(f"{name} must be a whole number, 1 or more")
+    return number
+
+
+def review_text(review):
+    """A review as text for admins: its stars and comment."""
+    stars = "\u2605" * review["rating"] + "\u2606" * (5 - review["rating"])
+    return f"{stars} {review['rating']} out of 5. " + (review.get("comment") or "No comment.")
+
+
+def create_app(config=None, dao=None, moderation=None):
     app = Flask(__name__)
     app.config.from_mapping(
         EVENTS_SHARED_SECRET=os.environ.get("EVENTS_SHARED_SECRET"),
         DASHBOARD_SHARED_SECRET=os.environ.get("DASHBOARD_SHARED_SECRET"),
+        MODERATION_SHARED_SECRET=os.environ.get("MODERATION_SHARED_SECRET"),
+        MODERATION_API_URL=os.environ.get("MODERATION_API_URL"),
         REVIEW_WINDOW_DAYS=os.environ.get("REVIEW_WINDOW_DAYS") or 14,
+        # An automatic ticket is raised when someone gets, or gives, this many low reviews
+        # within REVIEW_ALERT_DAYS. At most one of each kind per person in that time.
+        REVIEW_ALERT_COUNT=os.environ.get("REVIEW_ALERT_COUNT") or 3,
+        REVIEW_ALERT_DAYS=os.environ.get("REVIEW_ALERT_DAYS") or 30,
     )
     if config:
         app.config.update(config)
     window_length = timedelta(days=review_days(app.config["REVIEW_WINDOW_DAYS"]))
+    alert_count = positive_int("REVIEW_ALERT_COUNT", app.config["REVIEW_ALERT_COUNT"])
+    alert_window = timedelta(days=positive_int("REVIEW_ALERT_DAYS", app.config["REVIEW_ALERT_DAYS"]))
+    moderation = moderation or ModerationClient(app.config["MODERATION_API_URL"],
+                                                app.config["MODERATION_SHARED_SECRET"])
 
     if dao is None:
         from reviews_svc.reviews_dao.MongoReviewsDAO import MongoReviewsDAO
@@ -83,11 +118,14 @@ def create_app(config=None, dao=None):
 
     @app.before_request
     def check_caller():
-        """sessions_svc signs session events and the dashboard signs everything else."""
+        """sessions_svc signs session events, moderation_svc /internal/ requests and the dashboard
+        everything else."""
         if request.endpoint == "health":
             return None
         if request.path.startswith("/events/"):
             caller, secret = "Sessions", "EVENTS_SHARED_SECRET"
+        elif request.path.startswith("/internal/"):
+            caller, secret = "Moderation", "MODERATION_SHARED_SECRET"
         else:
             caller, secret = "Dashboard", "DASHBOARD_SHARED_SECRET"
         if not _signed(app.config[secret], request.headers.get(f"X-{caller}-Signature")):
@@ -140,6 +178,9 @@ def create_app(config=None, dao=None):
         if comment and len(comment) > MAX_COMMENT:
             return jsonify({"error": f"Keep the comment to {MAX_COMMENT} characters. "
                                      f"It has {len(comment)}."}), 400
+        college_id = data.get("collegeId")
+        if college_id is not None and not is_id(college_id):
+            return jsonify({"error": "collegeId must be a college ID."}), 400
 
         window = dao.get_window(session_id)
         if window is None:
@@ -152,6 +193,7 @@ def create_app(config=None, dao=None):
             return jsonify({"error": f"Reviews for this session closed on {window['closesAt'][:10]}."}), 409
 
         review = {
+            "id": str(uuid.uuid4()),
             "sessionId": session_id,
             "moduleId": window.get("moduleId"),
             "reviewerId": reviewer_id,
@@ -159,6 +201,9 @@ def create_app(config=None, dao=None):
             "direction": DIRECTIONS[role],
             "rating": rating,
             "comment": comment,
+            # The reviewer's college, so reports and automatic tickets go to its admins.
+            "collegeId": college_id,
+            "hidden": None,
             "createdAt": now,
             "updatedAt": now,
         }
@@ -167,7 +212,96 @@ def create_app(config=None, dao=None):
         except DuplicateReview:
             return jsonify({"error": "You have already reviewed this session."}), 409
         review.pop("_id", None)
+        if rating <= LOW_RATING:
+            check_low_reviews(review)
+        send_unsent_alerts()
         return jsonify({"review": review}), 201
+
+    def check_low_reviews(review):
+        """Raise an automatic ticket when someone gets, or gives, many low reviews (YGPT-89)."""
+        now = datetime.now(timezone.utc)
+        since = timestamp(now - alert_window)
+        for kind, field in ALERT_KINDS.items():
+            user_id = review[field]
+            low = dao.low_reviews(field, user_id, LOW_RATING, since)
+            if len(low) < alert_count or dao.alert_raised_since(user_id, kind, since):
+                continue
+            dao.add_alert({
+                "id": str(uuid.uuid4()), "kind": kind, "userId": user_id,
+                "collegeId": review.get("collegeId"),
+                "count": len(low), "days": alert_window.days, "raisedAt": timestamp(now), "sent": False,
+                "reviews": [{"rating": r["rating"], "comment": r.get("comment"), "createdAt": r["createdAt"],
+                             "otherUserId": r["reviewerId" if field == "revieweeId" else "revieweeId"],
+                             "text": review_text(r)} for r in low],
+            })
+
+    def send_unsent_alerts():
+        """Send automatic alerts moderation hasn't accepted yet. One that fails is tried again
+        after the next review."""
+        for alert in dao.unsent_alerts():
+            try:
+                status, _ = moderation.post("/internal/review-alerts", {
+                    key: alert[key] for key in ("id", "kind", "userId", "collegeId", "count", "days", "reviews")})
+            except ModerationUnavailable as error:
+                app.logger.warning("Review alert %s not sent (%s)", alert["id"], error)
+                return
+            if status in (200, 201):
+                dao.mark_alert_sent(alert["id"])
+            else:
+                app.logger.warning("moderation_svc refused review alert %s with %s", alert["id"], status)
+
+    @app.route("/reviews/<review_id>/report", methods=["POST"])
+    def report_review(review_id):
+        """Report a review to admins. The dashboard says who is reporting."""
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Invalid JSON"}), 400
+        reporter_id, reason = data.get("reporterId"), data.get("reason")
+        details = data.get("details")
+        if not is_id(reporter_id):
+            return jsonify({"error": "Sign in to report a review."}), 400
+        if reason not in REPORT_REASONS:
+            return jsonify({"error": "Choose why you are reporting this review."}), 400
+        if details is not None and not isinstance(details, str):
+            return jsonify({"error": "The details must be text."}), 400
+        details = (details or "").strip()
+        if len(details) > MAX_REPORT_DETAILS:
+            return jsonify({"error": f"Keep the details to {MAX_REPORT_DETAILS} characters. It has {len(details)}."}), 400
+        review = dao.get_review(review_id)
+        if review is None or review.get("hidden"):
+            return jsonify({"error": "This review is no longer shown."}), 404
+        if review["reviewerId"] == reporter_id:
+            return jsonify({"error": "You can't report your own review."}), 400
+        try:
+            status, body = moderation.post("/internal/reports", {
+                "source": "review", "targetId": review_id, "reason": reason, "details": details,
+                "reporterId": reporter_id, "reporterUsername": data.get("reporterUsername") or None,
+                "reportedUserId": review["reviewerId"],
+                "collegeId": review.get("collegeId") or data.get("collegeId") or None,
+                "content": {"text": review_text(review), "fileName": None, "sentAt": review["createdAt"]},
+            })
+        except ModerationUnavailable as error:
+            app.logger.warning("Review report not sent (%s)", error)
+            return jsonify({"error": "Reports can't be sent right now. Try again soon."}), 502
+        if status == 201:
+            return jsonify({"reported": True}), 201
+        if status in (409, 429):
+            return jsonify({"error": body.get("error") or "This report was not sent."}), status
+        app.logger.warning("moderation_svc refused a review report with %s", status)
+        return jsonify({"error": "Reports can't be sent right now. Try again soon."}), 502
+
+    @app.route("/internal/reviews/<review_id>/hide", methods=["POST"])
+    def hide_review(review_id):
+        """An admin hides a review when resolving its ticket. It stays stored, but leaves the
+        lists and averages. Hiding it again changes nothing."""
+        data = request.get_json(silent=True)
+        ticket_id = data.get("ticketId") if isinstance(data, dict) else None
+        if not is_id(ticket_id):
+            return jsonify({"error": "ticketId is required"}), 400
+        if dao.get_review(review_id) is None:
+            return jsonify({"error": "Review not found"}), 404
+        dao.hide_review(review_id, {"at": timestamp(datetime.now(timezone.utc)), "ticketId": ticket_id})
+        return jsonify({"hidden": True}), 200
 
     @app.route("/users/<user_id>/reviews", methods=["GET"])
     def reviews_about(user_id):

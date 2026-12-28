@@ -21,9 +21,9 @@ use `http://localhost:5057`. Through the gateway the API is at `/api/moderation/
 | `collegeId` | College of the reported user. Empty sends the report to platform admins |
 | `targetId` | ID of the reported message or review |
 | `chatId` | Chat the message is in. Required for message reports, empty for reviews |
-| `reason` | `harassment`, `spam`, `inappropriate` or `other` |
+| `reason` | `harassment`, `spam`, `inappropriate` or `other`. [Automatic review tickets](#automatic-review-tickets) use `low_ratings` or `harsh_reviews`, which people can't choose |
 | `details` | Optional text from the reporter, up to 1000 characters |
-| `content` | Copy of the reported message: `text`, `fileName` and `sentAt`. Required for message reports. Encrypted in the database |
+| `content` | Copy of the reported message: `text`, `fileName` and `sentAt`. Required for message reports. For a review, its stars and comment. Encrypted in the database |
 | `status` | `open` when filed, `closed` when its ticket is resolved or dismissed |
 | `createdAt` | UTC timestamp, set by the service |
 
@@ -344,6 +344,25 @@ The outcome is saved in `resolution.account`, with `resolution.cancelledSessions
 On a session dispute or an automatic ticket, admins also get `history`: each person's refund
 history from payments, with their username. It is `null` if payments did not answer.
 
+### Review tickets
+
+A reported review's ticket has `canHideReview`. Resolving it with `"hideReview": true` hides the
+review through reviews_svc's `/internal/reviews/<id>/hide` first. If reviews_svc does not answer,
+the ticket is not changed (`502`). `resolution.hiddenReview` records it. See
+[reporting and hiding reviews](reviews.md#reporting-and-hiding-reviews).
+
+### Automatic review tickets
+
+reviews_svc calls `POST /internal/review-alerts` when someone gets, or gives, many low reviews.
+The body has `id`, `kind` (`low_ratings` or `harsh_reviews`), `userId`, `collegeId`, `count`,
+`days` and `reviews`, each with `text` and `createdAt`. It becomes a report from "Automatic
+review check" about that person, with the reviews as its copy, and it skips the report limit.
+
+The ticket's target is `<kind>:<userId>`, so there is one active ticket per person and kind.
+An alert while that ticket's last report is still open returns `200` with `alreadyOpen` and
+adds nothing. Admins act against the person as with any report. These tickets cannot hide a
+review, because they are about many.
+
 ## Database
 
 `moderation_db` runs on host port 27022 and stores its files in
@@ -374,12 +393,15 @@ Sessions service used to cancel sessions. Without it, bans and tutor removals ca
 PAYMENTS_API_URL
 Payments service used to hold and release payments for [session disputes](#session-disputes).
 
+REVIEWS_API_URL
+Reviews service used to [hide a reported review](#review-tickets).
+
 USERS_INTERNAL_URL, COLLEGE_SYNC_TOKEN
 The users service directly, and its service token, for putting an account under review after a
 [chargeback](#automatic-refund-tickets).
 
 MODERATION_SHARED_SECRET
-Shared with the sessions and payments services and the services that file reports (messaging, and later reviews). Generate it with:
+Shared with the sessions, payments and reviews services and messaging. Generate it with:
 
 ```sh
 python3 -c 'import secrets; print(secrets.token_hex(32))'

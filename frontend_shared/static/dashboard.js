@@ -37,6 +37,61 @@ document.addEventListener("DOMContentLoaded", function () {
         return element("p", "tutor-rating", `\u2605 ${rating.average.toFixed(1)} out of 5 \u00b7 ${plural(rating.count, "review")}`);
     }
 
+    const REPORT_REASONS = [["harassment", "Harassment"], ["spam", "Spam"], ["inappropriate", "Inappropriate"], ["other", "Something else"]];
+    // The page's CSRF token, from the sessions list or the request form.
+    function csrfToken() {
+        const holder = document.querySelector && document.querySelector("[data-csrf]");
+        return holder ? holder.dataset.csrf : "";
+    }
+
+    // A form under the review to report it to admins (YGPT-89). Opened by its Report button.
+    function reportForm(review, close) {
+        const form = element("div", "tutor-review-report");
+        const reasonLabel = element("label", "form-label", "Why are you reporting this review?");
+        const reason = element("select", "form-select form-select-sm");
+        reason.id = `report-reason-${review.id}`;
+        reasonLabel.htmlFor = reason.id;
+        REPORT_REASONS.forEach(([value, text]) => {
+            const option = element("option", "", text);
+            option.value = value;
+            reason.append(option);
+        });
+        const detailsLabel = element("label", "form-label", "What's wrong with it? (optional, only admins see this)");
+        const details = element("textarea", "form-control form-control-sm");
+        details.id = `report-details-${review.id}`;
+        detailsLabel.htmlFor = details.id;
+        details.rows = 2;
+        details.maxLength = 1000;
+        const status = element("p", "tutor-reviews-state");
+        status.setAttribute("role", "status");
+        const send = element("button", "btn btn-dark btn-sm", "Send report");
+        send.type = "button";
+        const cancel = element("button", "btn btn-outline-secondary btn-sm", "Cancel");
+        cancel.type = "button";
+        cancel.addEventListener("click", close);
+        send.addEventListener("click", async () => {
+            send.disabled = cancel.disabled = true;
+            status.textContent = "Sending\u2026";
+            try {
+                const response = await fetch(`/api/dashboard/reviews/${encodeURIComponent(review.id)}/report`, {
+                    method: "POST", credentials: "same-origin",
+                    headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
+                    body: JSON.stringify({ reason: reason.value, details: details.value.trim() }),
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || "The report wasn't sent. Try again.");
+                form.replaceChildren(element("p", "tutor-reviews-state", "Thanks. Your report was sent to the admins."));
+            } catch (error) {
+                status.textContent = error instanceof TypeError ? "Unable to connect. Check your connection and try again." : error.message;
+                send.disabled = cancel.disabled = false;
+            }
+        });
+        const buttons = element("div", "tutor-card-actions");
+        buttons.append(send, cancel);
+        form.append(reasonLabel, reason, detailsLabel, details, buttons, status);
+        return form;
+    }
+
     function reviewItem(review) {
         const item = element("li", "tutor-review");
         const top = element("p", "tutor-review-top");
@@ -46,6 +101,26 @@ document.addEventListener("DOMContentLoaded", function () {
         top.append(stars, element("span", "", `${review.rating} out of 5 \u00b7 ${review.reviewerName || "A student"} \u00b7 ${date}`));
         item.append(top);
         if (review.comment) item.append(element("p", "tutor-review-comment", review.comment));
+        if (review.canReport) {
+            const open = element("button", "tutor-review-report-link", "Report");
+            open.type = "button";
+            open.setAttribute("aria-expanded", "false");
+            let form = null;
+            const close = () => {
+                form.remove();
+                form = null;
+                open.hidden = false;
+                open.setAttribute("aria-expanded", "false");
+                if (open.focus) open.focus();
+            };
+            open.addEventListener("click", () => {
+                form = reportForm(review, close);
+                open.hidden = true;
+                open.setAttribute("aria-expanded", "true");
+                item.append(form);
+            });
+            top.append(open);
+        }
         return item;
     }
 

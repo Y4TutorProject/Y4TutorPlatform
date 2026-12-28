@@ -20,6 +20,22 @@ def leave_review():
         "reviewerId": g.user["id"],
         "rating": data.get("rating"),
         "comment": data.get("comment"),
+        # Reports about the review, and automatic tickets, go to this college's admins.
+        "collegeId": g.user.get("college_id") or None,
+    })
+
+
+@bp.post("/reviews/<review_id>/report")
+@login_required
+def report_review(review_id):
+    """Report a review to admins as the signed-in person (YGPT-89)."""
+    data = _json_body()
+    return _call(reviews_request, "POST", _path("reviews", review_id, "report"), {
+        "reporterId": g.user["id"],
+        "reporterUsername": g.user.get("username"),
+        "collegeId": g.user.get("college_id") or None,
+        "reason": data.get("reason"),
+        "details": data.get("details"),
     })
 
 
@@ -46,4 +62,6 @@ def reviews_about(user_id):
     named = add_chat_usernames([{"otherUserId": review["reviewerId"]} for review in data["reviews"]])
     for review, name in zip(data["reviews"], named):
         review["reviewerName"] = name["displayName"]
+        # Anyone but its writer can report a review. Older reviews have no ID to report.
+        review["canReport"] = bool(review.get("id")) and review["reviewerId"] != g.user["id"]
     return data

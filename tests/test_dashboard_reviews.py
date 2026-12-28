@@ -6,7 +6,8 @@ import requests
 
 from dashboard_svc.app import create_app
 
-STUDENT = {"id": "student-1", "username": "student", "roles": ["student"], "email_verified": True}
+STUDENT = {"id": "student-1", "username": "student", "roles": ["student"], "email_verified": True,
+           "college_id": "college-1"}
 
 
 class FakeResponse:
@@ -63,7 +64,7 @@ def test_review_is_left_as_the_signed_in_person(frontend, services):
                                                "reviewerId": "someone-else"})
     assert response.status_code == 201
     assert services.calls == [("POST", "/reviews", {"sessionId": "s1", "reviewerId": "student-1",
-                                                    "rating": 4, "comment": "Good"})]
+                                                    "rating": 4, "comment": "Good", "collegeId": "college-1"})]
 
 
 def test_review_errors_are_passed_on(frontend, services):
@@ -88,7 +89,7 @@ def test_pending_reviews_have_the_other_persons_name(frontend, services):
 
 def test_reviews_about_a_tutor_have_reviewer_names(frontend, services):
     services.replies[("GET", "/users/tutor-1/reviews?as=tutor")] = FakeResponse(200, {
-        "reviews": [{"reviewerId": "student-2", "rating": 5}, {"reviewerId": "student-3", "rating": 4}],
+        "reviews": [{"id": "r2", "reviewerId": "student-2", "rating": 5}, {"id": "r3", "reviewerId": "student-3", "rating": 4}],
         "summary": {"count": 2, "average": 4.5}})
     data = frontend.get("/users/tutor-1/reviews").json
     assert [r["reviewerName"] for r in data["reviews"]] == ["name-student-2", "name-student-3"]
@@ -112,3 +113,27 @@ def test_signed_out_visitors_are_sent_to_sign_in(services):
     response = app.test_client().get("/reviews/pending")
     assert response.status_code == 302 and response.headers["Location"].endswith("/login")
     assert services.calls == []
+
+
+def test_reviews_say_which_the_signed_in_person_can_report(frontend, services):
+    services.replies[("GET", "/users/tutor-1/reviews?as=tutor")] = FakeResponse(200, {
+        "reviews": [{"id": "r1", "reviewerId": "student-1", "rating": 5}, {"id": "r2", "reviewerId": "student-2", "rating": 1},
+                    {"reviewerId": "student-3", "rating": 3}],
+        "summary": {"count": 3, "average": 3.0}})
+    data = frontend.get("/users/tutor-1/reviews").json
+    assert [r["canReport"] for r in data["reviews"]] == [False, True, False]
+
+
+def test_a_review_is_reported_as_the_signed_in_person(frontend, services):
+    services.replies[("POST", "/reviews/r1/report")] = FakeResponse(201, {"reported": True})
+    response = frontend.post("/reviews/r1/report", json={"reason": "spam", "details": "Copied", "reporterId": "x"})
+    assert response.status_code == 201
+    assert services.calls == [("POST", "/reviews/r1/report", {
+        "reporterId": "student-1", "reporterUsername": "student", "collegeId": "college-1",
+        "reason": "spam", "details": "Copied"})]
+
+
+def test_a_refused_report_says_why(frontend, services):
+    services.replies[("POST", "/reviews/r1/report")] = FakeResponse(409, {"error": "You have already reported this"})
+    response = frontend.post("/reviews/r1/report", json={"reason": "spam"})
+    assert (response.status_code, response.json["error"]) == (409, "You have already reported this")

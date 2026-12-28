@@ -9,13 +9,14 @@ from pymongo.errors import DuplicateKeyError
 
 from moderation_svc.help_tickets import register_help_ticket_routes
 from moderation_svc.models.Report import Report
-from moderation_svc.objects.ReportReason import ReportReason
+from moderation_svc.objects.ReportReason import AUTOMATIC_REASONS, PERSON_REASONS, ReportReason
 from moderation_svc.objects.ReportSource import ReportSource
 from moderation_svc.objects.ReportStatus import ReportStatus
 from moderation_svc.sanctions import register_sanction_routes
 from moderation_svc.payments_client import PaymentsClient
 from moderation_svc.sessions_client import SessionsClient
 from moderation_svc.accounts_client import AccountsClient
+from moderation_svc.reviews_client import ReviewsClient
 from moderation_svc.tickets import add_report_to_ticket, register_ticket_routes
 from moderation_svc.users_auth import AuthenticationError, UsersAuthClient, admin_college
 
@@ -25,6 +26,10 @@ MAX_CONTENT_TEXT_LENGTH = 5000  # the longest message messaging accepts
 MAX_FILE_NAME_LENGTH = 255
 REPORT_LIMIT_WINDOW = timedelta(hours=1)
 MAX_USERNAME_LENGTH = 50
+# Who files automatic review alerts, shown to admins as the reporter.
+REVIEWS_REPORTER_ID = "reviews_svc"
+REVIEWS_REPORTER_NAME = "Automatic review check"
+MAX_ALERT_REVIEWS = 20
 
 
 def _content_from_request(content, required):
@@ -46,7 +51,7 @@ def _content_from_request(content, required):
 
 
 def create_app(config=None, dao=None, auth_client=None, sessions_client=None, payments_client=None,
-               accounts_client=None):
+               accounts_client=None, reviews_client=None):
     """Create the moderation API. Tickets are added in YGPT-78."""
     app = Flask(__name__)
     app.config.from_mapping(
@@ -60,6 +65,8 @@ def create_app(config=None, dao=None, auth_client=None, sessions_client=None, pa
         USERS_INTERNAL_URL=os.environ.get("USERS_INTERNAL_URL"),
         COLLEGE_SYNC_TOKEN=os.environ.get("COLLEGE_SYNC_TOKEN"),
         PAYMENTS_API_URL=os.environ.get("PAYMENTS_API_URL"),
+        # For hiding a reported review when its ticket is resolved.
+        REVIEWS_API_URL=os.environ.get("REVIEWS_API_URL"),
         # Most reports one person can file in an hour.
         MODERATION_REPORT_LIMIT=int(os.environ.get("MODERATION_REPORT_LIMIT", "10")),
     )
@@ -109,7 +116,9 @@ def create_app(config=None, dao=None, auth_client=None, sessions_client=None, pa
         try:
             reason = ReportReason(data["reason"])
         except ValueError:
-            return None, f"reason must be one of: {', '.join(r.value for r in ReportReason)}"
+            reason = None
+        if reason not in PERSON_REASONS:
+            return None, f"reason must be one of: {', '.join(r.value for r in PERSON_REASONS)}"
         if data["reporterId"] == data["reportedUserId"]:
             return None, "reporterId and reportedUserId must be different"
         if source == ReportSource.MESSAGE and not isinstance(data.get("chatId"), str):
@@ -170,6 +179,63 @@ def create_app(config=None, dao=None, auth_client=None, sessions_client=None, pa
         filed = {key: value for key, value in report.to_dict().items() if key != "content"}
         return jsonify({**filed, "ticketId": ticket_id}), 201
 
+    @app.route('/internal/review-alerts', methods=['POST'])
+    def review_alert():
+        """reviews_svc found someone who got, or gave, many low reviews. It becomes a report on a
+        ticket about that person, joined to their active ticket of the same kind if there is one."""
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Expected a JSON object"}), 400
+        try:
+            reason = ReportReason(data.get("kind"))
+        except ValueError:
+            reason = None
+        user_id, reviews = data.get("userId"), data.get("reviews")
+        count, days = data.get("count"), data.get("days")
+        if reason not in AUTOMATIC_REASONS:
+            return jsonify({"error": f"kind must be one of: {', '.join(r.value for r in AUTOMATIC_REASONS)}"}), 400
+        if not isinstance(user_id, str) or not user_id.strip():
+            return jsonify({"error": "userId is required"}), 400
+        if type(count) is not int or type(days) is not int or count < 1 or days < 1:
+            return jsonify({"error": "count and days must be whole numbers"}), 400
+        if not isinstance(reviews, list) or not reviews or not all(
+                isinstance(r, dict) and isinstance(r.get("text"), str) and isinstance(r.get("createdAt"), str)
+                for r in reviews):
+            return jsonify({"error": "reviews must list the reviews, each with text and createdAt"}), 400
+        college_id = data.get("collegeId")
+        if college_id is not None and not isinstance(college_id, str):
+            return jsonify({"error": "collegeId must be a string"}), 400
+
+        verb = AUTOMATIC_REASONS[reason]
+        details = (f"This person {verb} {count} reviews of 1 or 2 stars in the last {days} days. "
+                   "The reviews are below, newest first.")
+        lines = [f"{r['createdAt'][:10]}: {r['text']}" for r in reviews[:MAX_ALERT_REVIEWS]]
+        text = "\n".join(lines)[:MAX_CONTENT_TEXT_LENGTH]
+        report = Report({
+            "id": str(uuid.uuid4()),
+            "source": ReportSource.REVIEW.value,
+            "reporterId": REVIEWS_REPORTER_ID,
+            "reportedUserId": user_id,
+            "reporterUsername": REVIEWS_REPORTER_NAME,
+            "reportedUsername": None,
+            "collegeId": college_id or None,
+            # One ticket per person and kind, so later alerts join it while it is active.
+            "targetId": f"{reason.value}:{user_id}",
+            "chatId": None,
+            "reason": reason.value,
+            "details": details,
+            "content": {"text": text, "fileName": None, "sentAt": reviews[0]["createdAt"]},
+            "status": ReportStatus.OPEN.value,
+            "createdAt": datetime.now(timezone.utc).isoformat(),
+        })
+        try:
+            dao.add_report(report)
+        except DuplicateKeyError:
+            # Its last alert is still open on an active ticket, which already shows this.
+            ticket = dao.get_active_ticket(ReportSource.REVIEW.value, report.targetId)
+            return jsonify({"ticketId": ticket.id if ticket else None, "alreadyOpen": True}), 200
+        return jsonify({"id": report.id, "ticketId": add_report_to_ticket(dao, report)}), 201
+
     def _admin_scope():
         """Return the college an admin may see reports for, or None for every college."""
         return admin_college(auth.authenticate(
@@ -201,7 +267,8 @@ def create_app(config=None, dao=None, auth_client=None, sessions_client=None, pa
             return jsonify({"error": "Report not found"}), 404
         return jsonify(report.to_dict()), 200
 
-    register_ticket_routes(app, dao, auth, sessions)
+    reviews = reviews_client or ReviewsClient(app.config["REVIEWS_API_URL"], app.config["MODERATION_SHARED_SECRET"])
+    register_ticket_routes(app, dao, auth, sessions, reviews)
     payments = payments_client or PaymentsClient(app.config["PAYMENTS_API_URL"], app.config["MODERATION_SHARED_SECRET"])
     accounts = accounts_client or AccountsClient(app.config["USERS_INTERNAL_URL"], app.config["COLLEGE_SYNC_TOKEN"])
     register_help_ticket_routes(app, dao, auth, payments, sessions, accounts)
