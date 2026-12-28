@@ -81,7 +81,7 @@ def test_service_includes_event_context_and_actor_name(service_and_store):
     assert created["body"] == "College: Aisling has been added to the platform."
 
 
-def test_ticket_notification_body_depends_on_recipient_role(service_and_store):
+def test_ticket_created_notifies_only_the_student(service_and_store):
     service, store = service_and_store
 
     student = service.send_notification(
@@ -90,25 +90,23 @@ def test_ticket_notification_body_depends_on_recipient_role(service_and_store):
         recipient_role="student",
         payload={"actor_name": "Aisling"},
     )
-    admin = service.send_notification(
-        recipient_id="admin-1",
-        notification_type=NotificationType.TICKET_CREATED,
-        recipient_role="college_admin",
-        payload={"actor_name": "Aisling"},
-    )
-
     assert student["body"] == (
         "Your ticket has been successfully created and will be acted on soon."
     )
-    assert admin["body"] == (
-        "A new ticket has been created by Aisling. Please review and respond."
-    )
+
+    with pytest.raises(ValueError):
+        service.send_notification(
+            recipient_id="admin-1",
+            notification_type=NotificationType.TICKET_CREATED,
+            recipient_role="college_admin",
+            payload={"actor_name": "Aisling"},
+        )
     student_document = store.col.find_one({"recipient_id": "student-42"})
     assert student_document["payload"]["recipient_role"] == "student"
     assert "recipient_role" not in student_document
 
     assert service.get_notifications("student-42")["items"][0]["body"] == student["body"]
-    assert service.get_notifications("admin-1")["items"][0]["body"] == admin["body"]
+    assert service.get_notifications("admin-1")["items"] == []
 
 
 def test_service_rejects_non_dictionary_message(service_and_store):
@@ -181,7 +179,9 @@ def test_new_message_ignores_supplied_link_and_uses_configured_base_url(
 
     expected_link = "https://tutor.example.test/messages"
     assert created["link"] == expected_link
-    assert store.list_for_user("student-42")["items"][0]["link"] == expected_link
+    stored = store.list_for_user("student-42")["items"][0]
+    assert stored["link"] == expected_link
+    assert "link" not in stored["payload"]
     assert emails == [
         ("student@example.test", "New message", f"Rory sent you a message: {expected_link}")
     ]
