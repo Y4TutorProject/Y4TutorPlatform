@@ -506,3 +506,9 @@ test('the tutor lets a late cancellation go or asks for part of the payment', as
   const waived = await load([cancelled({ status: 'refunded', refundReason: 'student_cancelled', cancellationFee: { fixedFee: 200, platformFee: 0, total: 200, waivedByTutor: true } })]);
   assert.match(waived.text(), /your tutor accepted your reason, so only the €2.00 fixed fee is kept/);
 });
+
+test('several sessions on one dashboard all show', async () => {
+  const page = await load([item(), item({ id: 'p2' }), item({ id: 'p3', status: 'requested' })]);
+  assert.equal(page.document.querySelectorAll('.session-item').length, 3);
+  assert.equal(page.document.getElementById('sessions-status').textContent, '');
+});

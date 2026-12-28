@@ -408,7 +408,7 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       const sessions = (await requestJSON("/api/dashboard/sessions/mine")).sessions
         .filter(item => item.role === list.dataset.role);
-      list.replaceChildren(...sessions.map(card));
+      list.replaceChildren(...sessions.map(item => card(item)));
       const busy = sessions.some(item => {
         const payment = item.payment && item.payment.status;
         return payment === "confirming" || payment === "refund_pending" || payment === "partial_refund_pending"
