@@ -201,4 +201,4 @@ python3 -c 'import secrets; print(secrets.token_hex(32))'
 ```
 
 REVIEWS_API_URL, PAYMENTS_API_URL
-Base URLs of the reviews and payments services. Events for a service with no URL are not saved.
+Base URLs of the [reviews](reviews.md) and payments services. Events for a service with no URL are not saved.
