@@ -7,6 +7,16 @@ from flask import Blueprint, current_app, jsonify, request
 notifications = Blueprint("notifications", __name__)
 
 
+def trusted_dashboard_request():
+    secret = current_app.config.get("DASHBOARD_SHARED_SECRET")
+    signature = request.headers.get("X-Dashboard-Signature", "")
+    if not isinstance(secret, str) or not secret or not signature:
+        return False
+    message = f"{request.method}:{request.path}".encode("utf-8")
+    digest = hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(signature, digest)
+
+
 @notifications.get("/health")
 def health_check():
     """Health check endpoint for the notification service."""
@@ -50,3 +60,30 @@ def send_notification(notification_type):
     except ValueError as error:
         return jsonify(error=str(error)), 400
     return jsonify(notification), 201
+
+
+@notifications.get("/user_notifications/<id>")
+def get_user_notifications(id):
+    """Retrieve notifications for a specific user by ID."""
+    if not trusted_dashboard_request():
+        return jsonify(error="Trusted dashboard authentication required."), 401
+    service = current_app.extensions["notification_service"]
+    try:
+        notifications = service.get_notifications(recipient_id=id)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(notifications), 200
+
+
+@notifications.get("/user_notifications/<id>/unread_count")
+def unread_count(id):
+    if not trusted_dashboard_request():
+        return jsonify(error="Trusted dashboard authentication required."), 401
+    return jsonify(count=current_app.extensions["notification_dao"].unread_count(id))
+
+
+@notifications.post("/user_notifications/<id>/read")
+def mark_notifications_read(id):
+    if not trusted_dashboard_request():
+        return jsonify(error="Trusted dashboard authentication required."), 401
+    return jsonify(marked=current_app.extensions["notification_dao"].mark_all_read(id))

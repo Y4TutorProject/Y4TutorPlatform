@@ -1,10 +1,59 @@
 import hashlib
 import hmac
 import json
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import requests
 from flask import current_app
+
+
+def get_notifications(recipient_id):
+    """Retrieve notifications for a specific recipient."""
+    path = f"/user_notifications/{quote(str(recipient_id), safe='')}"
+    response = requests.get(
+        current_app.config["NOTIFICATIONS_API_URL"].rstrip("/") + path,
+        headers=_notification_headers("GET", f"/user_notifications/{recipient_id}"),
+        timeout=5,
+        allow_redirects=False,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def _notification_headers(method, path):
+    secret = current_app.config.get("DASHBOARD_SHARED_SECRET")
+    if not isinstance(secret, str) or not secret:
+        raise ValueError("DASHBOARD_SHARED_SECRET is required.")
+    message = f"{method}:{path}".encode("utf-8")
+    return {"X-Dashboard-Signature": hmac.new(
+        secret.encode("utf-8"), message, hashlib.sha256
+    ).hexdigest()}
+
+
+def get_unread_count(recipient_id):
+    path = f"/user_notifications/{quote(str(recipient_id), safe='')}/unread_count"
+    response = requests.get(
+        current_app.config["NOTIFICATIONS_API_URL"].rstrip("/") + path,
+        headers=_notification_headers(
+            "GET", f"/user_notifications/{recipient_id}/unread_count"
+        ),
+        timeout=5,
+        allow_redirects=False,
+    )
+    response.raise_for_status()
+    return response.json()["count"]
+
+
+def mark_notifications_read(recipient_id):
+    path = f"/user_notifications/{quote(str(recipient_id), safe='')}/read"
+    response = requests.post(
+        current_app.config["NOTIFICATIONS_API_URL"].rstrip("/") + path,
+        headers=_notification_headers("POST", f"/user_notifications/{recipient_id}/read"),
+        timeout=5,
+        allow_redirects=False,
+    )
+    response.raise_for_status()
+    return response.json()["marked"]
 
 
 def post_notification(notification_type, payload):
@@ -86,7 +135,7 @@ def send_ticket_update_notification(
 
     ticket_payload = {
         "actor_name": actor_name,
-        "ticket_id": ticket_id,
+        "ticket_id": ticket_id
     }
     if notification_type == "ticket_updated":
         # The updated message links back to the student's own tickets page. 

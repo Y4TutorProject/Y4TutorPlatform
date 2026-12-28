@@ -16,7 +16,7 @@ guide. `module` has an empty default, so provide it for tutor approval messages.
 | Tutoring request | `{student_name} requested tutoring in {subject}.` | `student_name`, `subject` |
 | Tutoring proposal | `{tutor_name} proposed a tutoring session for {subject} on {session_date} at {session_time}.` | `tutor_name`, `subject`, `session_date`, `session_time` |
 | Tutoring proposal accepted | `{student_name} accepted your tutoring proposal for {subject}.` | `student_name`, `subject` |
-| Ticket created | `Your ticket has been successfully created and will be acted on soon.` | None |
+| Ticket updated | `An update has been made to your ticket. View more information here: {link}` | `link` |
 
 ## Tutor
 
@@ -45,13 +45,11 @@ guide. `module` has an empty default, so provide it for tutor approval messages.
 | --- | --- | --- |
 | New tutor application | `{actor_name} has requested to become a tutor.` | `actor_name` |
 | Tutoring request | `{student_name} requested tutoring in {subject}.` | `student_name`, `subject` |
-| Ticket created | `A new ticket has been created by {actor_name}. Please review and respond.` | `actor_name` |
 
 ## Platform admin
 
 | Notification | Message | Payload fields to provide |
 | --- | --- | --- |
-| Ticket created | `A new ticket has been created by {actor_name}. Please review and respond.` | `actor_name` |
 | College created | `College: {actor_name} has been added to the platform.` | `actor_name` |
 
 ## Defaults and special fields
@@ -71,7 +69,4 @@ Missing payload values use these defaults:
 For notification types without a fixed destination, `link` may be supplied as
 an optional relative path. Do not include `link` in a new-message payload: the
 service builds its `/messages` destination from `PUBLIC_BASE_URL` and removes
-any payload `link` before saving it. For ticket notifications, the service adds
-`recipient_role` to the stored payload internally to select the student-specific
-message; callers pass the role as `recipient_role` to the notification service
-and do not need to add it to `payload`.
+any payload `link` before saving it.
