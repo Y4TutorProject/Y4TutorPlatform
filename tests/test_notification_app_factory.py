@@ -149,6 +149,37 @@ def test_send_notification_route_requires_trusted_dashboard_signature():
     assert response.status_code == 401
 
 
+def test_read_state_routes_require_path_bound_signatures_and_are_recipient_scoped():
+    store = MongoNotificationDAO(collection=mongomock.MongoClient().db.notifications)
+    app = create_app(
+        config={"SECRET_KEY": "s" * 32, "DASHBOARD_SHARED_SECRET": "dashboard-secret"},
+        dao=store,
+    )
+    store.create_many(["student-1", "student-2"], "session_created", "Session")
+    client = app.test_client()
+
+    def headers(method, path):
+        body = f"{method}:{path}".encode()
+        return {"X-Dashboard-Signature": hmac.new(
+            b"dashboard-secret", body, hashlib.sha256
+        ).hexdigest()}
+
+    count_path = "/user_notifications/student-1/unread_count"
+    read_path = "/user_notifications/student-1/read"
+    list_path = "/user_notifications/student-1"
+    assert client.get(list_path).status_code == 401
+    assert client.get(count_path).status_code == 401
+    assert client.post(read_path).status_code == 401
+    assert client.get(count_path, headers=headers("GET", list_path)).status_code == 401
+    assert client.post(read_path, headers=headers("GET", read_path)).status_code == 401
+    assert client.get(count_path, headers=headers("GET", count_path)).json == {"count": 1}
+    assert client.post(read_path, headers=headers("POST", read_path)).json == {"marked": 1}
+    assert client.post(read_path, headers=headers("POST", read_path)).json == {"marked": 0}
+    assert client.get(count_path, headers=headers("GET", count_path)).json == {"count": 0}
+    assert client.get(list_path, headers=headers("GET", list_path)).json["items"][0]["read_at"]
+    assert store.unread_count("student-2") == 1
+
+
 def test_new_message_endpoint_resolves_user_and_sends_email(monkeypatch):
     app = create_app(
         config={

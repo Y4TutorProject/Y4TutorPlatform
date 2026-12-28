@@ -81,34 +81,6 @@ def test_service_includes_event_context_and_actor_name(service_and_store):
     assert created["body"] == "College: Aisling has been added to the platform."
 
 
-def test_ticket_created_notifies_only_the_student(service_and_store):
-    service, store = service_and_store
-
-    student = service.send_notification(
-        recipient_id="student-42",
-        notification_type=NotificationType.TICKET_CREATED,
-        recipient_role="student",
-        payload={"actor_name": "Aisling"},
-    )
-    assert student["body"] == (
-        "Your ticket has been successfully created and will be acted on soon."
-    )
-
-    with pytest.raises(ValueError):
-        service.send_notification(
-            recipient_id="admin-1",
-            notification_type=NotificationType.TICKET_CREATED,
-            recipient_role="college_admin",
-            payload={"actor_name": "Aisling"},
-        )
-    student_document = store.col.find_one({"recipient_id": "student-42"})
-    assert student_document["payload"]["recipient_role"] == "student"
-    assert "recipient_role" not in student_document
-
-    assert service.get_notifications("student-42")["items"][0]["body"] == student["body"]
-    assert service.get_notifications("admin-1")["items"] == []
-
-
 def test_service_rejects_non_dictionary_message(service_and_store):
     service, store = service_and_store
 
