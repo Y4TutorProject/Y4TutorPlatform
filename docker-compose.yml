@@ -358,6 +358,11 @@ services:
       - USERS_API_URL=http://users_svc:5000
       - NOTIFICATION_USER_LOOKUP_TOKEN=${NOTIFICATION_USER_LOOKUP_TOKEN:-}
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8080}
+    depends_on:
+      notification_db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
 
 # DATABASES
 
