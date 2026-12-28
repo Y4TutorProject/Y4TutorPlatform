@@ -3,7 +3,8 @@
 `reviews_svc` lets students and tutors review each other after a completed session
 (YGPT-74). Each completed session opens a **review window**. While it is open, the student
 and the tutor can each leave one review of the other: 1 to 5 stars and an optional comment.
-The forms and the ratings on profiles build on this API in later cards.
+Both people are asked for their review on their [sessions list](dashboard.md#sessions).
+Ratings on profiles build on this API in a later card.
 
 From Docker containers use `http://reviews_svc:5000`. From the host machine use
 `http://localhost:5060`. The gateway does not expose it: browsers use the

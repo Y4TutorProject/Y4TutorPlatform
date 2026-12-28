@@ -278,6 +278,15 @@ on Stripe's page. `POST /sessions/<id>/tip` checks they are the session's studen
 completed. Both people then see the tip on the session, and the tutor sees it in
 [Payouts](#payouts) apart from their sessions.
 
+Once a session is completed, the student and the tutor are each asked to review the other
+until its [review window](reviews.md#review-windows) closes. The top of the sessions list says
+how many are waiting, and each one has **Review your tutor** or **Review your student**. The
+form opens on the session: 1 to 5 stars, each with a word from Poor to Excellent, and an
+optional comment of up to 1000 characters with a count. Sending without a rating says to
+choose one. After sending, the session says "Thanks, your review was sent." The list comes
+from `GET /reviews/pending`. If reviews_svc can't be reached, the sessions still show,
+without the review buttons.
+
 If a student's bank disputes a payment, both people see it is on hold, and later whether the
 bank took it back. A tutor who owes money after a lost chargeback is told how much in Payouts.
 Admins see each person's refund history on dispute tickets and on

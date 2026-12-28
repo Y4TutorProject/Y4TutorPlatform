@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documented asking the student and tutor for a review after a completed session, and the review form on the sessions list.
 - Documented the review API: the review fields, who can review and until when, the dashboard routes and the dashboard secret for reviews_svc.
 - Added the reviews service guide: review windows opened by completed sessions, their settings and ports.
 - Documented tutors disputing late cancellations for at most half the price or letting them go, offering students a free reschedule before they cancel, tutors changing the price of a new time, paying a higher price, late cancellation counts in refund history and decision log entry 036.

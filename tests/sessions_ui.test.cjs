@@ -21,7 +21,7 @@ const cancelled = (payment, changes = {}) => item({
   status: 'confirmed', session: { status: 'cancelled', cancelledBy: 'student' }, payment, ...changes });
 const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 
-async function load(sessions, { confirm = true, fail = false, search = '', role = sessions[0]?.role || 'student', chat = false, modules = [], testButtons = false } = {}) {
+async function load(sessions, { confirm = true, fail = false, search = '', role = sessions[0]?.role || 'student', chat = false, modules = [], testButtons = false, windows = null, reviewsDown = false } = {}) {
   const posts = [], questions = [], timers = [];
   const { window } = new JSDOM(`<body>${chat ? CHAT : list(role, testButtons)}${DIALOG}</body>`, { runScripts: 'outside-only', url: `http://localhost/dashboard${search}` });
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -36,6 +36,10 @@ async function load(sessions, { confirm = true, fail = false, search = '', role 
       return { ok: true, json: async () => ({ url: 'http://localhost/dashboard#pay' }) };
     }
     if (url.endsWith('/auth/csrf')) return { ok: true, json: async () => ({ csrf_token: 'users-token' }) };
+    if (url.endsWith('/reviews/pending')) {
+      if (reviewsDown) return { ok: false, status: 502, json: async () => ({ error: 'This is unavailable right now. Try again soon.' }) };
+      if (windows) return { ok: true, json: async () => ({ windows }) };
+    }
     return { ok: true, json: async () => url.endsWith('/modules') ? { modules } : { sessions } };
   };
   window.eval(['auth.js', 'sessions.js', 'session_request.js'].map(file =>
@@ -505,6 +509,105 @@ test('the tutor lets a late cancellation go or asks for part of the payment', as
 
   const waived = await load([cancelled({ status: 'refunded', refundReason: 'student_cancelled', cancellationFee: { fixedFee: 200, platformFee: 0, total: 200, waivedByTutor: true } })]);
   assert.match(waived.text(), /your tutor accepted your reason, so only the €2.00 fixed fee is kept/);
+});
+
+// Reviews after a completed session (YGPT-86, YGPT-87)
+
+const completed = (changes = {}) => item({
+  status: 'confirmed', startTime: hours(-3), endTime: hours(-2), session: { status: 'completed' }, payment: null, ...changes });
+const reviewWindow = (changes = {}) => ({ sessionId: 'p1', role: 'student', otherUserId: 't1', closesAt: hours(300), ...changes });
+
+test('a student is asked to review their tutor once the session is completed', async () => {
+  const page = await load([completed()], { windows: [reviewWindow()] });
+  assert.equal(page.document.getElementById('sessions-status').textContent,
+    'How did your session go? You can review your tutor below.');
+  assert.match(page.text(), /You can review your tutor until /);
+  assert.deepEqual(page.labels(), ['Review your tutor']);
+});
+
+test('the review form opens in place, needs a rating and sends stars and a comment', async () => {
+  const page = await load([completed()], { windows: [reviewWindow()] });
+  const form = page.document.querySelector('.session-review');
+  assert.equal(form.hidden, true);
+  await page.click('Review your tutor');
+  assert.equal(form.hidden, false);
+  assert.equal(form.querySelector('legend').textContent, 'How was your session with <b>tutor</b>?');
+  assert.equal(page.document.querySelector('#sessions-list b'), null);
+  assert.deepEqual([...form.querySelectorAll('.review-stars label')].map(label => label.textContent.replace(/★/g, '')),
+    ['1 – Poor', '2 – Fair', '3 – Good', '4 – Very good', '5 – Excellent']);
+  assert.match(form.textContent, /Other students will see it on your tutor's profile/);
+  assert.equal(page.document.activeElement, form.querySelector('input[value="1"]'));
+
+  await page.click('Send review');
+  assert.equal(page.posts.length, 0);
+  assert.equal(page.document.querySelector('.session-error').textContent, 'Choose a rating from 1 to 5 stars.');
+
+  form.querySelector('input[value="4"]').checked = true;
+  const comment = form.querySelector('textarea');
+  comment.value = '  Explained joins well.  ';
+  comment.dispatchEvent(new page.window.Event('input'));
+  assert.equal(form.querySelector('.review-count').textContent, '25 of 1000 characters');
+  await page.click('Send review');
+  assert.deepEqual(page.posts, [{ url: '/api/dashboard/reviews', token: 'token',
+    body: { sessionId: 'p1', rating: 4, comment: 'Explained joins well.' } }]);
+});
+
+test('a sent review is thanked and the button goes', async () => {
+  const page = await load([completed()], { windows: [reviewWindow()] });
+  await page.click('Review your tutor');
+  page.document.querySelector('.session-review input[value="5"]').checked = true;
+  await page.click('Send review');
+  assert.match(page.text(), /Thanks, your review was sent\./);
+  assert.deepEqual(page.labels(), []);
+  assert.equal(page.document.getElementById('sessions-status').textContent, '');
+});
+
+test('an empty comment is sent as none', async () => {
+  const page = await load([completed()], { windows: [reviewWindow()] });
+  await page.click('Review your tutor');
+  page.document.querySelector('.session-review input[value="2"]').checked = true;
+  await page.click('Send review');
+  assert.deepEqual(page.posts[0].body, { sessionId: 'p1', rating: 2, comment: null });
+});
+
+test('a refused review shows the reason and can be sent again', async () => {
+  const page = await load([completed()], { windows: [reviewWindow()], fail: true });
+  await page.click('Review your tutor');
+  page.document.querySelector('.session-review input[value="3"]').checked = true;
+  await page.click('Send review');
+  assert.equal(page.document.querySelector('.session-error').textContent, 'Too late');
+  assert.equal(page.document.querySelector('#sessions-list button').disabled, false);
+  assert.doesNotMatch(page.text(), /Thanks/);
+});
+
+test('a tutor reviews their student, who tutors will see it for', async () => {
+  const page = await load([completed({ role: 'tutor' })], { windows: [reviewWindow({ role: 'tutor' })] });
+  assert.equal(page.document.getElementById('sessions-status').textContent,
+    'How did your session go? You can review your student below.');
+  await page.click('Review your student');
+  assert.match(page.document.querySelector('.session-review').textContent,
+    /Tutors will see it when this student asks them for a session/);
+});
+
+test('several sessions to review are counted', async () => {
+  const page = await load([completed(), completed({ id: 'p2' })],
+    { windows: [reviewWindow(), reviewWindow({ sessionId: 'p2' })] });
+  assert.equal(page.document.getElementById('sessions-status').textContent,
+    'How did your sessions go? You can review 2 sessions below.');
+});
+
+test('no review button without an open window, or when reviews are down', async () => {
+  for (const options of [{ windows: [] }, { reviewsDown: true }]) {
+    const page = await load([completed()], options);
+    assert.deepEqual(page.labels(), []);
+    assert.match(page.text(), /Completed/);
+  }
+});
+
+test('the review sits beside the tip for a student', async () => {
+  const page = await load([completed({ payment: { status: 'held', disputeEndsAt: hours(100) } })],
+    { windows: [reviewWindow()] });
+  assert.deepEqual(page.labels(), ['Review your tutor', 'Tip your tutor', 'Report a problem']);
 });
 
 test('several sessions on one dashboard all show', async () => {
