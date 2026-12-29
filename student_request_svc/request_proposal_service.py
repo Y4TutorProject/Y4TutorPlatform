@@ -80,5 +80,15 @@ class RequestProposalService:
         
 
     def delete_request(self, request_id):
-        # Logic to delete a request, ensure only the owner can delete it
-        pass
+        request = self.requests_dao.get_request_by_id(request_id)
+        if not request:
+            raise Exception("Request not found.")
+        if request["status"] in ["Accepted", "Cancelled"]:
+            raise Exception("Cannot delete a request that has been accepted or cancelled.")
+        try:
+            self.requests_dao.delete_request(request_id)
+            self.logger.info(f"Deleted tutor request with ID: {request_id}")
+            self.proposals_dao.delete_proposals_by_request_id(request_id)
+        except Exception as e:
+            self.logger.error(f"Error deleting tutor request: {e}")
+            raise e

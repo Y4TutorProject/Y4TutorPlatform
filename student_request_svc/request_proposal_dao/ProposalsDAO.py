@@ -42,6 +42,9 @@ class MongoProposalsDAO:
 
     def delete_proposal(self, id):
         return self.collection.delete_one({"id": id})
+
+    def delete_proposals_by_request_id(self, requestId):
+        return self.collection.delete_many({"requestId": requestId})
     
     def get_proposals_by_request_id(self, requestId):
         return list(self.collection.find({"requestId": requestId}, {"_id": 0}))

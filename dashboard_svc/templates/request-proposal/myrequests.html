@@ -28,6 +28,7 @@
 {% if module_error %}
 <p class="alert alert-warning" role="status">{{ module_error }}</p>
 {% endif %}
+<p id="delete-request-error" class="alert alert-danger" role="alert" hidden></p>
 
 {% if requests %}
 <ul class="row g-4 list-unstyled" aria-label="Your tutoring requests">
@@ -56,6 +57,10 @@
           data-preferred-time="{{ tutoring_request.preferredTime or '' }}"
           data-location="{{ tutoring_request.location or '' }}"
           data-budget="{{ tutoring_request.budget if tutoring_request.budget is defined and tutoring_request.budget is not none else '' }}">Edit request</button>
+          <!-- delete request button -->
+          <button class="btn btn-outline-danger mt-3 delete-request" type="button"
+            data-request-id="{{ tutoring_request.id or '' }}">Delete request</button>
+
       </div>
     </article>
   </li>
@@ -72,7 +77,8 @@
 <dialog id="request-modal" aria-labelledby="request-modal-title">
   <form id="request-form" class="modal-content" method="post" action="{{ url_for('tutor_requests.create_request') }}"
     data-create-url="{{ url_for('tutor_requests.create_request') }}"
-    data-update-url="{{ url_for('tutor_requests.update_request') }}">
+    data-update-url="{{ url_for('tutor_requests.update_request') }}"
+    data-delete-url="{{ url_for('tutor_requests.delete_request') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="id" id="request-id">
     <div class="modal-header">
@@ -146,6 +152,41 @@
   document.getElementById("create-request").addEventListener("click", event => openRequestModal(event.currentTarget));
   document.querySelectorAll(".edit-request").forEach(button => {
     button.addEventListener("click", () => openRequestModal(button));
+  });
+  document.querySelectorAll(".delete-request").forEach(button => {
+    button.addEventListener("click", async () => {
+      if (!confirm("Delete this tutoring request?")) return;
+
+      const errorMessage = document.getElementById("delete-request-error");
+      errorMessage.hidden = true;
+      if (!button.dataset.requestId) {
+        errorMessage.textContent = "Unable to delete this request: its ID is missing.";
+        errorMessage.hidden = false;
+        return;
+      }
+
+      const url = new URL(requestForm.dataset.deleteUrl, window.location.href);
+      url.searchParams.set("request_id", button.dataset.requestId);
+      button.disabled = true;
+      try {
+        const response = await fetch(url, {
+          method: "DELETE",
+          headers: { "X-CSRFToken": requestForm.elements.csrf_token.value },
+          credentials: "same-origin",
+          redirect: "manual",
+        });
+        if (!response.ok && response.type !== "opaqueredirect" &&
+            !(response.status >= 300 && response.status < 400)) {
+          throw new Error(`Delete failed (${response.status})`);
+        }
+        window.location.reload();
+      } catch (error) {
+        console.error("Could not delete request:", error);
+        errorMessage.textContent = "Could not delete the request. Please try again.";
+        errorMessage.hidden = false;
+        button.disabled = false;
+      }
+    });
   });
   document.getElementById("close-request-modal").addEventListener("click", () => requestModal.close());
   document.getElementById("cancel-request-modal").addEventListener("click", () => requestModal.close());

@@ -415,6 +415,7 @@ services:
       depends_on:
         student_request_db:
           condition: service_healthy
+          
 # DATABASES
 
   lms_db:

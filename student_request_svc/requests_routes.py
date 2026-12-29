@@ -71,3 +71,16 @@ def get_requests(student_id):
     return request_proposal_service.get_authorized_requests(
         student_id, user["college_id"], modules
     ), 200
+
+@bp.route('/requests/<request_id>', methods=['DELETE'])
+@dashboard_user
+def delete_request(request_id):
+    user = g.request_user
+    if "student" not in user["roles"]:
+        return jsonify(error="Student role required."), 403
+    request_proposal_service = current_app.config['request_proposal_service']
+    try:
+        request_proposal_service.delete_owned_request(request_id, user["user_id"], user["college_id"])
+        return '', 204
+    except Exception as e:
+        return jsonify(error=str(e)), 400

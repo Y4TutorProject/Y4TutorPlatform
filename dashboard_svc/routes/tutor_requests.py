@@ -10,7 +10,8 @@ from .sessions import LMS_ERRORS, _student_modules, module_tutor_ids
 from notification_handler import send_create_request_notification
 from student_requests_client import student_requests_request
 
-bp = Blueprint('tutor_requests', __name__)
+# requests here should be prefixed with /requests
+bp = Blueprint('tutor_requests', __name__, url_prefix='/requests')
 
 
 @bp.get("/student-requests/<student_id>")
@@ -137,3 +138,26 @@ def update_request():
     else:
         flash("Failed to update request.", "danger")
     return redirect(url_for('tutor_requests.my_requests'))
+
+@bp.route("/delete_request", methods=['DELETE'])
+@login_required
+def delete_request():
+    try:
+        request_id = request.args.get("request_id", "")
+        owned_response = student_requests_request("GET", f"/requests/{quote(g.user['id'], safe='')}")
+        owned_response.raise_for_status()
+        owned = owned_response.json()
+        # Students may only delete their own requests.
+        if request_id not in [item["id"] for item in owned]:
+            abort(404)
+        response = student_requests_request(
+            "DELETE", f"/requests/{quote(request_id, safe='')}"
+        )
+    except (requests.RequestException, ValueError):
+        response = None
+    if response is not None and response.status_code == 200:
+        flash("Request deleted successfully.", "success")
+        return redirect(url_for('tutor_requests.my_requests'))
+    else:
+        flash("Failed to delete request.", "danger")
+        return redirect(url_for('tutor_requests.my_requests'))
