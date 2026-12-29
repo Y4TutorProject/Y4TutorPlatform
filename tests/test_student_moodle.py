@@ -148,6 +148,32 @@ def test_module_tutor_route_returns_only_tutors_for_student_programme(student):
     assert client.get('/students/me/modules/not-in-programme/tutors').status_code == 404
 
 
+def test_current_tutor_modules_are_scoped_and_exclude_removed_tutors(student):
+    client, users, importer, college_id, payload, catalog, account = student
+    catalog['modules'][0]['name'] = 'Data &amp; Science'
+    importer.store.save(college_id, 'moodle', payload['base_url'], catalog)
+    module_id = client.get('/students/me').json['modules'][0]['id']
+    memberships = client.application.extensions['lms_database'].module_memberships
+    memberships.update_one(
+        {'college_id': college_id, 'user_id': account['id'], 'module_id': module_id},
+        {'$addToSet': {'roles': 'tutor'}})
+    memberships.insert_many([
+        {'college_id': college_id, 'user_id': account['id'], 'module_id': 'm2', 'roles': ['student']},
+        {'college_id': college_id, 'user_id': 'other', 'module_id': 'm3', 'roles': ['tutor']},
+        {'college_id': 'other', 'user_id': account['id'], 'module_id': 'm4', 'roles': ['tutor']},
+    ])
+    assert client.get('/tutors/me/modules').json == {
+        'modules': [{'id': module_id, 'display_name': 'Data & Science'}]}
+    memberships.insert_one(
+        {'college_id': college_id, 'user_id': account['id'], 'module_id': 'missing', 'roles': ['tutor']})
+    assert client.get('/tutors/me/modules').status_code == 503
+    users.extensions['users_dao'].collection.update_one(
+        {'id': account['id']}, {'$set': {'tutor_removed': True}})
+    assert client.get('/tutors/me/modules').json == {'modules': []}
+    client.delete_cookie('tutor_session')
+    assert client.get('/tutors/me/modules').status_code == 401
+
+
 def test_removed_tutors_are_not_listed_and_cannot_apply(programme):
     client, users, _, college_id, _, _, account = programme
     module = client.get('/students/me').json['modules'][0]

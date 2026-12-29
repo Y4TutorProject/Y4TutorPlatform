@@ -36,6 +36,18 @@ def json_response(data):
     return BytesIO(json.dumps(data).encode())
 
 
+def test_tutor_module_response_is_mapped_for_dashboard(frontend, monkeypatch):
+    from routes.tutor import get_modules_for_tutor
+
+    app, _ = frontend
+    monkeypatch.setattr("routes.tutor.open_upstream", lambda _: json_response({
+        "modules": [{"id": "module-1", "display_name": "Web & SQL"}],
+    }))
+    with app.test_request_context("/dashboard", headers={"Cookie": "tutor_session=signed-session"}):
+        assert get_modules_for_tutor("tutor-1") == [
+            {"module_id": "module-1", "module_name": "Web & SQL"}]
+
+
 def test_student_dashboard_renders_sidebar_and_tutor_area(frontend, monkeypatch):
     app, client = frontend
 

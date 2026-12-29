@@ -58,7 +58,7 @@
 .sidebar-description { margin: 10px 8px 20px; font-size: .875rem; }
 .sidebar-message { margin: 12px 8px; color: #666; font-size: .875rem; }
 .module-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.module-btn {
+.module-btn, .request-module-btn {
   display: flex;
   width: 100%;
   align-items: center;
@@ -71,9 +71,9 @@
   text-align: left;
   transition: background .15s, border-color .15s;
 }
-.module-btn:hover { background: #f5f5f5; }
-.module-btn[aria-pressed="true"] { border-color: #ccc; background: #eee; color: #111; }
-.module-btn:focus-visible, .message-link:focus-visible { outline: 3px solid #444; outline-offset: 2px; }
+.module-btn:hover, .request-module-btn:hover { background: #f5f5f5; }
+.module-btn[aria-pressed="true"], .request-module-btn[aria-pressed="true"] { border-color: #ccc; background: #eee; color: #111; }
+.module-btn:focus-visible, .request-module-btn:focus-visible, .message-link:focus-visible { outline: 3px solid #444; outline-offset: 2px; }
 .module-icon {
   display: grid;
   flex: 0 0 34px;

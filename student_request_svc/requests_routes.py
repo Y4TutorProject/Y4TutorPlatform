@@ -73,6 +73,17 @@ def get_requests(student_id):
         student_id, user["college_id"], modules
     ), 200
 
+@bp.route('/requests/module/<module_id>', methods=['GET'])
+@dashboard_user
+def get_requests_for_module(module_id):
+    try:
+        college_id = g.request_user["college_id"]
+        request_proposal_service = current_app.config['request_proposal_service']
+        return jsonify(request_proposal_service.get_requests_by_module_id(college_id, module_id)), 200
+    except Exception as e:
+        get_logger().error(f"Error getting requests for module: {e}")
+        return jsonify(error=str(e)), 400
+
 @bp.route('/requests/<request_id>', methods=['DELETE'])
 @dashboard_user
 def delete_request(request_id):

@@ -1,0 +1,41 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='student_dashboard.css') }}?v=5">
+
+<div class="dashboard-layout" id="view-requests">
+  <aside class="module-sidebar" aria-labelledby="request-modules-title">
+    <div class="sidebar-heading">
+      <h2 id="request-modules-title">Your modules</h2>
+      <span class="module-count" aria-label="{{ modules|length }} modules">{{ modules|length }}</span>
+    </div>
+    {% if modules %}
+    <ul class="module-list">
+      {% for module in modules %}
+      <li>
+        <button type="button" class="request-module-btn"
+          data-url="{{ url_for('tutor_requests.get_requests_for_module', module_id=module.module_id) }}" aria-pressed="false">
+          <span class="module-icon" aria-hidden="true">{{ loop.index }}</span>
+          <span class="module-name">{{ module.module_name }}</span>
+        </button>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="sidebar-message">No modules found.</p>
+    {% endif %}
+  </aside>
+
+  <section class="tutor-section" aria-labelledby="requests-title">
+    <div class="tutor-heading">
+      <div>
+        <h2 id="requests-title">Student requests</h2>
+        <p id="request-selected-module" aria-live="polite">No module selected.</p>
+      </div>
+    </div>
+    <div id="request-results" aria-live="polite" aria-busy="false">
+      <div class="tutor-state">
+        <p>Select a module to view its requests.</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script src="{{ url_for('static', filename='view_requests.js') }}" defer></script>

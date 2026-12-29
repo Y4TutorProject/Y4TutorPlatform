@@ -143,3 +143,4 @@ def get_tutors():
             tutor["rating"] = ratings.get(tutor["id"]) or {"count": 0, "average": None}
     tutors.sort(key=lambda t: ranking_score(t["similarity"], t.get("rating")), reverse=True)
     return {"tutors": tutors}
+

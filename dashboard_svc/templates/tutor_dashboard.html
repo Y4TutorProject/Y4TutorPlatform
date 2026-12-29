@@ -8,8 +8,11 @@
 {% endblock %}
 {% block dashboard_content %}
 <header class="dashboard-heading">
-  <h1>Tutor Dashboard</h1>
+  <h1>Student Requests</h1>
 </header>
+<div>
+  {% include "request-proposal/_view_requests.html" %}
+</div>
 {# Placeholder for testing session requests until the tutor dashboard is designed. #}
 <p class="sessions-placeholder"><strong>Placeholder for testing.</strong> The finished tutor dashboard will replace this page.</p>
 {% with session_role = "tutor" %}{% include "_sessions.html" %}{% endwith %}

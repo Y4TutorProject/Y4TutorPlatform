@@ -46,6 +46,9 @@ class RequestProposalService:
             )
         return tutor_requests
 
+    def get_requests_by_module_id(self, college_id, module_id):
+        return self.requests_dao.get_requests_by_module_id(college_id, module_id)
+
     def update_owned_request(self, request_id, student_id, college_id, update_fields):
         return self.requests_dao.update_owned_request(
             request_id, student_id, college_id, update_fields

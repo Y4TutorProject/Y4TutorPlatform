@@ -160,3 +160,16 @@ def delete_request():
         current_app.logger.warning("Failed to delete request: %s - %s : %s", request_id, response.status_code if response else "No response", response.text if response else "No response")
         flash("Failed to delete request. Try again later!", "danger")
     return redirect(url_for('tutor_requests.my_requests'))
+
+
+@bp.route("/requests/module/<module_id>")
+@login_required
+def get_requests_for_module(module_id):
+    try:
+        response = student_requests_request("GET", f"/requests/module/{quote(module_id, safe='')}")
+        response.raise_for_status()
+        return response.json()
+    except (requests.RequestException, ValueError):
+        current_app.logger.warning("Failed to get requests for module: %s", module_id)
+        return []
+    

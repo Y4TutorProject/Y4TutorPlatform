@@ -11,6 +11,8 @@ tags:
 - name: Registration
 - name: Users
 - name: Colleges
+- name: LMS
+  description: Module memberships and academic information served by lms_svc.
 - name: Dashboard
   description: Server-rendered dashboard pages and helper routes served by dashboard_svc. Nginx exposes
     the pages at the root paths shown below, and every dashboard route is also reachable under the
@@ -512,6 +514,40 @@ paths:
                           items: {type: object}
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/lms/tutors/me/modules:
+    get:
+      tags: [LMS]
+      summary: List the signed-in user's tutor modules
+      operationId: listMyTutorModules
+      description: >
+        Returns unique module IDs and display names from approved tutor memberships and
+        manual module assignments in the user's college. Users whose tutor status was removed
+        receive an empty list. A global tutor role is not required for manually assigned tutors.
+      security:
+      - UsersSession: []
+      responses:
+        '200':
+          description: Tutor modules, sorted by ID.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [modules]
+                properties:
+                  modules:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, display_name]
+                      properties:
+                        id: {type: string}
+                        display_name: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The user has no college.
+        '503':
+          description: A dependency is unavailable or module details could not be found.
   /api/users/users/me/username:
     post:
       tags: [Users]
