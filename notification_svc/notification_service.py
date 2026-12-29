@@ -1,5 +1,8 @@
+import logging
 import uuid
 from urllib.parse import urljoin
+
+from pymongo.errors import PyMongoError
 
 from .Models.NotificationEvent import NotificationEvent
 from .Models.NotificationDefinitions import (
@@ -8,7 +11,10 @@ from .Models.NotificationDefinitions import (
     definition_for,
 )
 from .Models.NotificationType import NotificationType
+from .notifications_dao.mongo_notification_dao import BatchConflictError
 from .send_email import send_email_notification
+
+logger = logging.getLogger(__name__)
 
 
 class NotificationService:
@@ -60,25 +66,8 @@ class NotificationService:
         except (TypeError, ValueError) as error:
             raise ValueError("notification_type is not supported") from error
 
-        if payload is None:
-            payload = {}
-        if not isinstance(payload, dict):
-            raise ValueError("payload must be a dictionary")
-        payload = dict(payload)
         definition = definition_for(notification_type)
-        if definition.link is not None:
-            payload.pop("link", None)
-            link = urljoin(self.public_base_url, definition.link.lstrip("/"))
-        else:
-            link = payload.pop("link", None)
-            if link is not None and (
-                not isinstance(link, str)
-                or not link.startswith("/")
-                or link.startswith("//")
-            ):
-                raise ValueError("link must be a relative path beginning with one '/'")
-            if link is not None:
-                link = urljoin(self.public_base_url, link.lstrip("/"))
+        payload, link = self._prepare_payload_and_link(payload, definition)
 
         channels = channels_for(recipient_role, notification_type)
         if not channels:
@@ -115,6 +104,78 @@ class NotificationService:
         if "email" in channels:
             return {"email_sent": True}
         raise RuntimeError("Notification policy returned no supported delivery channel")
+
+    def _prepare_payload_and_link(self, payload, definition):
+        if payload is None:
+            payload = {}
+        if not isinstance(payload, dict):
+            raise ValueError("payload must be a dictionary")
+        payload = dict(payload)
+        if definition.link is not None:
+            payload.pop("link", None)
+            link = urljoin(self.public_base_url, definition.link.lstrip("/"))
+        else:
+            link = payload.pop("link", None)
+            if link is not None and (
+                not isinstance(link, str)
+                or not link.startswith("/")
+                or link.startswith("//")
+            ):
+                raise ValueError("link must be a relative path beginning with one '/'")
+            if link is not None:
+                link = urljoin(self.public_base_url, link.lstrip("/"))
+        return payload, link
+
+    def send_notification_batch(
+        self, notification_type, batch_id, recipient_ids, recipient_role,
+        actor_id=None, payload=None,
+    ):
+        if not isinstance(batch_id, str) or not batch_id.strip():
+            raise ValueError("batch_id must be a non-empty string")
+        if not isinstance(recipient_ids, list) or any(
+            not isinstance(recipient_id, str) or not recipient_id.strip()
+            for recipient_id in recipient_ids
+        ):
+            raise ValueError("recipient_ids must be a list of non-empty strings")
+        if actor_id is not None and not isinstance(actor_id, str):
+            raise ValueError("actor_id must be a string or None")
+        if not isinstance(recipient_role, str) or not recipient_role.strip():
+            raise ValueError("recipient_role must be a non-empty string")
+        try:
+            notification_type = NotificationType(notification_type)
+        except (TypeError, ValueError) as error:
+            raise ValueError("notification_type is not supported") from error
+        definition = definition_for(notification_type)
+        payload, link = self._prepare_payload_and_link(payload, definition)
+        channels = channels_for(recipient_role, notification_type)
+        if not channels:
+            raise ValueError("No channels enabled for this notification type and role.")
+        if definition.role_bodies:
+            payload["recipient_role"] = recipient_role
+        build_notification_content(notification_type, {**payload, "link": link})
+
+        succeeded, failed, conflicted = [], [], []
+        for recipient_id in dict.fromkeys(recipient_ids):
+            event = NotificationEvent(
+                event_id=str(uuid.uuid4()),
+                notification_type=notification_type,
+                recipient_id=recipient_id,
+                recipient_role=recipient_role,
+                payload=payload,
+                link=link,
+                actor_id=actor_id,
+            )
+            try:
+                self.db.save_batch_event(event, batch_id, email="email" in channels)
+            except BatchConflictError:
+                logger.warning("Batch ID reused with different notification details")
+                conflicted.append(recipient_id)
+            except PyMongoError:
+                logger.exception("Could not queue batch notification")
+                failed.append(recipient_id)
+            else:
+                succeeded.append(recipient_id)
+        return {"succeeded": succeeded, "failed": failed, "conflicted": conflicted}
 
     def get_notifications(
         self,

@@ -1,10 +1,11 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from bson import ObjectId
 from bson.errors import InvalidId
-from pymongo import ASCENDING, DESCENDING, MongoClient
+from pymongo import ASCENDING, DESCENDING, MongoClient, ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from notification_svc.Models.NotificationEvent import NotificationEvent
 from notification_svc.Models.NotificationType import NotificationType
@@ -26,6 +27,14 @@ def _to_object_id(value: str) -> Optional[ObjectId]:
 
 def _serialize(doc: dict) -> dict:
     return Notification.from_document(doc).to_dict()
+
+
+class BatchConflictError(Exception):
+    """A batch ID was reused with different notification details."""
+
+
+class BatchEmailStateError(Exception):
+    """A worker lost its email delivery lease."""
 
 
 class MongoNotificationDAO:
@@ -69,6 +78,15 @@ class MongoNotificationDAO:
                 ("created_at", DESCENDING),
             ]
         )
+        self.col.create_index(
+            [("batch_id", ASCENDING), ("recipient_id", ASCENDING)],
+            unique=True,
+            partialFilterExpression={"batch_id": {"$type": "string"}},
+        )
+        self.col.create_index(
+            [("batch_email_status", ASCENDING), ("batch_email_available_at", ASCENDING)]
+        )
+
     def create_many(
         self,
         recipient_ids,
@@ -126,10 +144,10 @@ class MongoNotificationDAO:
             doc["_id"] = inserted_id
         return [_serialize(doc) for doc in docs]
 
-    def save_event(self, event: NotificationEvent) -> dict:
+    def _event_document(self, event: NotificationEvent) -> dict:
         now = _now()
         notification_type = getattr(event.notification_type, "value", event.notification_type)
-        doc = {
+        return {
             "recipient_id": str(event.recipient_id),
             "event_id": event.event_id,
             "type": str(notification_type),
@@ -141,9 +159,86 @@ class MongoNotificationDAO:
             "updated_at": now,
             "count": 1,
         }
+
+    def save_event(self, event: NotificationEvent) -> dict:
+        doc = self._event_document(event)
         result = self.col.insert_one(doc)
         doc["_id"] = result.inserted_id
         return _serialize(doc)
+
+    def save_batch_event(self, event: NotificationEvent, batch_id: str, email: bool) -> None:
+        key = {
+            "batch_id": batch_id,
+            "recipient_id": event.recipient_id,
+        }
+        doc = {
+            **self._event_document(event),
+            **key,
+            "batch_recipient_role": event.recipient_role,
+        }
+        if email:
+            doc["batch_email_status"] = "pending"
+            doc["batch_email_available_at"] = _now()
+            doc["batch_email_attempts"] = 0
+        try:
+            saved = self.col.find_one_and_update(
+                key, {"$setOnInsert": doc}, upsert=True, return_document=ReturnDocument.AFTER
+            )
+        except DuplicateKeyError:
+            saved = self.col.find_one(key)
+            if saved is None:
+                raise
+        if any(saved.get(field) != doc.get(field) for field in (
+            "type", "batch_recipient_role", "actor_id", "payload", "link"
+        )):
+            raise BatchConflictError("Batch ID reused with different notification details")
+
+    def claim_batch_email(self, token: str) -> Optional[dict]:
+        now = _now()
+        return self.col.find_one_and_update(
+            {
+                "$or": [
+                    {
+                        "batch_email_status": "pending",
+                        "$or": [
+                            {"batch_email_available_at": {"$lte": now}},
+                            {"batch_email_available_at": {"$exists": False}},
+                        ],
+                    },
+                    {"batch_email_status": "sending", "batch_email_lease_until": {"$lte": now}},
+                ],
+            },
+            {
+                "$set": {
+                    "batch_email_status": "sending",
+                    "batch_email_token": token,
+                    "batch_email_lease_until": now + timedelta(minutes=5),
+                },
+                "$inc": {"batch_email_attempts": 1},
+            },
+            sort=[("batch_email_available_at", ASCENDING)],
+            return_document=ReturnDocument.AFTER,
+        )
+
+    def finish_batch_email(
+        self, notification_id, token: str, *, sent: bool, retry_delay: int = 0
+    ) -> None:
+        result = self.col.update_one(
+            {
+                "_id": notification_id,
+                "batch_email_status": "sending",
+                "batch_email_token": token,
+            },
+            {
+                "$set": {
+                    "batch_email_status": "sent" if sent else "pending",
+                    "batch_email_available_at": _now() + timedelta(seconds=retry_delay),
+                },
+                "$unset": {"batch_email_token": "", "batch_email_lease_until": ""},
+            },
+        )
+        if result.matched_count != 1:
+            raise BatchEmailStateError("Batch email lease was lost")
 
     def get(self, notification_id):
         object_id = _to_object_id(notification_id)

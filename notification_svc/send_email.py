@@ -13,5 +13,6 @@ def send_email_notification(recipient_email, subject, body):
         with smtplib.SMTP(
             os.getenv("SMTP_HOST", "mailpit"),
             int(os.getenv("SMTP_PORT", "1025")),
+            timeout=10,
         ) as smtp:
             smtp.send_message(message)

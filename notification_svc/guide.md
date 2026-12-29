@@ -1,5 +1,50 @@
 # Notification messages and payload fields
 
+## Batch notifications
+
+`POST /send_notification_batch/<notification_type>` is a server-to-server
+endpoint. Sign the exact JSON request body with the
+same `X-Dashboard-Signature` used by `POST /send_notification/<type>`.
+For example, use `/send_notification_batch/tutor_request_created`:
+
+```json
+{
+  "batch_id": "notification-batch-123",
+  "recipient_ids": ["tutor-1", "tutor-2"],
+  "recipient_role": "tutor",
+  "actor_id": "student-1",
+  "payload": {"student_name": "Aisling", "subject": "Maths"}
+}
+```
+
+`batch_id` is a caller-generated, globally unique ID for this notification
+operation. Reuse it with the same type, role, actor and payload when retrying;
+use a new ID for a different operation. `recipient_ids` contains user IDs and
+may be empty. Every recipient in a batch shares `recipient_role`. `actor_id`
+and `payload` are optional. Email addresses are resolved by user ID when the
+notification policy requires email.
+
+The response contains `succeeded`, `failed`, and `conflicted` lists of user
+IDs. A 202 means all notifications were saved and any emails were queued, not
+that emails have been delivered. A 503 means at least one notification could
+not be saved; retry with the same batch ID. A 409 means the batch ID
+was reused with different notification details for at least one recipient;
+other recipients may already have been processed. A 400 indicates invalid
+input, with no writes.
+
+A unique index prevents duplicate in-app notifications for the same batch and
+recipient. For email-enabled types, the email job is stored atomically with
+the notification. The `notification_email_worker` Compose service resolves
+addresses and sends queued email in the background. Failed deliveries retry
+automatically with backoff; logs report failures. A five-minute lease allows
+another worker to recover an interrupted job.
+
+SMTP cannot guarantee exactly-once delivery: an email may be sent twice if its
+outcome or the subsequent database update is uncertain, or if an attempt
+exceeds the lease. The existing single-recipient endpoint continues to send
+email synchronously. Previously stored tutoring-request batch notifications
+are not deduplicated against this new generic batch API.
+
 Payload fields below are the values used to personalize each message. They are
 not strictly required: missing values use the defaults listed at the end of this
 guide. `module` has an empty default, so provide it for tutor approval messages.
