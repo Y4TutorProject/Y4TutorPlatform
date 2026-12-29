@@ -1,4 +1,5 @@
 from sessions_svc.objects.SessionStatus import SessionStatus
+from datetime import datetime
 
 class Session:
     def __init__(self, sessionData: dict):
@@ -6,8 +7,8 @@ class Session:
         self.tutorId: str = sessionData['tutorId']
         self.studentId: str = sessionData['studentId']
         self.moduleId: str = sessionData['moduleId']
-        self.startTime: str = sessionData['startTime']
-        self.endTime: str = sessionData['endTime']
+        self.startTime: datetime = sessionData['startTime']
+        self.endTime: datetime = sessionData['endTime']
         self.status: SessionStatus = SessionStatus(sessionData['status'])
         self.price: int = sessionData['price'] ## price in cents
         self.cancelledBy: str | None = sessionData.get('cancelledBy')  # student, tutor or admin
