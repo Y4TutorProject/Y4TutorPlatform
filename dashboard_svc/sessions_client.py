@@ -16,6 +16,11 @@ def payments_request(path, payload):
     return _signed_request("PAYMENTS_API_URL", "POST", path, payload)
 
 
+def reviews_request(method, path, payload=None):
+    """Send a dashboard-signed request to the reviews service."""
+    return _signed_request("REVIEWS_API_URL", method, path, payload)
+
+
 def _signed_request(base_url_key, method, path, payload):
     body = b"" if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
     signature = hmac.new(

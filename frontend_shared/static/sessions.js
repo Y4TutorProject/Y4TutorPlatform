@@ -18,6 +18,12 @@ document.addEventListener("DOMContentLoaded", () => {
   const rescheduledId = returned.get("rescheduled");
   // A session can be tipped for unless its payment was refunded or is disputed.
   const TIPPABLE = ["held", "payout_due", "paid_out"];
+  // Completed sessions this person can still review, by session ID (YGPT-124, YGPT-126).
+  let toReview = new Map();
+  // Reviews sent from this page, so each card says so straight away.
+  const reviewed = new Set();
+  const RATINGS = ["Poor", "Fair", "Good", "Very good", "Excellent"];
+  const MAX_COMMENT = 1000;
 
   function node(tag, text, className = "") {
     const item = document.createElement(tag);
@@ -51,14 +57,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // What cancelling costs, from payments: {fixedFee, early, late}. The fixed fee covers payment and hosting
   // costs. Less than 24 hours before, the platform's share is kept as well. The tutor gets none of it.
+  // Shown before paying as a short summary, without the parts of each fee.
   function feeTerms(fee) {
-    if (!fee) return "After that, a cancellation fee for payment and hosting costs is kept, and the platform's share as well if it is less than 24 hours before the start.";
-    return `After that, a ${euro(fee.early)} cancellation fee for payment and hosting costs is kept if you cancel 24 hours or more before the start, `
-      + `or ${euro(fee.late)}, including the platform's share, if you cancel later.`;
+    if (!fee) return "After that, a cancellation fee applies, or a late cancellation fee less than 24 hours before the start.";
+    return `After that:\nCancellation fee: ${euro(fee.early)}\nLate cancellation fee: ${euro(fee.late)} (less than 24 hours before the start)`;
   }
 
-  // Shown before a student pays, as paying books the session. The terms and conditions (YGPT-169) need to say the same.
-  const RIGHT_TO_CANCEL = "You can cancel within 14 days of booking for a full refund, as EU consumer law allows.";
+  // Shown before a student pays, as paying books the session. EU consumer law gives 14 days to cancel.
+  // The terms and conditions (YGPT-169) need to say the same.
+  const RIGHT_TO_CANCEL = "You can cancel for free within 14 days of booking.";
 
   // Whether the student can still cancel for a full refund, within 14 days of paying.
   const coolingOff = (item, at = new Date()) => Boolean(item.payment && item.payment.coolingOffEndsAt && new Date(item.payment.coolingOffEndsAt) > at);
@@ -181,6 +188,31 @@ document.addEventListener("DOMContentLoaded", () => {
     }, ...actions]];
   }
 
+  // Adds the button to review the other person, while the session's review window is open.
+  function withReview(item, [label, style, text, actions]) {
+    if (reviewed.has(item.id)) return [label, style, `${text} Thanks, your review was sent.`.trim(), actions];
+    const open = toReview.get(item.id);
+    if (!open) return [label, style, text, actions];
+    const other = item.role === "tutor" ? "student" : "tutor";
+    return [label, style, `${text} You can review your ${other} until ${when(open.closesAt)}.`.trim(), [{
+      label: `Review your ${other}`, primary: true, asksReview: true, sendLabel: "Send review",
+      run: async review => {
+        await send("/reviews", { sessionId: item.id, ...review });
+        reviewed.add(item.id);
+      },
+    }, ...actions]];
+  }
+
+  // The sessions waiting for a review. Without them the sessions still show.
+  async function loadReviewWindows() {
+    try {
+      const { windows } = await requestJSON("/api/dashboard/reviews/pending");
+      return new Map((Array.isArray(windows) ? windows : []).map(window => [window.sessionId, window]));
+    } catch (error) {
+      return new Map();
+    }
+  }
+
   // What to show for a request or session: [label, badge style, explanation, buttons].
   function describe(item) {
     const tutor = item.role === "tutor";
@@ -244,7 +276,7 @@ document.addEventListener("DOMContentLoaded", () => {
         ...(started ? [] : [offerMove]),
         ...(testButtons ? [{ label: "Test: complete now", run: () => send(`/sessions/${path}/test-complete`) }] : [])]];
     }
-    if (item.session && item.session.status === "completed") return withTip(item, path, (() => {
+    if (item.session && item.session.status === "completed") return withReview(item, withTip(item, path, (() => {
       const decided = decisionText(item.payment, tutor);
       if (payment === "complaint_review") {
         const until = when(item.payment.complaintReviewEndsAt);
@@ -272,7 +304,7 @@ document.addEventListener("DOMContentLoaded", () => {
           sendLabel: "Send to admins", run: message => dispute(path, message),
         }] : []),
         ...(testButtons ? [{ label: "Test: skip dispute period", run: () => send(`/sessions/${path}/test-skip-dispute`) }] : [])]];
-    })());
+    })()));
     if (item.session && payment === "refund_review") {
       const fee = item.payment.cancellationFee;
       const until = when(item.payment.refundReviewEndsAt);
@@ -303,9 +335,48 @@ document.addEventListener("DOMContentLoaded", () => {
     if (tutor) return ["Accepted", "waiting", "Waiting for the student to pay.", [close("Withdraw")]];
     return ["Accepted", "waiting", "Your tutor accepted. The session is booked once you pay.", [{
       label: `Pay ${euro(item.price)}`, primary: true, leaves: true,
-      question: `Book this session for ${euro(item.price)}? ${RIGHT_TO_CANCEL} ${feeTerms(item.cancellationFee)}`,
+      question: `Book this session for ${euro(item.price)}?\n\n${RIGHT_TO_CANCEL} ${feeTerms(item.cancellationFee)}`,
       run: async () => window.location.assign((await send(`/proposals/${path}/pay`)).url),
     }, close("Decline")]];
+  }
+
+  // What other tutors rated the student, shown to a tutor on a request before it is booked (YGPT-129).
+  function studentRating(item) {
+    const rating = item.otherRating;
+    if (item.role !== "tutor" || item.session || !rating) return "";
+    if (!rating.count) return "This student has no reviews from tutors yet.";
+    return `Rated ${rating.average.toFixed(1)} out of 5 by tutors · ${rating.count} ${rating.count === 1 ? "review" : "reviews"}`;
+  }
+
+  // The review form, opened in place by the review button: 1 to 5 stars and an optional comment.
+  function reviewForm(item, error) {
+    const tutor = item.role === "tutor";
+    const box = node("fieldset", "", "session-review");
+    box.hidden = true;
+    box.append(node("legend", `How was your session with ${item.displayName}?`));
+    const stars = node("div", "", "review-stars");
+    const inputs = RATINGS.map((word, index) => {
+      const label = node("label");
+      const input = node("input");
+      Object.assign(input, { type: "radio", name: `rating-${item.id}`, value: String(index + 1) });
+      input.addEventListener("change", () => { error.textContent = ""; });
+      const glyphs = node("span", "★".repeat(index + 1), "review-star-glyphs");
+      glyphs.setAttribute("aria-hidden", "true");
+      label.append(input, glyphs, node("span", `${index + 1} – ${word}`));
+      return label;
+    });
+    stars.append(...inputs);
+    const commentLabel = node("label", `Comment (optional). ${tutor
+      ? "Tutors will see it when this student asks them for a session."
+      : "Other students will see it on your tutor's profile."}`, "session-message");
+    const comment = node("textarea", "", "form-control");
+    Object.assign(comment, { rows: 3, maxLength: MAX_COMMENT });
+    const count = node("small", `0 of ${MAX_COMMENT} characters`, "review-count");
+    comment.addEventListener("input", () => { count.textContent = `${comment.value.length} of ${MAX_COMMENT} characters`; });
+    commentLabel.append(comment);
+    box.append(stars, commentLabel, count);
+    const checked = () => box.querySelector("input[type=radio]:checked");
+    return { box, comment, first: inputs[0].querySelector("input"), rating: () => checked() ? Number(checked().value) : null };
   }
 
   // `shown` replaces what describe() gives, for a step such as "Would you rather reschedule?".
@@ -315,6 +386,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const top = node("div", "", "session-item-top");
     top.append(node("h3", item.moduleName), node("span", label, `session-badge session-badge-${style || "closed"}`));
     row.append(top, node("p", `${item.role === "tutor" ? "Student" : "Tutor"}: ${item.displayName} · ${when(item.startTime)} to ${when(item.endTime)}${item.price ? ` · ${euro(item.price)}` : ""}`, "session-facts"));
+    const rating = studentRating(item);
+    if (rating) row.append(node("p", rating, "session-rating"));
     if (text) row.append(node("p", text));
     const error = node("p", "", "session-error");
     error.setAttribute("role", "alert");
@@ -351,6 +424,9 @@ document.addEventListener("DOMContentLoaded", () => {
       label.append(message);
       row.append(label);
     }
+    let review = null;
+    if (actions.some(action => action.asksReview)) review = reviewForm(item, error);
+    if (review) row.append(review.box);
     for (const action of actions) {
       const button = node("button", action.label, action.primary ? "btn btn-dark" : "btn btn-outline-secondary");
       button.type = "button";
@@ -364,11 +440,12 @@ document.addEventListener("DOMContentLoaded", () => {
           return;
         }
         const field = action.asksText ? message : action.asksPrice ? price : action.asksTime ? time : null;
-        if (field && field.parentElement.hidden) {
+        const box = action.asksReview ? review.box : field && field.parentElement;
+        if (box && box.hidden) {
           // The first click opens the box. The second sends what was written.
-          field.parentElement.hidden = false;
+          box.hidden = false;
           button.textContent = action.sendLabel;
-          field.focus();
+          (action.asksReview ? review.first : field).focus();
           return;
         }
         if (action.question && !window.confirm(action.question)) return;
@@ -381,11 +458,17 @@ document.addEventListener("DOMContentLoaded", () => {
           error.textContent = "Write what happened first.";
           return;
         }
+        if (action.asksReview && !review.rating()) {
+          error.textContent = "Choose a rating from 1 to 5 stars.";
+          review.first.focus();
+          return;
+        }
         buttons.querySelectorAll("button").forEach(other => { other.disabled = true; });
         error.textContent = "";
         try {
           await action.run(action.asksText ? message.value.trim() : action.asksTime ? new Date(time.value)
-            : price && Math.round(Number(price.value) * 100));
+            : action.asksReview ? { rating: review.rating(), comment: review.comment.value.trim() || null }
+              : price && Math.round(Number(price.value) * 100));
           refreshes = 0;
           if (!action.leaves) {
             await load();
@@ -406,9 +489,10 @@ document.addEventListener("DOMContentLoaded", () => {
   async function load() {
     clearTimeout(timer);
     try {
-      const sessions = (await requestJSON("/api/dashboard/sessions/mine")).sessions
-        .filter(item => item.role === list.dataset.role);
-      list.replaceChildren(...sessions.map(card));
+      const [data, windows] = await Promise.all([requestJSON("/api/dashboard/sessions/mine"), loadReviewWindows()]);
+      toReview = windows;
+      const sessions = data.sessions.filter(item => item.role === list.dataset.role);
+      list.replaceChildren(...sessions.map(item => card(item)));
       const busy = sessions.some(item => {
         const payment = item.payment && item.payment.status;
         return payment === "confirming" || payment === "refund_pending" || payment === "partial_refund_pending"
@@ -424,13 +508,23 @@ document.addEventListener("DOMContentLoaded", () => {
         && item.session.hold && item.session.hold.pendingChangeAt).length;
       pageStatus.textContent = waiting ? "Checking your payment…" : doNotAttend
         ? `Do not attend ${doNotAttend === 1 ? "1 session" : `${doNotAttend} sessions`} below: it is pending rescheduling or cancellation.`
-        : sessions.length ? "" : "No sessions yet.";
+        : sessions.length ? reviewPrompt(sessions) : "No sessions yet.";
       if ((busy || waiting) && refreshes++ < MAX_REFRESHES) timer = setTimeout(load, 2000);
       else if (waiting) pageStatus.textContent = "Your payment has not been confirmed yet. Reload this page in a minute before paying again.";
     } catch (error) {
       pageStatus.textContent = errorMessage(error);
       if (error.status === 401) window.location.replace("/login");
     }
+  }
+
+  // Asks for a review once a session is completed, at the top of the list.
+  function reviewPrompt(sessions) {
+    const waiting = sessions.filter(item => item.session && item.session.status === "completed"
+      && toReview.has(item.id) && !reviewed.has(item.id)).length;
+    if (!waiting) return "";
+    const other = list.dataset.role === "tutor" ? "student" : "tutor";
+    return waiting === 1 ? `How did your session go? You can review your ${other} below.`
+      : `How did your sessions go? You can review ${waiting} sessions below.`;
   }
 
   document.addEventListener("session-requested", load);

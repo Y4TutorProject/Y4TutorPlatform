@@ -260,6 +260,36 @@ transfers the money, and Stripe pays it into the tutor's bank on its daily sched
 transfer fails, the worker tries again. It first looks for a transfer already made for that
 payout, so the tutor is not paid twice.
 
+## Notifications
+
+The worker tells people about money through the dashboard, which passes each notification on to
+notification_svc. See [notifications from other services](dashboard.md#notifications-from-other-services).
+
+| When | Who | Type | Says |
+| --- | --- | --- | --- |
+| A paid session is booked | Tutor | `payment_received` | The amount, date and time |
+| A tip is paid | Tutor | `tip_received` | The amount and the session date |
+| Any refund is made: in full, part, less the cancellation fee or a lower price | Student | `refund_issued` | The amount refunded and the session date. Also emailed |
+| A payout is sent | Tutor | `payout_sent` | The amount. Also emailed |
+
+No refund notification is sent when the cancellation fee keeps all of the payment. Extra
+payments refunded because the student paid twice, and the first payment refunded when a
+reschedule at a higher price replaces it, are not notified.
+
+Each step saves its notification in `notifications` with a key, such as `refund:<session ID>`,
+before it changes the payment. A step repeated after a restart saves the same key, so nobody is
+told twice. The worker then sends saved notifications, oldest first:
+
+- If the dashboard or notification_svc is down, the rest wait for the next round. The next try
+  is marked as a retry, so the dashboard can check it wasn't already saved.
+- One that is refused, such as for an unknown type, is kept as `refused` and not tried again.
+- Without `DASHBOARD_API_URL` and `NOTIFICATIONS_SHARED_SECRET`, they are kept as `not_sent`.
+- One not sent within 24 hours is kept as `expired`, as it would be out of date.
+
+Each is deleted 30 days after it was saved. Amounts are in euro and dates in Irish time, such as
+€25.00 and 3 January. The session's start time is saved on its payment at checkout and updated
+from session events, so a rescheduled session gives its new date.
+
 ## API
 
 | Method | Path | Called by | Result |
@@ -348,6 +378,10 @@ Checks requests from the dashboard.
 
 MODERATION_SHARED_SECRET, MODERATION_API_URL
 For requests to and from the moderation service about disputes.
+
+DASHBOARD_API_URL, NOTIFICATIONS_SHARED_SECRET
+The dashboard, which passes [notifications](#notifications) on, and the secret they are signed
+with. The same secret as in the dashboard and reviews_svc. Without both, none are sent.
 
 EVENTS_SHARED_SECRET, SESSIONS_API_URL
 For checking session events and booking paid sessions.

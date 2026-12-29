@@ -41,6 +41,7 @@ flowchart LR
     payments --> paymentsdb[(Payments database)]
     sessions -->|Signed session events| reviews[Reviews service]
     reviews --> reviewsdb[(Reviews database)]
+    dashboard -->|Signed review requests| reviews
     moderation --> moderationdb[(Moderation database)]
     messaging -->|Signed reports| moderation
     moderation -->|Admin session checks| gateway
@@ -65,7 +66,7 @@ The diagram omits individual route prefixes for readability. See the API overvie
 | Matching | Standalone preference-vector ranking endpoint | Supplied vectors |
 | Sessions and worker | Session requests, booked sessions and signed session events for reviews and payments | Sessions database |
 | Payments and worker | Checkout, held payments, refunds, tutor payouts and provider webhooks | Payments database and Stripe |
-| Reviews | Review windows opened by completed sessions | Reviews database |
+| Reviews | Reviews after completed sessions, who can review and until when, and ratings | Reviews database |
 | Moderation | Reports about messages and reviews, and admin tickets | Moderation database |
 
 ## Registration flow
@@ -102,6 +103,8 @@ The college service owns academic courses and modules. The LMS service stores im
 
 The dashboard signs backend requests to messaging with `DASHBOARD_SHARED_SECRET`. Messaging uses its own session cookie and checks that a user belongs to the chat.
 
-The sessions service also requires requests signed with `DASHBOARD_SHARED_SECRET`. It signs the events it sends to reviews and payments with a separate `EVENTS_SHARED_SECRET`.
+The sessions and reviews services also require requests signed with `DASHBOARD_SHARED_SECRET`. It signs the events it sends to reviews and payments with a separate `EVENTS_SHARED_SECRET`.
 
 Services that file reports with the moderation service sign them with `MODERATION_SHARED_SECRET`. Moderation uses the same secret to ask the sessions service to cancel sessions.
+
+The payments and reviews services send their notifications to the dashboard, signed with `NOTIFICATIONS_SHARED_SECRET`. Only the dashboard calls the notification service (decision log entries 038 and 041).

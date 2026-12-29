@@ -457,3 +457,39 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Allow multiple services to access the notifications service directly.
 
 **Trade-off:** Limits flexibility for other services to send notifications directly, but enhances control and security over notification handling.
+
+## 039 - Reviews move a tutor a little in the list, without changing their match
+
+**Date:** 2026-12-28
+
+**Decision:** Tutors for a module are sorted by their match plus a small amount for their reviews: 10 points times how far their average is from 3 stars (as a share of the 2 stars either way), times count / (count + 5). A 3-star average moves nothing. One 5-star review moves a tutor under 2 points, and many move them up to 10. The match percentage students see is not changed. If reviews can't be loaded, tutors are sorted by match only.
+
+**Why:** Students should see well-reviewed tutors first, but the match is how the platform fits a tutor to how the student learns, and a few reviews say little. Weighting by the number of reviews stops one early 5-star or 1-star review from moving a new tutor far. Keeping the shown match unchanged keeps it meaning the same thing on every card.
+
+**Other options:** Sorting by rating, sorting by match only and showing ratings beside it, or a separate "top rated" sort.
+
+**Trade-off:** A tutor 10 points behind on match can only pass another with many reviews and a much higher average. The numbers are a starting point to tune once there are real reviews.
+
+## 040 - Automatic tickets after 3 low reviews in 30 days
+
+**Date:** 2026-12-28
+
+**Decision:** When someone gets 3 or more reviews of 1 or 2 stars in 30 days, or writes 3 or more, reviews_svc raises a moderation ticket about them for their college's admins. Each kind is raised at most once per person in 30 days, and hidden reviews don't count. Both numbers are settings.
+
+**Why:** One bad review can be a bad day, but a pattern is something an admin should look at: a tutor who keeps leaving students unhappy, or someone using reviews to hit back. Counting the people who write many low reviews protects tutors and students from unfair reviews as well as finding poor tutoring. Sending them to admins as tickets reuses the warn, mute and remove actions they already have, and a person decides what to do.
+
+**Other options:** Hiding or lowering low reviews automatically, a share of low reviews instead of a count, or only flagging tutors.
+
+**Trade-off:** A busy tutor gets more reviews, so reaches 3 low ones sooner than a quiet tutor with the same share. The ticket shows the reviews so admins can judge, and the numbers can be tuned once there are real reviews.
+
+## 041 - Payments and reviews send notifications through the dashboard
+
+**Date:** 2026-12-29
+
+**Decision:** payments_svc and reviews_svc send notifications to a signed dashboard route, which checks each one and passes it on to notification_svc, keeping entry 038. Each service saves a notification with a key before sending it, and sends it again if the dashboard or notification_svc is down. The dashboard adds the key to the payload and, on a retry, sends nothing if the person already has a notification with that key.
+
+**Why:** Entry 038 keeps notification_svc behind one caller. The dashboard limits the other services to their own six types, roles and values, so they can't send messages or ticket notifications. Saving first means a notification about money isn't lost when a service is down, and checking the key stops a duplicate when the first try was saved but its email failed.
+
+**Other options:** Calling notification_svc directly with the dashboard secret, which entry 038 rules out, or a key that notification_svc itself checks, which needs a change to it.
+
+**Trade-off:** Another hop and another secret. The dashboard looks only at the person's 20 newest notifications, so a retry after many others arrive could still send twice, and when it finds the key it doesn't send the failed email again.

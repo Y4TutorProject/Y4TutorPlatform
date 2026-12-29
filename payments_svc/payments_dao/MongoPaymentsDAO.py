@@ -22,6 +22,10 @@ TIP_PREFIX = "tip-"
 # Paying a higher price for a reschedule is a payment of its own until the session moves. Then it
 # replaces the session's payment, and the first one is refunded.
 REPRICE_PREFIX = "reprice-"
+# A notification not sent by then is dropped, as it would be out of date. Sent ones are
+# deleted after NOTIFICATION_KEEP, which is long enough that none is sent twice.
+NOTIFICATION_EXPIRY = timedelta(hours=24)
+NOTIFICATION_KEEP = timedelta(days=30)
 
 
 def reprice_id(session_id, at):
@@ -55,6 +59,7 @@ class MongoPaymentsDAO:
         self.payouts = self.db["payouts"]
         self.tutor_debts = self.db["tutor_debts"]
         self.refund_alerts = self.db["refund_alerts"]
+        self.notifications = self.db["notifications"]
 
     def connect_to_database(self):
         self.client.admin.command('ping')
@@ -77,6 +82,9 @@ class MongoPaymentsDAO:
         self.refund_alerts.create_index([("id", ASCENDING)], unique=True)
         self.refund_alerts.create_index([("key", ASCENDING), ("raisedAt", DESCENDING)])
         self.refund_alerts.create_index([("sent", ASCENDING)])
+        self.notifications.create_index([("key", ASCENDING)], unique=True)
+        self.notifications.create_index([("status", ASCENDING), ("createdAt", ASCENDING)])
+        self.notifications.create_index([("deleteAt", ASCENDING)], expireAfterSeconds=0)
 
     def get_payments(self, session_ids):
         return list(self.payments.find({"sessionId": {"$in": session_ids}}, {"_id": 0}))
@@ -88,7 +96,7 @@ class MongoPaymentsDAO:
         return list(self.payments.find({"status": status}, {"_id": 0}))
 
     def start_checkout(self, proposal, platform_percent, now, tip_for=None, college_id=None, reprice_for=None,
-                       reprice_at=None):
+                       reprice_at=None, start_time=None):
         """Return the payment for a proposal, ready for a checkout unless it was already paid.
 
         An expired checkout is replaced by raising checkoutAttempt, and so is one for a different
@@ -103,6 +111,9 @@ class MongoPaymentsDAO:
                 **tip,
                 # The student's college, so automatic tickets about refunds go to its admins.
                 "collegeId": college_id,
+                # When the session starts, for the words of notifications about it.
+                "startTime": start_time or (proposal.get("startTime") if isinstance(proposal.get("startTime"), str)
+                                            else None),
                 "tutorId": proposal["tutorId"],
                 "studentId": proposal["studentId"],
                 "amount": proposal["price"],
@@ -160,6 +171,11 @@ class MongoPaymentsDAO:
             {"sessionId": session_id, "sessionStatus": {"$in": earlier[status]}},
             {"$set": {"sessionStatus": status}},
         )
+
+    def save_start_time(self, session_id, start_time):
+        """The session's start time from sessions_svc, which changes when it is rescheduled."""
+        self.payments.update_many({"$or": [{"sessionId": session_id}, {"tipFor": session_id}]},
+                                  {"$set": {"startTime": start_time}})
 
     def session_confirmed(self, session_id):
         return self._move(session_id, ["confirming"], "held")
@@ -378,6 +394,28 @@ class MongoPaymentsDAO:
 
     def alert_sent(self, alert_id):
         self.refund_alerts.update_one({"id": alert_id}, {"$set": {"sent": True}})
+
+    # Notifications for notification_svc, sent by worker.py. The key stops one being saved twice.
+
+    def queue_notification(self, key, kind, recipient_id, role, payload, now):
+        self.notifications.update_one({"key": key}, {"$setOnInsert": {
+            "kind": kind, "recipientId": recipient_id, "role": role, "payload": payload, "status": "pending", "attempts": 0,
+            "createdAt": timestamp(now), "deleteAt": now + NOTIFICATION_KEEP}}, upsert=True)
+
+    def list_pending_notifications(self, now, limit=20):
+        """The oldest pending notifications. Ones too old to send are dropped first."""
+        self.notifications.update_many(
+            {"status": "pending", "createdAt": {"$lt": timestamp(now - NOTIFICATION_EXPIRY)}},
+            {"$set": {"status": "expired"}})
+        return list(self.notifications.find({"status": "pending"}, {"_id": 0}).sort("createdAt", ASCENDING).limit(limit))
+
+    def notification_failed(self, key):
+        """A try that may or may not have been saved, so the next one is sent as a retry."""
+        self.notifications.update_one({"key": key}, {"$inc": {"attempts": 1}})
+
+    def notification_done(self, key, status):
+        """Sent, refused by notification_svc, or not_sent when it isn't set up."""
+        self.notifications.update_one({"key": key, "status": "pending"}, {"$set": {"status": status}})
 
     # Payouts. An account's openPayoutId is a lock, so only one payout for a tutor is made at a time.
 

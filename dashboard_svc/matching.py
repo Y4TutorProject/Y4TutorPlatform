@@ -7,6 +7,26 @@ from flask import current_app
 
 from users_client import session_headers
 
+# How far reviews can move a tutor up or down the list, in match points, and how many reviews it
+# takes to count for half of that (decision 039).
+RATING_WEIGHT = 10
+RATING_CONFIDENCE = 5
+
+
+def ranking_score(similarity, rating=None):
+    """Where a tutor goes in the list: their match, moved a little by their reviews.
+
+    A 3-star average moves nothing, 5 stars moves up and 1 star down, by up to RATING_WEIGHT
+    points as reviews add up. One review moves under 2 points. Tutors without a match go last.
+    The match shown to students is not changed.
+    """
+    if similarity is None:
+        return -1
+    if not rating or not rating.get("count") or rating.get("average") is None:
+        return similarity
+    trust = rating["count"] / (rating["count"] + RATING_CONFIDENCE)
+    return similarity + RATING_WEIGHT * (rating["average"] - 3) / 2 * trust
+
 
 def _finite_float(value) -> float:
     """Converts a value to a finite float.

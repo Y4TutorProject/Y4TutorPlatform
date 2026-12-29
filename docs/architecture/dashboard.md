@@ -31,7 +31,7 @@ vectors; matching does not fetch tutor profiles itself.
 - `app.py` - creates the Flask app, configures shared templates and static files, and registers routes.
 - `users_client.py` - checks authentication and forwards session information to upstream services.
 - `messaging_client.py` - signs requests to messaging and forwards its session cookie.
-- `sessions_client.py` - signs requests to the sessions service.
+- `sessions_client.py` - signs requests to the sessions, payments and reviews services.
 - `clean_text.py` - cleans text data used by the dashboard.
 - `process_preferences.py` - builds preference vectors and calls the matching service.
 - `routes/` - contains route blueprints, role selection and dashboard rendering helpers.
@@ -92,6 +92,7 @@ the route blueprints on the app. Dashboard routes use `@login_required` from
 - `messaging.py` - `/messages` (chat list) and `/getmessages` (opens or creates a chat with another user).
 - `payouts.py` - what a tutor is owed, setting up payouts and taking money out. See [Payouts](#payouts).
 - `sessions.py` - requesting, accepting, paying for and cancelling sessions. See [Sessions](#sessions).
+- `reviews.py` - leaving a review after a completed session, the sessions still to review and the reviews about someone. See [Reviews](reviews.md#dashboard-routes).
 
 ## Role switching and preferences
 
@@ -142,9 +143,20 @@ service and their profiles from the users service. It aligns the student's
 learning preferences and tutors' teaching preferences by sorted key, using
 zero for missing values, then sends the vectors to the matching service.
 Tutor IDs whose profiles return 404 are skipped, so one unavailable profile
-does not hide other tutors. Returned scores are attached to profiles and sorted
-highest first. For handled matching failures, the dashboard logs the failure
-and returns tutors without scores.
+does not hide other tutors. Returned scores are attached to profiles. For handled matching
+failures, the dashboard logs the failure and returns tutors without scores.
+
+Each tutor also gets `rating`, their students' reviews as `count` and `average`, from one
+`POST /ratings` call to [reviews_svc](reviews.md). Tutors are sorted by their match, moved a
+little by their reviews (decision 039): a 3-star average moves nothing, and a 5-star or
+1-star average moves a tutor up or down by up to 10 points as reviews add up, under 2 points
+for one review. The match shown to students is not changed. If reviews_svc can't be
+reached, tutors have no `rating` and are sorted by match only.
+
+Each tutor card shows the rating, such as "★ 4.3 out of 5 · 12 reviews", or "No reviews
+yet". **Read reviews** opens the reviews on the card, loaded from
+`GET /users/<id>/reviews?as=tutor` the first time: stars, the reviewer, the date and the
+comment, newest first.
 See [Matching system](matching-system.md) for the ranking algorithm and API.
 
 Shared JavaScript is stored in `frontend_shared/static/`.
@@ -230,6 +242,32 @@ one of them.
 user's unread warnings and current mute under the navigation on every page. If
 moderation is unavailable, the page loads without them.
 
+## Notifications from other services
+
+payments_svc and reviews_svc send their notifications to `POST /internal/notifications`, signed
+with `NOTIFICATIONS_SHARED_SECRET` in `X-Service-Signature`, as only the dashboard calls
+notification_svc (decision log entries 038 and 041). It takes `key`, `type`, `recipientId`,
+`role`, `payload` and `retry`. The route is in `routes/service_notifications.py` and needs no
+CSRF token.
+
+It only passes on `review_requested`, `review_received`, `payment_received`, `tip_received`,
+`refund_issued` and `payout_sent`, each to the roles that type is for and with only the payload
+values it uses. It then sends it as the dashboard's other notifications are, with the key added
+to the payload as `ref`, which isn't shown.
+
+notification_svc saves a notification before emailing it, so if the email fails or is slow, the
+service tries again with `retry: true`. The dashboard then looks for the key in the person's 20
+newest notifications first. If it is there, it answers `200` with `alreadySent` and sends nothing,
+so nobody gets the same notification twice. In that case the email is not tried again.
+
+| Answer | Means |
+| --- | --- |
+| `201` | Sent |
+| `200` | Already saved by an earlier try |
+| `400` | Refused here or by notification_svc. Not tried again |
+| `401` | Not signed with the shared secret. Tried again, so set the secret |
+| `502` | notification_svc is down. Tried again |
+
 ## Help page
 
 `/help` is linked as **Help** in the navigation. Students raise tickets with
@@ -260,9 +298,16 @@ services. The price always comes from the saved request, not the student's brows
 
 Before booking, the request form and the question shown when the student selects **Pay** tell
 them the [cancellation rules](payments.md#cancellation-fee): a full refund within 14 days of
-booking, and after that a cancellation fee, with the amounts for that price. A booked session
+booking, and after that a cancellation fee or, less than 24 hours before the start, a late
+cancellation fee. The **Pay** question gives the two amounts for that price as one line each,
+without the parts that make them up. A booked session
 says until when it can be cancelled for free, and **Cancel session** says what will be refunded
 first. The sign-up terms and conditions (YGPT-169) need to say the same.
+
+On a request that isn't booked yet, a tutor sees what other tutors rated the student, such as
+"Rated 4.3 out of 5 by tutors · 3 reviews", or that the student has no reviews from tutors
+yet. `/sessions/mine` adds it as `otherRating` to the tutor's side only, and leaves it out if
+reviews_svc can't be reached.
 
 During a session's dispute period, a student can select **Report a problem** and say what
 went wrong. This opens a [session dispute](moderation.md#session-disputes) that holds the
@@ -276,6 +321,15 @@ After a completed session, a student can select **Tip your tutor**, enter €1 t
 on Stripe's page. `POST /sessions/<id>/tip` checks they are the session's student and it is
 completed. Both people then see the tip on the session, and the tutor sees it in
 [Payouts](#payouts) apart from their sessions.
+
+Once a session is completed, the student and the tutor are each asked to review the other
+until its [review window](reviews.md#review-windows) closes. The top of the sessions list says
+how many are waiting, and each one has **Review your tutor** or **Review your student**. The
+form opens on the session: 1 to 5 stars, each with a word from Poor to Excellent, and an
+optional comment of up to 1000 characters with a count. Sending without a rating says to
+choose one. After sending, the session says "Thanks, your review was sent." The list comes
+from `GET /reviews/pending`. If reviews_svc can't be reached, the sessions still show,
+without the review buttons.
 
 If a student's bank disputes a payment, both people see it is on hold, and later whether the
 bank took it back. A tutor who owes money after a lost chargeback is told how much in Payouts.

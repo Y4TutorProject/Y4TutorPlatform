@@ -28,11 +28,14 @@ def create_app(config=None):
     app.config["MATCHING_API_URL"] = os.getenv("MATCHING_API_URL", "http://gateway/api/matching")
     app.config["SESSIONS_API_URL"] = os.getenv("SESSIONS_API_URL", "http://gateway/api/sessions")
     app.config["PAYMENTS_API_URL"] = os.getenv("PAYMENTS_API_URL", "http://payments_svc:5000")
+    app.config["REVIEWS_API_URL"] = os.getenv("REVIEWS_API_URL", "http://reviews_svc:5000")
     app.config["MODERATION_API_URL"] = os.getenv("MODERATION_API_URL", "http://gateway/api/moderation")
     app.config["DEV_MODE"] = os.getenv("DEV_MODE", "false").lower() == "true"  # shows the test buttons
     app.config["NOTIFICATIONS_API_URL"] = os.getenv("NOTIFICATIONS_API_URL", "http://gateway/api/notifications")
     app.config["STUDENT_REQUEST_API_URL"] = os.getenv("STUDENT_REQUEST_API_URL", "http://gateway/api/tutor_requests") 
     app.config["DASHBOARD_SHARED_SECRET"] = os.getenv("DASHBOARD_SHARED_SECRET")
+    # Signs notifications payments_svc and reviews_svc send through the dashboard.
+    app.config["NOTIFICATIONS_SHARED_SECRET"] = os.getenv("NOTIFICATIONS_SHARED_SECRET")
     app.config["SECRET_KEY"] = os.getenv("SESSION_SECRET")
     app.config["LOG_LEVEL"] = os.getenv("LOG_LEVEL", "INFO")
     if config:

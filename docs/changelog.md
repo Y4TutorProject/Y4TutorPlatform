@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Documented notifications from payments and reviews: booked sessions, tips, refunds, payouts, review requests and new reviews, sent through the dashboard's `/internal/notifications` route without duplicates, `NOTIFICATIONS_SHARED_SECRET` and decision log entry 041.
+- Documented the Reviews section on the profile, with the reviews about you and Report on each.
+- Documented reporting reviews, admins hiding a reported review when resolving its ticket, automatic tickets for people who get or give many low reviews, their settings and decision log entry 040.
+- Documented ratings on tutor cards and reading a tutor's reviews, a student's rating on tutors' requests, the ratings call to reviews_svc, and decision log entry 039 on how reviews move tutors in the list.
+- Documented the shorter cancellation terms shown before paying: the cancellation fee and the late cancellation fee, without their parts.
+- Documented asking the student and tutor for a review after a completed session, and the review form on the sessions list.
+- Documented the review API: the review fields, who can review and until when, the dashboard routes and the dashboard secret for reviews_svc.
 - Added the reviews service guide: review windows opened by completed sessions, their settings and ports.
 - Documented tutors disputing late cancellations for at most half the price or letting them go, offering students a free reschedule before they cancel, tutors changing the price of a new time, paying a higher price, late cancellation counts in refund history and decision log entry 036.
 - Documented the cancellation fee the platform keeps after the 14-day cooling-off period, the fixed fee, removing the tutor's late refund dispute, the rules shown before booking and decision log entry 035.

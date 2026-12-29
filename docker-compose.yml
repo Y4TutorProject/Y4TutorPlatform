@@ -184,8 +184,10 @@ services:
       - SESSIONS_API_URL=http://sessions_svc:5000
       - DEV_MODE=${DEV_MODE:-false}
       - PAYMENTS_API_URL=http://payments_svc:5000
+      - REVIEWS_API_URL=http://reviews_svc:5000
       - MODERATION_API_URL=http://moderation_svc:5000
       - NOTIFICATIONS_API_URL=http://notification_svc:5000
+      - NOTIFICATIONS_SHARED_SECRET=${NOTIFICATIONS_SHARED_SECRET:-}
       - SESSION_SECRET=${SESSION_SECRET}
       - STUDENT_REQUEST_API_URL=http://student_request_svc:5000
     depends_on:
@@ -276,6 +278,7 @@ services:
       - COLLEGE_SYNC_TOKEN=${COLLEGE_SYNC_TOKEN:-}
       - SESSIONS_API_URL=http://sessions_svc:5000
       - PAYMENTS_API_URL=http://payments_svc:5000
+      - REVIEWS_API_URL=http://reviews_svc:5000
       - MODERATION_REPORT_LIMIT=${MODERATION_REPORT_LIMIT:-10}
     depends_on:
       moderation_db:
@@ -300,6 +303,8 @@ services:
       - DASHBOARD_SHARED_SECRET=${DASHBOARD_SHARED_SECRET}
       - MODERATION_SHARED_SECRET=${MODERATION_SHARED_SECRET:-}
       - MODERATION_API_URL=http://moderation_svc:5000
+      - DASHBOARD_API_URL=http://dashboard_svc:5000
+      - NOTIFICATIONS_SHARED_SECRET=${NOTIFICATIONS_SHARED_SECRET:-}
       - SESSIONS_API_URL=http://sessions_svc:5000
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8080}
       - PLATFORM_FEE_PERCENT=${PLATFORM_FEE_PERCENT:-15}
@@ -332,7 +337,14 @@ services:
       - MONGO_URI=mongodb://admin:password@reviews_db:27017/?authSource=admin
       - MONGO_DB_NAME=reviews_db
       - EVENTS_SHARED_SECRET=${EVENTS_SHARED_SECRET:-}
+      - DASHBOARD_SHARED_SECRET=${DASHBOARD_SHARED_SECRET}
+      - MODERATION_SHARED_SECRET=${MODERATION_SHARED_SECRET:-}
+      - MODERATION_API_URL=http://moderation_svc:5000
+      - DASHBOARD_API_URL=http://dashboard_svc:5000
+      - NOTIFICATIONS_SHARED_SECRET=${NOTIFICATIONS_SHARED_SECRET:-}
       - REVIEW_WINDOW_DAYS=${REVIEW_WINDOW_DAYS:-14}
+      - REVIEW_ALERT_COUNT=${REVIEW_ALERT_COUNT:-3}
+      - REVIEW_ALERT_DAYS=${REVIEW_ALERT_DAYS:-30}
     depends_on:
       reviews_db:
         condition: service_healthy
@@ -359,6 +371,11 @@ services:
       - USERS_API_URL=http://users_svc:5000
       - NOTIFICATION_USER_LOOKUP_TOKEN=${NOTIFICATION_USER_LOOKUP_TOKEN:-}
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8080}
+    depends_on:
+      notification_db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
 
   notification_email_worker:
     build:

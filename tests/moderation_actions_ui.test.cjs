@@ -346,3 +346,43 @@ test('a resolved chargeback ticket says what happened to the account', async () 
   assert.match(document.getElementById('ticket-detail').textContent,
     /closing the student's account and cancelling 2 upcoming sessions, which are refunded/);
 });
+
+// Reviews (YGPT-89)
+
+const REVIEW_TICKET = { ...REPORT, source: 'review', targetId: 'rev-1', canHideReview: true, reasons: ['harassment'],
+  reports: [{ id: 'p1', reason: 'harassment', details: 'Unfair', reporterUsername: 'student', createdAt: AT,
+    content: { text: '★☆☆☆☆ 1 out of 5. Rude', fileName: null, sentAt: AT } }] };
+
+test('a ticket about a review can hide it when resolved', async () => {
+  const { document, posts, click, choose } = await openReport(REVIEW_TICKET);
+  const hide = document.getElementById('ticket-hide-review');
+  assert.match(document.querySelector('label[for="ticket-hide-review"]').textContent, /hide this review/);
+  assert.match(document.getElementById('ticket-detail').textContent, /Written /);
+  hide.checked = true;
+  choose('warn');
+  document.getElementById('ticket-user-message').value = 'Keep reviews fair.';
+  await click('Resolve');
+  assert.deepEqual(posts[0].body, { status: 'resolved', note: '', action: 'warn', userMessage: 'Keep reviews fair.', hideReview: true });
+});
+
+test('resolving without ticking it leaves the review', async () => {
+  const { posts, click } = await openReport(REVIEW_TICKET);
+  await click('Resolve');
+  assert.deepEqual(posts[0].body, { status: 'resolved', note: '' });
+});
+
+test('only tickets about one review offer hiding', async () => {
+  const { document } = await openReport({ ...REVIEW_TICKET, canHideReview: false });
+  assert.equal(document.getElementById('ticket-hide-review'), null);
+});
+
+test('automatic review tickets have readable reasons, and a hidden review is told', async () => {
+  const automatic = { ...REVIEW_TICKET, canHideReview: false, reasons: ['low_ratings'], status: 'resolved',
+    reports: [{ ...REVIEW_TICKET.reports[0], reason: 'low_ratings', reporterUsername: 'Automatic review check' }],
+    resolution: { byUsername: 'admin', byId: 'a1', at: AT, hiddenReview: true } };
+  const { document } = await openReport(automatic);
+  assert.match(document.getElementById('ticket-list').textContent, /Gets many low ratings/);
+  const text = document.getElementById('ticket-detail').textContent;
+  assert.match(text, /Automatic review check · Gets many low ratings/);
+  assert.match(text, /Resolved by admin and hid the review/);
+});

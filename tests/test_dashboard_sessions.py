@@ -71,6 +71,12 @@ class Services:
 @pytest.fixture
 def services(monkeypatch):
     services = Services()
+    services.ratings, services.ratings_asked = None, []
+
+    def summaries(user_ids, role):
+        services.ratings_asked.append((list(user_ids), role))
+        return services.ratings
+    monkeypatch.setattr("routes.sessions.rating_summaries", summaries)
     monkeypatch.setattr("routes.sessions.sessions_request", services.sessions)
     monkeypatch.setattr("routes.sessions.payments_request", services.payments)
     monkeypatch.setattr("routes.messaging.messaging_post", lambda client, path, payload: ChatReply(
@@ -102,7 +108,7 @@ def test_student_dashboard_lists_sessions_after_the_tutors(frontend):
     assert 'data-role="student"' in html
     assert 'id="request-dialog"' in html
     # The cancellation rules are shown before booking.
-    assert "cancel within 14 days of booking for a full refund" in html and "cancellation fee" in html
+    assert "cancel for free within 14 days of booking" in html and "late cancellation fee" in html
 
 
 def test_tutor_dashboard_is_marked_as_a_placeholder(frontend, services):
@@ -310,3 +316,27 @@ def test_tutors_use_their_own_payouts(frontend, services, monkeypatch):
 def test_only_the_tutor_dashboard_has_payouts(frontend, services, user, shown):
     services.user = user
     assert ('id="payouts"' in frontend.get("/dashboard").get_data(as_text=True)) is shown
+
+
+def test_tutors_see_each_students_rating_from_other_tutors(frontend, services):
+    services.replies[("GET", "/users/student-1/sessions")] = FakeResponse(200, {"proposals": [
+        {**PROPOSAL, "session": None},
+        {**PROPOSAL, "id": "p2", "studentId": "student-2", "session": None},
+        {**PROPOSAL, "id": "p3", "tutorId": "tutor-9", "studentId": "student-1", "session": None}]})
+    services.replies[("POST", "/payments/lookup")] = FakeResponse(200, {"payments": {}})
+    services.user = {**STUDENT, "id": "tutor-1"}
+    services.replies[("GET", "/users/tutor-1/sessions")] = services.replies[("GET", "/users/student-1/sessions")]
+    services.ratings = {"student-1": {"count": 2, "average": 4.5}}
+    items = {item["id"]: item for item in frontend.get("/sessions/mine").json["sessions"]}
+    assert items["p1"]["otherRating"] == {"count": 2, "average": 4.5}
+    assert items["p2"]["otherRating"] == {"count": 0, "average": None}
+    assert "otherRating" not in items["p3"]  # the signed-in person is the student here
+    assert services.ratings_asked == [(["student-1", "student-2"], "student")]
+
+
+def test_sessions_show_without_ratings_when_reviews_is_down(frontend, services):
+    services.user = {**STUDENT, "id": "tutor-1"}
+    services.replies[("GET", "/users/tutor-1/sessions")] = FakeResponse(200, {"proposals": [{**PROPOSAL, "session": None}]})
+    services.replies[("POST", "/payments/lookup")] = FakeResponse(200, {"payments": {}})
+    [item] = frontend.get("/sessions/mine").json["sessions"]
+    assert item["role"] == "tutor" and "otherRating" not in item
