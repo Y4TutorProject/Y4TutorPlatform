@@ -10,7 +10,6 @@ class NotificationType(StrEnum):
     SESSION_REMINDER = "session_reminder"
     NEW_MESSAGE = "message_new"
     TUTORING_REQUEST = "tutor_request_created"
-    TUTORING_REQUEST_DECLINED = "tutor_request_declined"
     TUTORING_REQUEST_PROPOSAL = "tutor_request_proposal"
     TUTORING_REQUEST_PROPOSAL_ACCEPTED = "tutor_request_proposal_accepted"
     TICKET_UPDATED = "ticket_updated"
