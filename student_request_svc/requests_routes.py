@@ -21,6 +21,13 @@ def create_request():
     tutoring_request = TutoringRequest(id=uuid.uuid4().hex, **request_data)
     return request_proposal_service.create_request(tutoring_request), 201
 
+
+@bp.route('/requests/<request_id>', methods=['PUT'])
+def update_request(request_id):
+    request_data = request.get_json()
+    request_proposal_service = current_app.config['request_proposal_service']
+    return request_proposal_service.update_request(request_id, request_data), 200
+
 @bp.route('/requests/<student_id>', methods=['GET'])
 def get_requests(student_id):
     request_proposal_service = current_app.config['request_proposal_service']

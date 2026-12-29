@@ -1,5 +1,7 @@
 import logging
+import re
 import uuid
+from string import Formatter
 from urllib.parse import urljoin
 
 from pymongo.errors import PyMongoError
@@ -47,7 +49,7 @@ class NotificationService:
             recipient_role: Recipient role used to select the delivery policy.
             payload: Optional dictionary of template values. Supported values are
                 ``actor_name``, ``student_name``, ``tutor_name``, ``session_title``,
-                ``session_time``, ``session_date``, ``subject``, ``user_name``, and
+                ``session_time``, ``session_date``, ``module_name``, ``user_name``, and
                 ``college_name``. For notifications without a fixed destination,
                 ``link`` may be supplied as a relative path. Missing template
                 values use defaults.
@@ -113,7 +115,19 @@ class NotificationService:
         payload = dict(payload)
         if definition.link is not None:
             payload.pop("link", None)
-            link = urljoin(self.public_base_url, definition.link.lstrip("/"))
+            values = {}
+            for _, field, format_spec, conversion in Formatter().parse(definition.link):
+                if field is None:
+                    continue
+                if not field.isidentifier() or format_spec or conversion:
+                    raise ValueError("Invalid notification link template")
+                value = payload.get(field)
+                if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+                    raise ValueError(
+                        f"{field} is required and must contain only letters, digits, '-' or '_'"
+                    )
+                values[field] = value
+            link = urljoin(self.public_base_url, definition.link.format_map(values).lstrip("/"))
         else:
             link = payload.pop("link", None)
             if link is not None and (

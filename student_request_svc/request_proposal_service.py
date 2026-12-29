@@ -52,9 +52,17 @@ class RequestProposalService:
         pass
 
     def update_request(self, request_id, update_fields):
-        # Logic to update a request, ensure only the owner can update it
-        pass
-
+        # only a request that has not been accepted or cancelled can be updated
+        request = self.requests_dao.get_request_by_id(request_id)
+        if request["status"] in ["Accepted", "Cancelled"]:
+            raise Exception("Cannot update a request that has been accepted or cancelled.")
+        try:
+            self.requests_dao.update_request(request_id, update_fields)
+            return self.requests_dao.get_request_by_id(request_id)
+        except Exception as e:
+            self.logger.error(f"Error updating tutor request: {e}")
+            raise e
+        
 
     def delete_request(self, request_id):
         # Logic to delete a request, ensure only the owner can delete it
