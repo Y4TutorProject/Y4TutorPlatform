@@ -3,6 +3,7 @@ import uuid
 from flask import current_app
 from models.Request import TutoringRequest
 from request_auth import dashboard_user
+from app_logger import get_logger
 
 bp = Blueprint('student_request', __name__) 
 
@@ -80,7 +81,8 @@ def delete_request(request_id):
         return jsonify(error="Student role required."), 403
     request_proposal_service = current_app.config['request_proposal_service']
     try:
-        request_proposal_service.delete_owned_request(request_id, user["user_id"], user["college_id"])
+        request_proposal_service.delete_request(request_id, user["user_id"], user["college_id"])
         return '', 204
     except Exception as e:
+        get_logger().error(f"Error deleting tutor request: {e}")
         return jsonify(error=str(e)), 400

@@ -42,6 +42,14 @@ class MongoRequestsDAO:
     def delete_request(self, id):
         return self.collection.delete_one({"id": id})
 
+    def delete_owned_request(self, request_id, student_id, college_id):
+        return self.collection.delete_one({
+            "id": request_id,
+            "studentId": student_id,
+            "collegeId": college_id,
+            "status": {"$nin": ["Accepted", "Cancelled"]},
+        })
+
     def get_requests_by_student_id(self, studentId):
         return list(self.collection.find({"studentId": studentId}, {"_id": 0}))
 

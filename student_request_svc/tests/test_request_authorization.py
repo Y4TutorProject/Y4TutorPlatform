@@ -137,6 +137,40 @@ def test_only_owner_can_update_editable_fields_and_open_request(api):
     assert signed(client, "PUT", path, {}, {"location": "Elsewhere"}).status_code == 404
 
 
+def test_only_owner_can_delete_open_request_and_its_proposals(api):
+    client, collection = api
+    collection.insert_one({
+        "id": "request-1", "studentId": "student-1", "collegeId": "college-1",
+        "status": "Open",
+    })
+    proposals = client.application.extensions["proposals_dao"].collection
+    proposals.insert_one({"id": "proposal-1", "requestId": "request-1"})
+
+    denied = signed(
+        client, "DELETE", "/requests/request-1", {"user_id": "other"}
+    )
+    assert denied.status_code == 400
+    assert collection.find_one({"id": "request-1"})
+
+    deleted = signed(client, "DELETE", "/requests/request-1", {})
+    assert deleted.status_code == 204
+    assert collection.find_one({"id": "request-1"}) is None
+    assert proposals.count_documents({"requestId": "request-1"}) == 0
+
+
+def test_cannot_delete_accepted_or_cancelled_request(api):
+    client, collection = api
+    for status in ("Accepted", "Cancelled"):
+        request_id = f"request-{status.lower()}"
+        collection.insert_one({
+            "id": request_id, "studentId": "student-1", "collegeId": "college-1",
+            "status": status,
+        })
+        response = signed(client, "DELETE", f"/requests/{request_id}", {})
+        assert response.status_code == 400
+        assert collection.find_one({"id": request_id})
+
+
 def test_dashboard_client_signature_works_with_service(api, monkeypatch):
     from flask import Flask, g
     from dashboard_svc.student_requests_client import student_requests_request

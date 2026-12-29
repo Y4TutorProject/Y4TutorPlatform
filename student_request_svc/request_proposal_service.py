@@ -79,16 +79,21 @@ class RequestProposalService:
             raise e
         
 
-    def delete_request(self, request_id):
+    def delete_request(self, request_id, user, college):
+        if not user or not college:
+            raise Exception("User and college information required.")
         request = self.requests_dao.get_request_by_id(request_id)
-        if not request:
+        if not request or request.get("studentId") != user or request.get("collegeId") != college:
             raise Exception("Request not found.")
         if request["status"] in ["Accepted", "Cancelled"]:
             raise Exception("Cannot delete a request that has been accepted or cancelled.")
         try:
-            self.requests_dao.delete_request(request_id)
+            result = self.requests_dao.delete_owned_request(request_id, user, college)
+            if result.deleted_count != 1:
+                raise Exception("Request not found or can no longer be deleted.")
             self.logger.info(f"Deleted tutor request with ID: {request_id}")
             self.proposals_dao.delete_proposals_by_request_id(request_id)
-        except Exception as e:
-            self.logger.error(f"Error deleting tutor request: {e}")
-            raise e
+            return True
+        except Exception:
+            self.logger.exception(f"Error deleting tutor request: {request_id}")
+            raise

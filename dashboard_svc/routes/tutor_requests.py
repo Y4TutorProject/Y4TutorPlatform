@@ -149,15 +149,14 @@ def delete_request():
         owned = owned_response.json()
         # Students may only delete their own requests.
         if request_id not in [item["id"] for item in owned]:
+            current_app.logger.warning("Attempted to delete unauthorized request: %s", request_id)
             abort(404)
         response = student_requests_request(
             "DELETE", f"/requests/{quote(request_id, safe='')}"
         )
+        flash("Request deleted successfully.", "success")
     except (requests.RequestException, ValueError):
         response = None
-    if response is not None and response.status_code == 200:
-        flash("Request deleted successfully.", "success")
-        return redirect(url_for('tutor_requests.my_requests'))
-    else:
-        flash("Failed to delete request.", "danger")
-        return redirect(url_for('tutor_requests.my_requests'))
+        current_app.logger.warning("Failed to delete request: %s - %s : %s", request_id, response.status_code if response else "No response", response.text if response else "No response")
+        flash("Failed to delete request. Try again later!", "danger")
+    return redirect(url_for('tutor_requests.my_requests'))
