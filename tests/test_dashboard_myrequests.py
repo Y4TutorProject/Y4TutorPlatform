@@ -19,6 +19,7 @@ def render_requests():
     ])
     app.add_url_rule("/myrequests", endpoint="tutor_requests.my_requests", view_func=lambda: "")
     app.add_url_rule("/create_request", endpoint="tutor_requests.create_request", view_func=lambda: "")
+    app.add_url_rule("/update_request", endpoint="tutor_requests.update_request", view_func=lambda: "")
     app.jinja_env.globals["csrf_token"] = lambda: "test-token"
 
     def render(requests, module_names=None):
@@ -52,7 +53,7 @@ def test_request_cards_show_relevant_details(render_requests):
     assert "2027-01-15 14:00:00" in html
     assert "Library" in html
     assert "&#8364;25.00" in html
-    assert "request-id" not in html
+    assert 'data-id="request-id"' in html
     assert 'data-module-id="module-id"' in html
     assert "proposal-id" not in html
 
@@ -145,3 +146,78 @@ def test_requests_remain_visible_when_module_lookup_fails(monkeypatch, caplog):
     assert b"Module name unavailable" in response.data
     assert b"Module names could not be loaded" in response.data
     assert "Request module lookup failed" in caplog.text
+
+
+FORM = {
+    "moduleId": "module-1", "description": "Python help", "preferredTime": "2027-01-15T14:00",
+    "location": "Library", "budget": "25",
+    # Fields the form does not own must be ignored.
+    "studentId": "someone-else", "status": "Accepted",
+}
+
+
+@pytest.fixture
+def signed_in(monkeypatch):
+    from dashboard_svc.app import create_app
+
+    monkeypatch.setattr("users_client.authenticated_user", lambda: {
+        "id": "student-1", "college_id": "college-1", "username": "sam",
+        "roles": ["student"], "email_verified": True,
+    })
+    app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "WTF_CSRF_ENABLED": False,
+                      "STUDENT_REQUEST_API_URL": "http://requests.test"})
+    client = app.test_client()
+    client.set_cookie("tutor_session", "test-session")
+    return client
+
+
+class ServiceResponse:
+    def __init__(self, status_code, body):
+        self.status_code = status_code
+        self.body = body
+
+    def json(self):
+        return self.body
+
+
+def test_create_request_saves_and_notifies_despite_notification_failure(signed_in, monkeypatch):
+    sent, notified = [], []
+
+    def post(url, **kwargs):
+        sent.append((url, kwargs["json"]))
+        return ServiceResponse(201, {"id": "new-id"})
+
+    def notify(**kwargs):
+        notified.append(kwargs)
+        raise URLError("unavailable")
+
+    monkeypatch.setattr("routes.tutor_requests.requests.post", post)
+    monkeypatch.setattr("routes.tutor_requests.send_create_request_notification", notify)
+
+    response = signed_in.post("/create_request", data=FORM)
+
+    assert response.status_code == 302
+    assert sent == [("http://requests.test/requests", {
+        "moduleId": "module-1", "description": "Python help", "preferredTime": "2027-01-15T14:00",
+        "location": "Library", "budget": 25.0, "studentId": "student-1", "collegeId": "college-1",
+    })]
+    assert notified == [{"request_id": "new-id", "module_id": "module-1",
+                         "actor_id": "student-1", "student_name": "sam"}]
+
+
+@pytest.mark.parametrize("request_id, status, updated", [("mine", 302, 1), ("not-mine", 404, 0)])
+def test_update_request_is_limited_to_own_requests(signed_in, monkeypatch, request_id, status, updated):
+    sent = []
+
+    def put(url, **kwargs):
+        sent.append(url)
+        return ServiceResponse(200, {})
+
+    monkeypatch.setattr("routes.tutor_requests.requests.get",
+                        lambda *args, **kwargs: ServiceResponse(200, [{"id": "mine"}]))
+    monkeypatch.setattr("routes.tutor_requests.requests.put", put)
+
+    response = signed_in.post("/update_request", data={**FORM, "id": request_id})
+
+    assert response.status_code == status
+    assert sent == ["http://requests.test/requests/mine"] * updated

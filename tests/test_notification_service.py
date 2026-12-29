@@ -180,6 +180,33 @@ def test_definition_link_takes_precedence_for_other_notification_types(
     assert created["link"] == "http://localhost:8080/sessions"
 
 
+def test_tutoring_request_link_resolves_request_id_for_single_notification(service_and_store):
+    service, store = service_and_store
+    result = service.send_notification(
+        notification_type=NotificationType.TUTORING_REQUEST,
+        recipient_id="tutor-1",
+        recipient_role="tutor",
+        payload={"request_id": "request-123", "link": "/wrong"},
+    )
+
+    assert result["link"] == "http://localhost:8080/requests/request-123"
+    assert result["payload"]["request_id"] == "request-123"
+    assert store.list_for_user("tutor-1")["items"][0]["link"] == result["link"]
+
+
+@pytest.mark.parametrize("request_id", [None, "", " ", 123, "../other", "a/b", "a?b", "%2f"])
+def test_tutoring_request_rejects_missing_or_unsafe_request_ids(service_and_store, request_id):
+    service, store = service_and_store
+    with pytest.raises(ValueError, match="request_id"):
+        service.send_notification(
+            notification_type=NotificationType.TUTORING_REQUEST,
+            recipient_id="tutor-1",
+            recipient_role="tutor",
+            payload={"request_id": request_id},
+        )
+    assert store.col.count_documents({}) == 0
+
+
 def test_email_lookup_failure_does_not_save_notification(service_and_store):
     from notification_svc.users_client import UserLookupError
 

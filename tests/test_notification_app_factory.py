@@ -318,7 +318,7 @@ def test_batch_creates_one_notification_per_recipient_and_is_idempotent(
         "recipient_ids": ["tutor-1", "tutor-2", "tutor-1"],
         "recipient_role": "tutor",
         "actor_id": "student-1",
-        "payload": {"student_name": "Aisling", "subject": "Maths"},
+        "payload": {"request_id": "request-123", "student_name": "Aisling", "module_name": "Maths"},
     }
 
     for _ in range(2):
@@ -332,7 +332,12 @@ def test_batch_creates_one_notification_per_recipient_and_is_idempotent(
     first = store.list_for_user("tutor-1")["items"][0]
     assert first["type"] == "tutor_request_created"
     assert first["actor_id"] == "student-1"
-    assert first["body"] == "Aisling requested tutoring in Maths."
+    assert first["link"] == "http://localhost:8080/requests/request-123"
+    assert first["payload"]["request_id"] == "request-123"
+    assert first["body"] == (
+        "Aisling requested tutoring in Maths. View request here: "
+        "http://localhost:8080/requests/request-123"
+    )
 
     data["batch_id"] = "batch-2"
     assert post_batch(client, data, "session_created").status_code == 202
@@ -360,6 +365,7 @@ def test_batch_reports_partial_failure_and_can_be_retried(
         "batch_id": "batch-1",
         "recipient_ids": ["tutor-1", "tutor-2"],
         "recipient_role": "tutor",
+        "payload": {"request_id": "request-1"},
     }
 
     response = post_batch(client, data)
@@ -395,9 +401,27 @@ def test_batch_rejects_invalid_input_without_writes(batch_client, data):
     assert store.col.count_documents({}) == 0
 
 
+@pytest.mark.parametrize("request_id", [None, "", "../other", "a/b"])
+def test_tutoring_batch_requires_safe_request_id_before_writing(batch_client, request_id):
+    client, store = batch_client
+    data = {
+        "batch_id": "batch-1",
+        "recipient_ids": ["tutor-1", "tutor-2"],
+        "recipient_role": "tutor",
+        "payload": {"request_id": request_id},
+    }
+    response = post_batch(client, data)
+    assert response.status_code == 400
+    assert "request_id" in response.json["error"]
+    assert store.col.count_documents({}) == 0
+
+
 def test_batch_requires_signature_and_allows_no_recipients(batch_client):
     client, store = batch_client
-    data = {"batch_id": "batch-1", "recipient_ids": [], "recipient_role": "tutor"}
+    data = {
+        "batch_id": "batch-1", "recipient_ids": [], "recipient_role": "tutor",
+        "payload": {"request_id": "request-1"},
+    }
     assert client.post("/send_notification_batch/tutor_request_created", json=data).status_code == 401
     response = post_batch(client, data)
     assert response.status_code == 202
@@ -410,10 +434,10 @@ def test_batch_rejects_reuse_with_different_details(batch_client):
     client, store = batch_client
     data = {
         "batch_id": "batch-1", "recipient_ids": ["tutor-1"],
-        "recipient_role": "tutor", "payload": {"subject": "Maths"},
+        "recipient_role": "tutor", "payload": {"request_id": "request-1", "module_name": "Maths"},
     }
     assert post_batch(client, data).status_code == 202
-    data["payload"]["subject"] = "Science"
+    data["payload"]["module_name"] = "Science"
     response = post_batch(client, data)
     assert response.status_code == 409
     assert response.json == {"succeeded": [], "failed": [], "conflicted": ["tutor-1"]}
