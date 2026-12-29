@@ -286,3 +286,227 @@ def test_new_message_returns_503_when_user_lookup_fails(monkeypatch, lookup_resu
     )
     assert response.status_code == 503
     assert app.extensions["notification_dao"].unread_count("student-42") == 0
+
+
+@pytest.fixture
+def batch_client():
+    store = MongoNotificationDAO(collection=mongomock.MongoClient().db.notifications)
+    app = create_app(
+        config={"SECRET_KEY": "s" * 32, "DASHBOARD_SHARED_SECRET": "dashboard-secret"},
+        dao=store,
+    )
+    return app.test_client(), store
+
+
+def post_batch(client, data, notification_type="tutor_request_created"):
+    body = json.dumps(data).encode()
+    return client.post(
+        f"/send_notification_batch/{notification_type}", data=body, headers=signed_headers(body)
+    )
+
+
+def test_batch_creates_one_notification_per_recipient_and_is_idempotent(
+    batch_client, monkeypatch
+):
+    client, store = batch_client
+    monkeypatch.setattr(
+        "notification_svc.users_client.requests.get",
+        lambda *args, **kwargs: pytest.fail("No email lookup is needed"),
+    )
+    data = {
+        "batch_id": "batch-1",
+        "recipient_ids": ["tutor-1", "tutor-2", "tutor-1"],
+        "recipient_role": "tutor",
+        "actor_id": "student-1",
+        "payload": {"student_name": "Aisling", "subject": "Maths"},
+    }
+
+    for _ in range(2):
+        response = post_batch(client, data)
+        assert response.status_code == 202
+        assert response.json == {
+            "succeeded": ["tutor-1", "tutor-2"], "failed": [], "conflicted": []
+        }
+
+    assert store.col.count_documents({}) == 2
+    first = store.list_for_user("tutor-1")["items"][0]
+    assert first["type"] == "tutor_request_created"
+    assert first["actor_id"] == "student-1"
+    assert first["body"] == "Aisling requested tutoring in Maths."
+
+    data["batch_id"] = "batch-2"
+    assert post_batch(client, data, "session_created").status_code == 202
+    assert store.unread_count("tutor-1") == 2
+
+
+def test_batch_reports_partial_failure_and_can_be_retried(
+    batch_client, monkeypatch
+):
+    from pymongo.errors import AutoReconnect
+
+    client, store = batch_client
+    save = store.save_batch_event
+    failed_once = set()
+
+    def save_with_transient_failure(event, batch_id, email):
+        if event.recipient_id == "tutor-2" and not failed_once:
+            failed_once.add(event.recipient_id)
+            save(event, batch_id, email)
+            raise AutoReconnect("temporary failure")
+        return save(event, batch_id, email)
+
+    monkeypatch.setattr(store, "save_batch_event", save_with_transient_failure)
+    data = {
+        "batch_id": "batch-1",
+        "recipient_ids": ["tutor-1", "tutor-2"],
+        "recipient_role": "tutor",
+    }
+
+    response = post_batch(client, data)
+    assert response.status_code == 503
+    assert response.json == {
+        "succeeded": ["tutor-1"], "failed": ["tutor-2"], "conflicted": []
+    }
+    assert store.col.count_documents({}) == 2
+    response = post_batch(client, data)
+    assert response.status_code == 202
+    assert response.json == {
+        "succeeded": ["tutor-1", "tutor-2"], "failed": [], "conflicted": []
+    }
+    assert store.col.count_documents({}) == 2
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"recipient_ids": ["tutor-1"], "recipient_role": "tutor"},
+        {"batch_id": "batch-1", "recipient_ids": ["tutor-1", ""], "recipient_role": "tutor"},
+        {"batch_id": "batch-1", "recipient_ids": "tutor-1", "recipient_role": "tutor"},
+        {"batch_id": "batch-1", "recipient_ids": ["tutor-1"], "recipient_role": "tutor", "payload": []},
+        {"batch_id": "batch-1", "recipient_ids": ["tutor-1"], "recipient_role": "tutor", "payload": {"link": "//example.test"}},
+        {"batch_id": "batch-1", "recipient_ids": ["tutor-1"], "recipient_role": "tutor", "actor_id": 42},
+        {"batch_id": "batch-1", "recipient_ids": ["tutor-1"]},
+        {"batch_id": "batch-1", "recipient_ids": ["tutor-1"], "recipient_role": "platform_admin"},
+    ],
+)
+def test_batch_rejects_invalid_input_without_writes(batch_client, data):
+    client, store = batch_client
+    assert post_batch(client, data).status_code == 400
+    assert store.col.count_documents({}) == 0
+
+
+def test_batch_requires_signature_and_allows_no_recipients(batch_client):
+    client, store = batch_client
+    data = {"batch_id": "batch-1", "recipient_ids": [], "recipient_role": "tutor"}
+    assert client.post("/send_notification_batch/tutor_request_created", json=data).status_code == 401
+    response = post_batch(client, data)
+    assert response.status_code == 202
+    assert response.json == {"succeeded": [], "failed": [], "conflicted": []}
+    assert post_batch(client, data, "unknown").status_code == 400
+    assert store.col.count_documents({}) == 0
+
+
+def test_batch_rejects_reuse_with_different_details(batch_client):
+    client, store = batch_client
+    data = {
+        "batch_id": "batch-1", "recipient_ids": ["tutor-1"],
+        "recipient_role": "tutor", "payload": {"subject": "Maths"},
+    }
+    assert post_batch(client, data).status_code == 202
+    data["payload"]["subject"] = "Science"
+    response = post_batch(client, data)
+    assert response.status_code == 409
+    assert response.json == {"succeeded": [], "failed": [], "conflicted": ["tutor-1"]}
+    assert store.col.count_documents({}) == 1
+
+
+def test_batch_email_failure_retries_without_resending_successes(batch_client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from notification_svc.email_worker import EmailWorker
+
+    client, store = batch_client
+    sent = []
+    failures = []
+
+    def send_email(address, subject, body):
+        if address == "student-2@example.test" and not failures:
+            failures.append(address)
+            raise OSError("Temporary SMTP failure")
+        sent.append((address, subject, body))
+
+    monkeypatch.setattr("notification_svc.email_worker.send_email_notification", send_email)
+    worker = EmailWorker(store, lambda user_id: f"{user_id}@example.test")
+    data = {
+        "batch_id": "batch-email",
+        "recipient_ids": ["student-1", "student-2"],
+        "recipient_role": "student",
+        "payload": {"actor_name": "Rory"},
+    }
+    response = post_batch(client, data, "message_new")
+    assert response.status_code == 202
+    assert response.json == {
+        "succeeded": ["student-1", "student-2"], "failed": [], "conflicted": []
+    }
+    assert sent == []
+    response = post_batch(client, data, "message_new")
+    assert response.status_code == 202
+    assert worker.process_one()
+    assert worker.process_one()
+    assert not worker.process_one()
+    store.col.update_one(
+        {"recipient_id": "student-2"},
+        {"$set": {"batch_email_available_at": datetime.now(timezone.utc) - timedelta(seconds=1)}},
+    )
+    assert worker.process_one()
+    assert not worker.process_one()
+    assert [email[0] for email in sent] == ["student-1@example.test", "student-2@example.test"]
+    assert store.col.count_documents({}) == 2
+    assert store.col.count_documents({"batch_email_status": "sent"}) == 2
+    assert post_batch(client, data, "message_new").status_code == 202
+    assert not worker.process_one()
+    assert len(sent) == 2
+
+
+def test_batch_worker_retries_user_lookup_failure(batch_client, monkeypatch):
+    from notification_svc.email_worker import EmailWorker
+    from notification_svc.users_client import UserLookupError
+
+    client, store = batch_client
+    data = {"batch_id": "batch-email", "recipient_ids": ["student-1"], "recipient_role": "student"}
+    assert post_batch(client, data, "message_new").status_code == 202
+
+    def failed_lookup(user_id):
+        raise UserLookupError("Temporary lookup failure")
+
+    monkeypatch.setattr(
+        "notification_svc.email_worker.send_email_notification",
+        lambda *args: pytest.fail("No email should be sent without an address"),
+    )
+    worker = EmailWorker(store, failed_lookup)
+    assert worker.process_one()
+    job = store.col.find_one({"recipient_id": "student-1"})
+    assert job["batch_email_status"] == "pending"
+    assert job["batch_email_attempts"] == 1
+    assert not worker.process_one()
+
+
+def test_batch_email_in_progress_is_not_sent_twice(batch_client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from notification_svc.email_worker import EmailWorker
+
+    client, store = batch_client
+    data = {"batch_id": "batch-email", "recipient_ids": ["student-1"], "recipient_role": "student"}
+    assert post_batch(client, data, "message_new").status_code == 202
+    assert store.claim_batch_email("other-worker") is not None
+    sent = []
+    monkeypatch.setattr("notification_svc.email_worker.send_email_notification", lambda *args: sent.append(args))
+    worker = EmailWorker(store, lambda user_id: f"{user_id}@example.test")
+    assert not worker.process_one()
+    assert not sent
+    store.col.update_one(
+        {"recipient_id": "student-1"},
+        {"$set": {"batch_email_lease_until": datetime.now(timezone.utc) - timedelta(seconds=1)}},
+    )
+    assert worker.process_one()
+    assert len(sent) == 1
+    assert store.col.find_one({"recipient_id": "student-1"})["batch_email_status"] == "sent"
