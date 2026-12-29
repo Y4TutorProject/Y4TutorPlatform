@@ -32,9 +32,189 @@ tags:
 - name: Notifications
   description: Internal notification service endpoints. They are called directly by dashboard_svc,
     not through the public Nginx gateway.
+- name: Student requests
+  description: Student tutoring requests, called directly by the dashboard with signed user context.
 - name: Gateway
 security: []
 paths:
+  /requests:
+    servers:
+    - url: http://student_request_svc:5000
+      description: Internal Docker Compose student request service
+    post:
+      tags: [Student requests]
+      summary: Create a student's tutoring request
+      operationId: createStudentTutoringRequest
+      description: >
+        Requires signed dashboard context for a student. studentId and collegeId, when supplied,
+        must match that context. The service generates the request ID and initializes its status
+        to Open. It does not currently validate the types or contents of request fields.
+      security:
+      - DashboardSignature: []
+        StudentRequestContext: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [moduleId, description, preferredTime, location]
+              additionalProperties: false
+              properties:
+                studentId:
+                  description: Optional; must match the signed user ID.
+                collegeId:
+                  description: Optional; must match the signed college ID.
+                moduleId: {}
+                description: {}
+                preferredTime: {}
+                location: {}
+                budget: {}
+            example:
+              studentId: student-1
+              collegeId: college-1
+              moduleId: module-1
+              description: Help with algebra
+              preferredTime: '2027-01-15T14:00'
+              location: Library
+              budget: 20
+      responses:
+        '201':
+          description: The created request.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Invalid JSON, missing fields or unsupported fields.
+        '401':
+          description: Invalid, expired or previously used dashboard signature context.
+        '403':
+          description: The caller is not a student or supplied another user's identity.
+        '503':
+          description: Authentication nonce storage is unavailable.
+  /requests/{id}:
+    servers:
+    - url: http://student_request_svc:5000
+      description: Internal Docker Compose student request service
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: Student ID for GET; request ID for PUT.
+      schema:
+        type: string
+    get:
+      tags: [Student requests]
+      summary: List a student's requests visible to the caller
+      operationId: listStudentTutoringRequests
+      description: >
+        The owning student sees their own requests. A tutor sees only requests in their own
+        college and in the LMS-verified tutor_modules signed by the dashboard. Each result includes
+        proposalCount.
+      security:
+      - DashboardSignature: []
+        StudentRequestContext: []
+      responses:
+        '200':
+          description: Visible requests.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+        '401':
+          description: Invalid, expired or previously used dashboard signature context.
+        '403':
+          description: The caller is neither the owning student nor a tutor.
+        '503':
+          description: Authentication nonce storage is unavailable.
+    put:
+      tags: [Student requests]
+      summary: Update an owned tutoring request
+      operationId: updateStudentTutoringRequest
+      description: >
+        Only the owning student may update the request. Accepted or cancelled requests cannot
+        be updated. Ownership, college and status are checked atomically with the update.
+      security:
+      - DashboardSignature: []
+        StudentRequestContext: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                moduleId: {}
+                description: {}
+                preferredTime: {}
+                location: {}
+                budget: {}
+      responses:
+        '200':
+          description: Updated request.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Invalid JSON or non-editable fields.
+        '401':
+          description: Invalid, expired or previously used dashboard signature context.
+        '403':
+          description: The caller is not a student.
+        '404':
+          description: Request not found, not owned by the caller or not editable.
+        '503':
+          description: Authentication nonce storage is unavailable.
+  /requests/student-requests/{student_id}:
+    get:
+      tags: [Student requests]
+      summary: List a student's requests for a module the caller tutors
+      operationId: listStudentRequestsForTutor
+      description: >
+        The dashboard checks tutor membership with the LMS and forwards only the verified
+        module scope to the student-request service.
+      security:
+      - UsersSession: []
+      parameters:
+      - name: student_id
+        in: path
+        required: true
+        description: The student whose requests the tutor wants to view.
+        schema:
+          type: string
+      - name: module_id
+        in: query
+        required: true
+        description: Module whose tutor membership the dashboard must verify.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Visible requests for the selected module.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+        '302':
+          $ref: '#/components/responses/PageRedirect'
+        '400':
+          description: The module ID is missing.
+        '403':
+          description: The caller is not a tutor for the module.
+        '503':
+          description: The LMS or student-request service is unavailable.
   /api/registration/auth/csrf:
     get:
       tags:
@@ -3850,8 +4030,19 @@ components:
       type: apiKey
       in: header
       name: X-Dashboard-Signature
-      description: Hex HMAC-SHA256 of the exact request body using DASHBOARD_SHARED_SECRET. Only
-        dashboard_svc can produce it.
+      description: >
+        Hex HMAC-SHA256 using DASHBOARD_SHARED_SECRET. The signed message depends on the
+        receiving service: student requests bind the method, path and user context in addition to
+        the body as described by StudentRequestContext; other dashboard integrations sign the body.
+    StudentRequestContext:
+      type: apiKey
+      in: header
+      name: X-Request-Context
+      description: >
+        JSON containing user_id, college_id, roles, tutor_modules, issued_at and a unique nonce.
+        For student requests, X-Dashboard-Signature is the HMAC-SHA256 of METHOD, decoded path,
+        this exact header and the raw body joined by newlines. Tutor modules must be verified by
+        the dashboard against LMS before signing.
     PaymentsSignature:
       type: apiKey
       in: header

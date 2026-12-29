@@ -57,18 +57,19 @@ NOTIFICATION_DEFINITIONS = {
     ),
     NotificationType.TUTORING_REQUEST: NotificationDefinition(
         "New tutoring request",
-        "{student_name} requested tutoring in {subject}.",
+        "{student_name} requested tutoring in {module_name}. View request here: {link}",
         frozenset({"student", "tutor", "lecturer", "college_admin"}),
+        link="/requests/{request_id}",
     ),
     NotificationType.TUTORING_REQUEST_PROPOSAL: NotificationDefinition(
         "Tutoring proposal received",
-        "{tutor_name} proposed a tutoring session for {subject} on "
+        "{tutor_name} proposed a tutoring session for {module_name} on "
         "{session_date} at {session_time}.",
         frozenset({"student", "tutor"}),
     ),
     NotificationType.TUTORING_REQUEST_PROPOSAL_ACCEPTED: NotificationDefinition(
         "Tutoring proposal accepted",
-        "{student_name} accepted your tutoring proposal for {subject}.",
+        "{student_name} accepted your tutoring proposal for {module_name}.",
         frozenset({"student", "tutor"}),
     ),
     NotificationType.COLLEGE_CREATED: NotificationDefinition(
@@ -131,7 +132,7 @@ DEFAULT_PAYLOAD_VALUES = {
     "tutor_name": "a tutor",
     "session_date": "a date to be confirmed",
     "session_time": "a time to be confirmed",
-    "subject": "the selected subject",
+    "module_name": "the selected module",
     "actor_name": "Someone",
     "user_name": "A user",
     "college_name": "A college",
@@ -197,6 +198,16 @@ def build_notification_content(
             if value is not None and value != ""
         }
     )
+    if (
+        NotificationType(notification_type) in {
+            NotificationType.TUTORING_REQUEST,
+            NotificationType.TUTORING_REQUEST_PROPOSAL,
+            NotificationType.TUTORING_REQUEST_PROPOSAL_ACCEPTED,
+        }
+        and not payload.get("module_name")
+        and payload.get("subject")
+    ):
+        values["module_name"] = payload["subject"]
     recipient_role = payload.get("recipient_role")
     body = (
         definition.role_bodies.get(recipient_role, definition.body)

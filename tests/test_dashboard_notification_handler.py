@@ -6,7 +6,10 @@ from types import SimpleNamespace
 import pytest
 from flask import Flask
 
-from dashboard_svc.notification_handler import send_new_message_notification
+from dashboard_svc.notification_handler import (
+    send_create_request_notification,
+    send_new_message_notification,
+)
 
 
 @pytest.fixture
@@ -56,6 +59,26 @@ def test_new_message_notification_posts_actor_and_conversation_context(app, monk
     assert kwargs["headers"]["X-Dashboard-Signature"] == hmac.new(
         b"dashboard-secret", expected_body, hashlib.sha256
     ).hexdigest()
+
+
+def test_create_request_notification_is_sent_to_module_tutors_as_batch(app, monkeypatch):
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append((url, json.loads(kwargs["data"])))
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {})
+
+    monkeypatch.setattr("dashboard_svc.notification_handler.requests.post", post)
+    monkeypatch.setattr("routes.sessions.module_tutor_ids", lambda module_id: ["tutor-1", "student-1"])
+    monkeypatch.setattr("routes.sessions._student_modules", lambda: {"module-1": "Databases"})
+
+    with app.app_context():
+        send_create_request_notification("request-1", "module-1", "student-1", "sam")
+
+    url, body = calls[0]
+    assert url == "http://notifications.test/send_notification_batch/tutor_request_created"
+    assert body["recipient_ids"] == ["tutor-1"]
+    assert body["payload"]["module_name"] == "Databases"
 
 
 def test_new_message_notification_rejects_missing_recipient_details(app):

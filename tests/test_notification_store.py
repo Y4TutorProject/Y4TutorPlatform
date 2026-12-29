@@ -1,5 +1,6 @@
 import mongomock
 import pytest
+from pymongo.errors import DuplicateKeyError
 
 from notification_svc.Models.NotificationEvent import NotificationEvent
 from notification_svc.Models.NotificationDefinitions import channels_for
@@ -108,3 +109,37 @@ def test_create_many_rejects_invalid_data_without_writing(store):
     with pytest.raises(ValueError):
         store.create_many(["student-1"], NotificationType.NEW_MESSAGE, "Message", payload=[])
     assert store.col.count_documents({}) == 0
+
+
+def test_batch_index_enforces_one_notification_per_batch_and_recipient(store):
+    doc = {"batch_id": "batch-1", "recipient_id": "tutor-1"}
+    store.col.insert_one(doc.copy())
+    with pytest.raises(DuplicateKeyError):
+        store.col.insert_one(doc.copy())
+    store.col.insert_one({"batch_id": "batch-2", "recipient_id": "tutor-1"})
+    store.col.insert_one({"recipient_id": "tutor-1"})
+    store.col.insert_one({"recipient_id": "tutor-1"})
+
+
+def test_expired_email_worker_cannot_finish_another_workers_job(store):
+    from datetime import datetime, timedelta, timezone
+    from notification_svc.notifications_dao.mongo_notification_dao import BatchEmailStateError
+
+    event = NotificationEvent(
+        event_id="event-1",
+        notification_type=NotificationType.NEW_MESSAGE,
+        recipient_id="student-1",
+        recipient_role="student",
+    )
+    store.save_batch_event(event, "batch-1", email=True)
+    first = store.claim_batch_email("first-worker")
+    store.col.update_one(
+        {"_id": first["_id"]},
+        {"$set": {"batch_email_lease_until": datetime.now(timezone.utc) - timedelta(seconds=1)}},
+    )
+    second = store.claim_batch_email("second-worker")
+    assert second["_id"] == first["_id"]
+    with pytest.raises(BatchEmailStateError):
+        store.finish_batch_email(first["_id"], "first-worker", sent=True)
+    store.finish_batch_email(second["_id"], "second-worker", sent=True)
+    assert store.col.find_one({"_id": first["_id"]})["batch_email_status"] == "sent"

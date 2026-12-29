@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added signed, replay-protected student-request authorization and module-scoped tutor reads; documented the service and decision log entry 042.
 - Documented notifications from payments and reviews: booked sessions, tips, refunds, payouts, review requests and new reviews, sent through the dashboard's `/internal/notifications` route without duplicates, `NOTIFICATIONS_SHARED_SECRET` and decision log entry 041.
 - Documented the Reviews section on the profile, with the reviews about you and Report on each.
 - Documented reporting reviews, admins hiding a reported review when resolving its ticket, automatic tickets for people who get or give many low reviews, their settings and decision log entry 040.

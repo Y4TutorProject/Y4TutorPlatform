@@ -56,7 +56,7 @@ def mark_notifications_read(recipient_id):
     return response.json()["marked"]
 
 
-def post_notification(notification_type, payload):
+def post_notification(notification_type, payload, endpoint="send_notification"):
     """Sign a notification payload with the dashboard secret and send it to the notification service."""
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     signature = hmac.new(
@@ -66,7 +66,7 @@ def post_notification(notification_type, payload):
     ).hexdigest()
     response = requests.post(
         current_app.config["NOTIFICATIONS_API_URL"].rstrip("/")
-        + f"/send_notification/{notification_type}",
+        + f"/{endpoint}/{notification_type}",
         data=body,
         headers={
             "Content-Type": "application/json",
@@ -147,3 +147,32 @@ def send_ticket_update_notification(
         "payload": ticket_payload,
     }
     return post_notification(notification_type, payload)
+
+
+def send_create_request_notification(
+    request_id,
+    module_id,
+    actor_id,
+    student_name,
+):
+    # Imported here because the routes package imports this module.
+    from routes.sessions import module_tutor_ids, _student_modules
+
+    recipient_ids = [tutor_id for tutor_id in module_tutor_ids(module_id) if tutor_id != actor_id]
+    module = _student_modules().get(module_id)
+    if not module:
+        raise ValueError("Invalid module ID")
+    payload = {
+        "batch_id": f"tutoring-request-{request_id}",
+        "recipient_ids": recipient_ids,
+        "module_id": module_id,
+        "actor_id": actor_id,  
+        "recipient_role": "tutor",
+        "payload": {
+            "request_id": request_id,
+            "student_name": student_name,
+            "module_name": module,
+        }
+    }
+    return post_notification("tutor_request_created", payload, "send_notification_batch")
+    

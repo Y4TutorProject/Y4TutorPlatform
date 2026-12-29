@@ -44,8 +44,13 @@ def _student_modules():
     return {module["id"]: module["display_name"] for module in clean_deep(_lms("/students/me"))["modules"]}
 
 
+def module_tutor_ids(module_id):
+    """IDs of the tutors for one of the signed-in student's modules."""
+    return _lms(_path("students", "me", "modules", module_id, "tutors"))["tutor_ids"]
+
+
 def _is_tutor_for(tutor_id, module_id):
-    return tutor_id in _lms(_path("students", "me", "modules", module_id, "tutors"))["tutor_ids"]
+    return tutor_id in module_tutor_ids(module_id)
 
 
 def _lms_unavailable(error):
