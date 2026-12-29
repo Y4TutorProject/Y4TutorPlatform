@@ -187,6 +187,7 @@ services:
       - MODERATION_API_URL=http://moderation_svc:5000
       - NOTIFICATIONS_API_URL=http://notification_svc:5000
       - SESSION_SECRET=${SESSION_SECRET}
+      - STUDENT_REQUEST_API_URL=http://student_request_svc:5000
     depends_on:
       users_svc:
         condition: service_started
@@ -199,6 +200,8 @@ services:
       sessions_svc:
         condition: service_started
       notification_svc:
+        condition: service_started
+      student_request_svc:
         condition: service_started
   matching_svc:
     container_name: matching_svc
@@ -357,6 +360,43 @@ services:
       - NOTIFICATION_USER_LOOKUP_TOKEN=${NOTIFICATION_USER_LOOKUP_TOKEN:-}
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8080}
 
+  notification_email_worker:
+    build:
+      context: ./notification_svc
+      dockerfile: Dockerfile
+    command: ["python", "-m", "notification_svc.email_worker"]
+    restart: unless-stopped
+    environment:
+      - MONGO_URI=mongodb://admin:password@notification_db:27017/?authSource=admin
+      - MONGO_DB_NAME=notification_db
+      - MONGO_COLLECTION_NAME=notifications
+      - SMTP_HOST=mailpit
+      - SMTP_PORT=1025
+      - MAIL_FROM=${MAIL_FROM:-no-reply@tutorplatform.com}
+      - USERS_API_URL=http://users_svc:5000
+      - NOTIFICATION_USER_LOOKUP_TOKEN=${NOTIFICATION_USER_LOOKUP_TOKEN:-}
+    depends_on:
+      notification_db:
+        condition: service_healthy
+      users_svc:
+        condition: service_started
+      mailpit:
+        condition: service_started
+
+  student_request_svc:
+      container_name: student_request_svc
+      build:
+        context: ./student_request_svc
+        dockerfile: Dockerfile
+      ports:
+        - "5061:5000"
+      environment:
+        - FLASK_ENV=development
+        - MONGO_URI=mongodb://admin:password@student_request_db:27017/?authSource=admin
+        - MONGO_DB_NAME=student_request_db
+      depends_on:
+        student_request_db:
+          condition: service_healthy
 # DATABASES
 
   lms_db:
@@ -502,6 +542,22 @@ services:
       - MONGO_INITDB_ROOT_PASSWORD=password
     volumes:
       - ./notification_svc/notification_db_data:/data/db
+  
+  student_request_db:
+    container_name: student_request_db
+    image: mongo:latest
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    ports:
+      - "27026:27017"
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=admin
+      - MONGO_INITDB_ROOT_PASSWORD=password
+    volumes:
+      - ./student-request-svc/student_request_db_data:/data/db
 
 # TOOLS
 

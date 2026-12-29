@@ -147,3 +147,8 @@ def send_ticket_update_notification(
         "payload": ticket_payload,
     }
     return post_notification(notification_type, payload)
+
+
+def send_create_request_notification(
+    
+)

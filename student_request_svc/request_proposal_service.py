@@ -28,7 +28,13 @@ class RequestProposalService:
     
 
     def get_requests(self, student_id):
-        return self.requests_dao.get_requests_by_student_id(student_id)
+        tutor_requests =  self.requests_dao.get_requests_by_student_id(student_id)
+        # get the proposal count for each request
+        for request in tutor_requests:
+            request_id = request["id"]
+            proposals = self.proposals_dao.get_proposals_by_request_id(request_id)
+            request["proposalCount"] = len(proposals)
+        return tutor_requests
 
     def send_proposal(self, request_id, tutor_id):
         pass

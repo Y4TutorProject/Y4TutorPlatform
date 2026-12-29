@@ -1,0 +1,139 @@
+{% extends "dashboard_base.html" %}
+{% block title %}My Requests{% endblock %}
+{% block body_class %}dashboard-page requests-page{% endblock %}
+{% block head %}
+{{ super() }}
+<style>
+  #request-modal { width: min(600px, calc(100% - 2rem)); max-width: 600px; max-height: calc(100% - 2rem); margin: auto; padding: 0; border: 0; border-radius: 12px; }
+  #request-modal::backdrop { background: rgba(0, 0, 0, .5); }
+</style>
+{% endblock %}
+{% block dashboard_content %}
+<header class="dashboard-heading">
+  <h1>My requests</h1>
+  <p>Keep track of your tutoring requests and the details you've shared.</p>
+  <button class="btn btn-primary mt-3" type="button" id="create-request">Create request</button>
+</header>
+
+{% if message %}
+<p class="alert alert-info" role="status">{{ message }}</p>
+{% endif %}
+{% if module_error %}
+<p class="alert alert-warning" role="status">{{ module_error }}</p>
+{% endif %}
+
+{% if requests %}
+<ul class="row g-4 list-unstyled" aria-label="Your tutoring requests">
+  {% for tutoring_request in requests %}
+  <li class="col-12 col-lg-6">
+    <article class="card h-100">
+      <div class="card-body p-4">
+        <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
+          <h2 class="h5 mb-0">{{ module_names.get(tutoring_request.moduleId) or 'Module name unavailable' }}</h2>
+          <p>{{tutoring_request.proposalCount}} proposals</p>
+          <span class="dashboard-count">{{ tutoring_request.status or 'Status unavailable' }}</span>
+        </div>
+        <p>{{ tutoring_request.description or 'No description provided.' }}</p>
+        <dl class="row mb-0">
+          <dt class="col-sm-5">Preferred time</dt>
+          <dd class="col-sm-7">{% if tutoring_request.preferredTime %}<time datetime="{{ tutoring_request.preferredTime }}">{{ tutoring_request.preferredTime | replace('T', ' ') }}</time>{% else %}Not specified{% endif %}</dd>
+          <dt class="col-sm-5">Location</dt>
+          <dd class="col-sm-7">{{ tutoring_request.location or 'Not specified' }}</dd>
+          <dt class="col-sm-5">Budget</dt>
+          <dd class="col-sm-7 mb-0">{% if tutoring_request.budget is defined and tutoring_request.budget is not none %}&#8364;{{ '%.2f' | format(tutoring_request.budget) }}{% else %}Not specified{% endif %}</dd>
+        </dl>
+        <button class="btn btn-outline-secondary mt-3 edit-request" type="button"
+          data-module-id="{{ tutoring_request.moduleId or '' }}"
+          data-description="{{ tutoring_request.description or '' }}"
+          data-preferred-time="{{ tutoring_request.preferredTime or '' }}"
+          data-location="{{ tutoring_request.location or '' }}"
+          data-budget="{{ tutoring_request.budget if tutoring_request.budget is defined and tutoring_request.budget is not none else '' }}">Edit request</button>
+      </div>
+    </article>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="card">
+  <div class="card-body p-4">
+    <p class="mb-0">You haven't made any tutoring requests yet.</p>
+  </div>
+</div>
+{% endif %}
+
+<dialog class="p-3" id="request-modal" aria-labelledby="request-modal-title">
+  <form id="request-form" class="modal-content">
+    <div class="modal-header">
+      <h2 class="modal-title fs-5" id="request-modal-title">Create request</h2>
+      <button type="button" class="btn-close" aria-label="Close" id="close-request-modal"></button>
+    </div>
+    <div class="modal-body">
+      <div class="mb-3">
+        <label class="form-label" for="request-module">Module</label>
+        <select class="form-select" id="request-module" name="moduleId" required>
+          <option value="">Select a module</option>
+          {% for module_id, module_name in module_names.items() %}
+          <option value="{{ module_id }}">{{ module_name }}</option>
+          {% endfor %}
+        </select>
+        {% if not module_names %}<div class="form-text">Module selection will be available when modules are loaded.</div>{% endif %}
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="request-description">Description</label>
+        <textarea class="form-control" id="request-description" name="description" rows="3" required></textarea>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="request-time">Preferred time</label>
+        <input class="form-control" id="request-time" name="preferredTime" type="datetime-local" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="request-location">Location</label>
+        <input class="form-control" id="request-location" name="location" type="text" required>
+      </div>
+      <div>
+        <label class="form-label" for="request-budget">Budget (&#8364;, optional)</label>
+        <input class="form-control" id="request-budget" name="budget" type="number" min="0" step="0.01">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <span class="form-text me-auto">Saving requests is not available yet.</span>
+      <button type="button" class="btn btn-outline-secondary" id="cancel-request-modal">Cancel</button>
+      <button type="button" class="btn btn-primary" disabled>Save request</button>
+    </div>
+  </form>
+</dialog>
+<script>
+  const requestModal = document.getElementById("request-modal");
+  const requestForm = document.getElementById("request-form");
+  const requestModule = document.getElementById("request-module");
+  const requestTitle = document.getElementById("request-modal-title");
+
+  function openRequestModal(button) {
+    requestForm.reset();
+    requestModule.querySelector('[data-unavailable]')?.remove();
+    const editing = button.classList.contains("edit-request");
+    requestTitle.textContent = editing ? "Edit request" : "Create request";
+    if (editing) {
+      const data = button.dataset;
+      if (data.moduleId && !Array.from(requestModule.options).some(option => option.value === data.moduleId)) {
+        const option = new Option("Module name unavailable", data.moduleId);
+        option.dataset.unavailable = "";
+        requestModule.add(option);
+      }
+      requestModule.value = data.moduleId;
+      document.getElementById("request-description").value = data.description;
+      document.getElementById("request-time").value = data.preferredTime.slice(0, 16);
+      document.getElementById("request-location").value = data.location;
+      document.getElementById("request-budget").value = data.budget;
+    }
+    requestModal.showModal();
+  }
+
+  document.getElementById("create-request").addEventListener("click", event => openRequestModal(event.currentTarget));
+  document.querySelectorAll(".edit-request").forEach(button => {
+    button.addEventListener("click", () => openRequestModal(button));
+  });
+  document.getElementById("close-request-modal").addEventListener("click", () => requestModal.close());
+  document.getElementById("cancel-request-modal").addEventListener("click", () => requestModal.close());
+</script>
+{% endblock %}

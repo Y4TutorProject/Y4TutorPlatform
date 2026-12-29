@@ -23,6 +23,5 @@ def create_request():
 
 @bp.route('/requests/<student_id>', methods=['GET'])
 def get_requests(student_id):
-    # Logic to get requests for a student using request_proposal_service
     request_proposal_service = current_app.config['request_proposal_service']
     return request_proposal_service.get_requests(student_id), 200
