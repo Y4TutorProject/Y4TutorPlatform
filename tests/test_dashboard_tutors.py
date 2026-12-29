@@ -7,6 +7,18 @@ import pytest
 from dashboard_svc.app import create_app
 
 
+@pytest.fixture(autouse=True)
+def ratings(monkeypatch):
+    """Ratings from reviews_svc. None means it can't be reached, which most tests don't need."""
+    answer = {"value": None, "asked": []}
+
+    def summaries(user_ids, role):
+        answer["asked"].append((list(user_ids), role))
+        return answer["value"]
+    monkeypatch.setattr("routes.student.rating_summaries", summaries)
+    return answer
+
+
 @pytest.fixture
 def frontend(monkeypatch):
     app = create_app({
@@ -442,3 +454,74 @@ def test_conversations_report_username_lookup_failure(frontend, monkeypatch):
 
     assert response.status_code == 502
     assert "Could not load conversation usernames" in response.text
+
+
+def tutors_with_matches(app, monkeypatch, matches):
+    """Three tutors for module-1, each with completed teaching preferences and the given match."""
+    def upstream(request, timeout):
+        url = request.full_url
+        if url == "http://users.test/users/me":
+            return json_response({"user": {"id": "me", "email_verified": True, "preferences": {
+                "learning": {"styles": {"auditory": 1, "kinesthetic": 2, "reading_writing": 3, "visual": 4}}}}})
+        if url == "http://lms.test/students/me/modules/module-1/tutors":
+            return json_response({"tutor_ids": list(matches)})
+        if url == "http://matching.test/get-recommendations":
+            return json_response([[tutor_id, score] for tutor_id, score in matches.items()])
+        tutor_id = url.removeprefix("http://users.test/users/")
+        return json_response({"user": {"id": tutor_id, "username": tutor_id, "teaching_preferences_completed": True,
+                                       "preferences": {"teaching": {"styles": {"auditory": 5, "kinesthetic": 5,
+                                                                               "reading_writing": 5, "visual": 5}}}}})
+    monkeypatch.setattr(app.extensions["users_opener"], "open", upstream)
+
+
+def test_tutors_carry_their_rating(frontend, monkeypatch, ratings):
+    app, client = frontend
+    tutors_with_matches(app, monkeypatch, {"a": 60, "b": 50})
+    ratings["value"] = {"a": {"count": 3, "average": 4.7}}
+    tutors = client.get("/get_tutors?module_id=module-1").json["tutors"]
+    assert {t["id"]: t["rating"] for t in tutors} == {
+        "a": {"count": 3, "average": 4.7}, "b": {"count": 0, "average": None}}
+    assert ratings["asked"] == [(["a", "b"], "tutor")]
+
+
+def test_without_reviews_svc_tutors_show_without_ratings(frontend, monkeypatch):
+    app, client = frontend
+    tutors_with_matches(app, monkeypatch, {"a": 60, "b": 50})
+    tutors = client.get("/get_tutors?module_id=module-1").json["tutors"]
+    assert [t["id"] for t in tutors] == ["a", "b"]
+    assert all("rating" not in t for t in tutors)
+
+
+def test_good_reviews_lift_a_tutor_past_a_slightly_better_match(frontend, monkeypatch, ratings):
+    app, client = frontend
+    tutors_with_matches(app, monkeypatch, {"close": 64, "liked": 60, "disliked": 66})
+    ratings["value"] = {"liked": {"count": 20, "average": 5.0}, "disliked": {"count": 20, "average": 1.0}}
+    tutors = client.get("/get_tutors?module_id=module-1").json["tutors"]
+    assert [t["id"] for t in tutors] == ["liked", "close", "disliked"]
+    # The match students see is not changed.
+    assert {t["id"]: t["similarity"] for t in tutors} == {"close": 64, "liked": 60, "disliked": 66}
+
+
+def test_a_much_better_match_stays_ahead_of_good_reviews(frontend, monkeypatch, ratings):
+    app, client = frontend
+    tutors_with_matches(app, monkeypatch, {"match": 85, "liked": 60})
+    ratings["value"] = {"liked": {"count": 50, "average": 5.0}}
+    assert [t["id"] for t in client.get("/get_tutors?module_id=module-1").json["tutors"]] == ["match", "liked"]
+
+
+@pytest.mark.parametrize("similarity, rating, expected", [
+    (None, {"count": 9, "average": 5.0}, -1),
+    (50, None, 50),
+    (50, {"count": 0, "average": None}, 50),
+    (50, {"count": 5, "average": 3.0}, 50),
+    (50, {"count": 5, "average": 5.0}, 55),
+    (50, {"count": 5, "average": 1.0}, 45),
+])
+def test_ranking_score(similarity, rating, expected):
+    from matching import ranking_score
+    assert ranking_score(similarity, rating) == pytest.approx(expected)
+
+
+def test_one_review_moves_a_tutor_less_than_two_points():
+    from matching import ranking_score
+    assert ranking_score(50, {"count": 1, "average": 5.0}) - 50 < 2

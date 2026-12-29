@@ -5,7 +5,8 @@ from urllib.parse import quote
 from flask import Blueprint, abort, current_app, g, redirect, render_template, request
 
 from clean_text import clean_deep
-from matching import get_similarity_scores
+from matching import get_similarity_scores, ranking_score
+from reviews_client import rating_summaries
 from users_client import login_required, open_upstream, upstream_request
 
 
@@ -135,5 +136,10 @@ def get_tutors():
     for tutor in tutors:
         tutor["similarity"] = (scores.get(tutor["id"])
                                if tutor.get("teaching_preferences_completed") is not False else None)
-    tutors.sort(key=lambda t: t["similarity"] if t["similarity"] is not None else -1, reverse=True)
+    # Students' reviews of each tutor. Without reviews_svc the tutors still show, without ratings.
+    ratings = rating_summaries([tutor["id"] for tutor in tutors], "tutor")
+    if ratings is not None:
+        for tutor in tutors:
+            tutor["rating"] = ratings.get(tutor["id"]) or {"count": 0, "average": None}
+    tutors.sort(key=lambda t: ranking_score(t["similarity"], t.get("rating")), reverse=True)
     return {"tutors": tutors}

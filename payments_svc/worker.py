@@ -1,4 +1,8 @@
-"""Run as python -m payments_svc.worker. Books paid sessions, makes refunds and pays tutors, trying again if one fails."""
+"""Run as python -m payments_svc.worker. Books paid sessions, makes refunds and pays tutors, trying again if one fails.
+
+Each step that changes what someone is paid saves a notification first, and send_notifications
+sends them. A step repeated after a restart saves the same key, so nobody is told twice.
+"""
 import logging
 import signal
 from datetime import datetime, timedelta, timezone
@@ -6,6 +10,7 @@ from threading import Event
 
 from payments_svc.app import create_app
 from payments_svc.moderation_client import ModerationClient, ModerationUnavailable
+from payments_svc.notifications_client import NotificationsClient, NotificationsUnavailable, euro, session_when
 from payments_svc.payouts import start_monthly_payouts
 from payments_svc.providers.PaymentProvider import PayoutRefused, ProviderError
 from payments_svc.refund_watch import WINDOW, alerts_due, refund_events
@@ -14,7 +19,14 @@ from payments_svc.sessions_client import SessionsClient, SessionsUnavailable
 logger = logging.getLogger("payments_worker")
 
 
-def book_paid_sessions(dao, sessions):
+def notify(dao, key, kind, payment, amount, now):
+    """Save a notification about money for the payment's tutor or student."""
+    role = "student" if kind == "refund_issued" else "tutor"
+    dao.queue_notification(key, kind, payment[f"{role}Id"], role,
+                           {"amount": euro(amount), **session_when(payment.get("startTime"))}, now)
+
+
+def book_paid_sessions(dao, sessions, now=None):
     """Create the session for each new payment, or refund it if the session can no longer be booked."""
     all_done = True
     for payment in dao.list_by_status("confirming"):
@@ -25,6 +37,8 @@ def book_paid_sessions(dao, sessions):
             all_done = False
             continue
         if booked:
+            notify(dao, f"paid:{payment['sessionId']}", "payment_received", payment, payment["amount"],
+                   now or datetime.now(timezone.utc))
             dao.session_confirmed(payment["sessionId"])
         else:
             dao.start_refund(payment["sessionId"], ["confirming"], "not_booked")
@@ -60,6 +74,8 @@ def make_refunds(dao, provider, now):
             logger.warning("Could not refund a lower price for session %s (%s)", payment["sessionId"], error)
             all_done = False
             continue
+        notify(dao, f"refund:{payment['sessionId']}:price:{payment.get('priceRefunded', 0)}", "refund_issued",
+               payment, payment["priceRefundPending"], now)
         dao.price_refund_made(payment["sessionId"], payment["priceRefundPending"])
     for payment in dao.list_by_status("refund_pending"):
         try:
@@ -68,6 +84,7 @@ def make_refunds(dao, provider, now):
             logger.warning("Could not refund session %s (%s)", payment["sessionId"], error)
             all_done = False
             continue
+        notify(dao, f"refund:{payment['sessionId']}", "refund_issued", payment, payment["amount"], now)
         dao.refund_made(payment["sessionId"], now)
     for payment in dao.list_by_status("partial_refund_pending"):
         try:
@@ -76,6 +93,7 @@ def make_refunds(dao, provider, now):
             logger.warning("Could not make a partial refund for session %s (%s)", payment["sessionId"], error)
             all_done = False
             continue
+        notify(dao, f"refund:{payment['sessionId']}", "refund_issued", payment, payment["refundAmount"], now)
         dao.partial_refund_made(payment["sessionId"], now)
     for payment in dao.list_by_status("fee_refund_pending"):
         refund = payment["amount"] - payment["cancellationFee"]["total"]
@@ -86,6 +104,8 @@ def make_refunds(dao, provider, now):
             logger.warning("Could not refund session %s less its cancellation fee (%s)", payment["sessionId"], error)
             all_done = False
             continue
+        if refund > 0:
+            notify(dao, f"refund:{payment['sessionId']}", "refund_issued", payment, refund, now)
         dao.fee_refund_made(payment["sessionId"], max(refund, 0), now)
     for session_id, provider_payment_id in dao.list_duplicates():
         try:
@@ -155,8 +175,30 @@ def send_payouts(dao, provider, now):
                 dao.payout_refused(payout["id"])
             all_done = False
             continue
+        dao.queue_notification(f"payout:{payout['id']}", "payout_sent", payout["tutorId"], "tutor",
+                               {"amount": euro(payout["amount"])}, now)
         dao.payout_sent(payout, transfer_id, now)
     return all_done
+
+
+def send_notifications(dao, notifications, now):
+    """Send saved notifications through the dashboard, oldest first. If it is down, the rest wait for the
+    next round. If it isn't set up, they are dropped, so none pile up to be sent later."""
+    for note in dao.list_pending_notifications(now):
+        if not notifications.configured:
+            dao.notification_done(note["key"], "not_sent")
+            continue
+        try:
+            sent = notifications.send(note["key"], note["kind"], note["recipientId"], note["role"], note["payload"],
+                                      retry=note.get("attempts", 0) > 0)
+        except NotificationsUnavailable as error:
+            dao.notification_failed(note["key"])
+            logger.warning("Could not send notification %s (%s)", note["key"], error)
+            return False
+        if not sent:
+            logger.warning("notification_svc refused notification %s", note["key"])
+        dao.notification_done(note["key"], "sent" if sent else "refused")
+    return True
 
 
 def main():
@@ -168,18 +210,21 @@ def main():
     dao, provider = app.extensions["payments_dao"], app.extensions["payment_provider"]
     sessions = SessionsClient(app.config["SESSIONS_API_URL"], app.config["EVENTS_SHARED_SECRET"])
     moderation = ModerationClient(app.config["MODERATION_API_URL"], app.config["MODERATION_SHARED_SECRET"])
+    notifications = NotificationsClient(app.config["DASHBOARD_API_URL"], app.config["NOTIFICATIONS_SHARED_SECRET"])
     while not stopping.is_set():
         all_done = False
         try:
             now = datetime.now(timezone.utc)
             closed = close_unanswered_complaints(dao, moderation, now)
-            booked = book_paid_sessions(dao, sessions) & apply_reprices(dao, sessions)
+            booked = book_paid_sessions(dao, sessions, now) & apply_reprices(dao, sessions)
             refunded = make_refunds(dao, provider, now)
             watched = watch_refunds(dao, moderation, now)
             dao.end_dispute_periods(now)
             fees_saved = save_card_fees(dao, provider)
             started = start_monthly_payouts(dao, provider, now)
-            all_done = send_payouts(dao, provider, now) and booked and refunded and fees_saved and started and closed and watched
+            paid = send_payouts(dao, provider, now)
+            notified = send_notifications(dao, notifications, now)
+            all_done = paid and notified and booked and refunded and fees_saved and started and closed and watched
         except Exception as error:
             logger.error("Payments worker could not finish (%s).", type(error).__name__)
         stopping.wait(2 if all_done else 15)

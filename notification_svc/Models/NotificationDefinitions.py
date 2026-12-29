@@ -81,6 +81,49 @@ NOTIFICATION_DEFINITIONS = {
         "An update has been made to your ticket. View more information here: {link}",
         frozenset({"student"}),
     ),
+    NotificationType.REVIEW_REQUESTED: NotificationDefinition(
+        "Review your session",
+        "How did your session on {session_date} go? You can leave a review until {closes_on}.",
+        frozenset({"student", "tutor"}),
+        role_bodies={
+            "student": "How did your session on {session_date} go? You can review and tip your tutor until {closes_on}.",
+            "tutor": "How did your session on {session_date} go? You can review your student until {closes_on}.",
+        },
+        link="/dashboard#sessions", 
+    ),
+        NotificationType.REVIEW_RECEIVED: NotificationDefinition(
+        "New review",
+        "You got a new review: {rating} out of 5.",
+        frozenset({"student", "tutor"}),
+        link="/account#profile-reviews",
+    ),
+    NotificationType.PAYMENT_RECEIVED: NotificationDefinition(
+        "Session booked",
+        "A student paid {amount} for your session on {session_date} at {session_time}.",
+        frozenset({"tutor"}),
+        link="/dashboard#sessions",
+    ),
+    NotificationType.TIP_RECEIVED: NotificationDefinition(
+        "You got a tip",
+        "A student tipped you {amount} for your session on {session_date}.",
+        frozenset({"tutor"}),
+        link="/dashboard#payouts",
+    ),
+    NotificationType.REFUND_ISSUED: NotificationDefinition(
+        "Refund issued",
+        "{amount} has been refunded for your session on {session_date}. It can take 5 to 10 days to reach your account.",
+        frozenset({"student"}),
+        email=True,
+        link="/dashboard#sessions",
+    ),
+    NotificationType.PAYOUT_SENT: NotificationDefinition(
+        "Payout sent",
+        "{amount} is on its way to your bank account.",
+        frozenset({"tutor"}),
+        email=True,
+        link="/dashboard#payouts",
+    ),
+
 }
 
 DEFAULT_PAYLOAD_VALUES = {
@@ -94,6 +137,9 @@ DEFAULT_PAYLOAD_VALUES = {
     "college_name": "A college",
     "link": "Open the app to view it",
     "module": "",
+    "amount": "the amount",
+    "rating": "a",
+    "closes_on": "the review deadline"
 }
 
 

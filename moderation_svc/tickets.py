@@ -16,6 +16,7 @@ from moderation_svc.sanctions import (
     save_sanction,
     save_session_notices,
 )
+from moderation_svc.reviews_client import ReviewsUnavailable
 from moderation_svc.sessions_client import SessionsUnavailable
 from moderation_svc.users_auth import admin_college
 
@@ -64,7 +65,13 @@ def add_report_to_ticket(dao, report):
     return ticket.id
 
 
-def register_ticket_routes(app, dao, auth, sessions):
+def can_hide_review(ticket):
+    """A ticket about one reported review, which an admin can hide when resolving it. Automatic
+    tickets about many reviews have a target like "low_ratings:<user>" instead."""
+    return ticket.source.value == "review" and ":" not in ticket.targetId
+
+
+def register_ticket_routes(app, dao, auth, sessions, reviews=None):
     """Admin routes for viewing and working on tickets (YGPT-106 to YGPT-108)."""
 
     def _session():
@@ -156,7 +163,8 @@ def register_ticket_routes(app, dao, auth, sessions):
         reports = [report.to_dict() for report in dao.list_reports_by_ids(ticket.reportIds)]
         history = [{field: other.to_dict()[field] for field in HISTORY_FIELDS}
                    for other in dao.list_tickets_about(ticket.reportedUserId, college) if other.id != ticket.id]
-        return jsonify({**ticket.to_dict(), "reports": reports, "history": history, "canAct": _can_act(college, ticket)}), 200
+        return jsonify({**ticket.to_dict(), "reports": reports, "history": history, "canAct": _can_act(college, ticket),
+                        "canHideReview": can_hide_review(ticket)}), 200
 
     @app.route('/tickets/<ticket_id>/notes', methods=['POST'])
     def add_note(ticket_id):
@@ -196,9 +204,22 @@ def register_ticket_routes(app, dao, auth, sessions):
             return jsonify({"error": message}), 400
         if action and status != TicketStatus.RESOLVED:
             return jsonify({"error": "Only resolving a ticket can take action against the user"}), 400
+        hide_review = data.get("hideReview", False)
+        if not isinstance(hide_review, bool):
+            return jsonify({"error": "hideReview must be true or false"}), 400
+        if hide_review and (status != TicketStatus.RESOLVED or not can_hide_review(ticket)):
+            return jsonify({"error": "Only resolving a ticket about a review can hide it"}), 400
         text, message = _note_text(data, required=False)
         if message:
             return jsonify({"error": message}), 400
+
+        if hide_review:
+            # First, so a ticket is never resolved as hidden while the review still shows.
+            try:
+                reviews.hide(ticket.targetId, ticket.id)
+            except (ReviewsUnavailable, AttributeError) as error:
+                app.logger.warning("Could not hide the review for ticket %s: %s", ticket.id, error)
+                return jsonify({"error": "Ticket not changed: the review could not be hidden. Try again."}), 502
 
         muted_until, cancelled = None, []
         if action:
@@ -239,7 +260,8 @@ def register_ticket_routes(app, dao, auth, sessions):
                                  "mutedUntil": muted_until,
                                  "cancelledSessions": len(cancelled),
                                  # Tickets resolved before warnings and mutes only have this.
-                                 "suspendedUser": bool(action) and action["type"] == "suspend", "at": now}
+                                 "suspendedUser": bool(action) and action["type"] == "suspend",
+                                 "hiddenReview": hide_review, "at": now}
             dao.close_reports(ticket.reportIds)
         dao.update_ticket(ticket)
         return jsonify(ticket.to_dict()), 200

@@ -35,3 +35,13 @@
 .payout-past { padding: 8px 0; border-top: 1px solid #e5e5e5; font-size: .9rem; }
 .session-message { display: block; margin: 12px 0 0; font-size: .9rem; }
 .session-message textarea { margin-top: 6px; }
+/* Reviewing the other person after a completed session (YGPT-86, YGPT-87). */
+.session-review { margin: 12px 0 0; padding: 12px 14px; border: 1px solid #e5e5e5; border-radius: 8px; }
+.session-review legend { float: none; width: auto; margin: 0 0 8px; padding: 0; font-size: .95rem; font-weight: 700; }
+.review-stars { display: flex; flex-wrap: wrap; gap: 6px; }
+.review-stars label { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 12px; border: 1px solid #d6d6d6; border-radius: 8px; font-size: .9rem; cursor: pointer; }
+.review-stars label:has(input:checked) { border-color: #302636; background: #f5eff9; font-weight: 700; }
+.review-stars label:has(input:focus-visible) { outline: 2px solid #302636; outline-offset: 2px; }
+.review-star-glyphs { color: #b7791f; letter-spacing: -1px; }
+.review-count { display: block; margin-top: 4px; color: #68616d; font-size: .8rem; }
+.session-rating { color: #302636; font-size: .9rem; font-weight: 600; }

@@ -6,6 +6,7 @@ import requests
 from flask import Blueprint, abort, current_app, g, request
 
 from clean_text import clean_deep
+from reviews_client import rating_summaries
 from sessions_client import payments_request, sessions_request
 from users_client import login_required, open_upstream, upstream_request
 from .messaging import add_chat_usernames
@@ -79,6 +80,13 @@ def my_sessions():
         proposal["role"] = "tutor" if proposal["tutorId"] == g.user["id"] else "student"
         proposal["otherUserId"] = proposal["studentId" if proposal["role"] == "tutor" else "tutorId"]
         proposal["payment"] = payments.get(proposal["id"])
+    # Tutors see what other tutors rated a student when deciding on their request (YGPT-129).
+    students = [p["studentId"] for p in proposals if p["role"] == "tutor"]
+    ratings = rating_summaries(students, "student") if students else None
+    if ratings:
+        for proposal in proposals:
+            if proposal["role"] == "tutor":
+                proposal["otherRating"] = ratings.get(proposal["studentId"]) or {"count": 0, "average": None}
     return {"sessions": add_chat_usernames(proposals)}
 
 
