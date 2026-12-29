@@ -493,3 +493,24 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Calling notification_svc directly with the dashboard secret, which entry 038 rules out, or a key that notification_svc itself checks, which needs a change to it.
 
 **Trade-off:** Another hop and another secret. The dashboard looks only at the person's 20 newest notifications, so a retry after many others arrive could still send twice, and when it finds the key it doesn't send the failed email again.
+
+## 042 - Store and authorize student tutoring requests separately
+
+**Date:** 2026-12-29
+
+**Decision:** Store student tutoring requests in a separate service and MongoDB
+database. The dashboard signs verified user and college context, and only signs
+tutor module scopes after an LMS membership check. The service restricts reads
+by college and owner or tutor scope, and updates by student ownership.
+
+**Why:** A student's request for help in a module is distinct from a direct
+session proposal or booked session. The service should enforce its own access
+rules instead of relying only on dashboard route checks.
+
+**Other options:** Store these requests in sessions, verify the user session
+again in the request service, or publish a request-created event.
+
+**Trade-off:** The service trusts the dashboard's signed identity and module
+claims, and authentication requires MongoDB to record nonces. Tutor reads
+depend on LMS availability. Notifications are best-effort; publishing events
+and completing proposal workflows remain future work.

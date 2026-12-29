@@ -32,6 +32,7 @@ nav:
       - Messaging: architecture/messaging.md
       - Moderation: architecture/moderation.md
       - Notifications: architecture/notifications.md
+      - Student tutoring requests: architecture/student-requests.md
       - Payments: architecture/payments.md
       - Reviews: architecture/reviews.md
       - Sessions: architecture/sessions.md

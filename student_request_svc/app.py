@@ -1,4 +1,6 @@
 
+import os
+
 from flask import Flask
 from pymongo.errors import PyMongoError
 
@@ -12,6 +14,7 @@ from request_proposal_dao.RequestsDAO import MongoRequestsDAO
 
 def create_app(config=None, requests_dao=None, proposals_dao=None):
     app = Flask(__name__)
+    app.config["DASHBOARD_SHARED_SECRET"] = os.getenv("DASHBOARD_SHARED_SECRET")
     if config:
         app.config.update(config)
 

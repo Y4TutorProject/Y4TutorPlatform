@@ -36,6 +36,21 @@ class RequestProposalService:
             request["proposalCount"] = len(proposals)
         return tutor_requests
 
+    def get_authorized_requests(self, student_id, college_id, modules):
+        tutor_requests = self.requests_dao.get_authorized_requests(
+            student_id, college_id, modules
+        )
+        for item in tutor_requests:
+            item["proposalCount"] = len(
+                self.proposals_dao.get_proposals_by_request_id(item["id"])
+            )
+        return tutor_requests
+
+    def update_owned_request(self, request_id, student_id, college_id, update_fields):
+        return self.requests_dao.update_owned_request(
+            request_id, student_id, college_id, update_fields
+        )
+
     def send_proposal(self, request_id, tutor_id):
         pass
 

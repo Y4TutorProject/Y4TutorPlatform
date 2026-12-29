@@ -1,11 +1,13 @@
-from flask import Blueprint, request
+from flask import Blueprint, g, jsonify, request
 import uuid
 from flask import current_app
 from models.Request import TutoringRequest
+from request_auth import dashboard_user
 
 bp = Blueprint('student_request', __name__) 
 
 @bp.route('/requests', methods=['POST'])
+@dashboard_user
 def create_request():
     """Create a new tutoring request.
     Required JSON fields: studentId, moduleId, collegeId, description,
@@ -16,19 +18,56 @@ def create_request():
 
     Returns the created tutoring request as JSON.
     """
-    request_data = request.get_json()
+    user = g.request_user
+    if "student" not in user["roles"]:
+        return jsonify(error="Student role required."), 403
+    request_data = request.get_json(silent=True)
+    if not isinstance(request_data, dict):
+        return jsonify(error="JSON object required."), 400
+    allowed = {"moduleId", "description", "preferredTime", "location", "budget"}
+    if set(request_data) - (allowed | {"studentId", "collegeId"}):
+        return jsonify(error="Unsupported request fields."), 400
+    if (request_data.get("studentId", user["user_id"]) != user["user_id"]
+            or request_data.get("collegeId", user["college_id"]) != user["college_id"]):
+        return jsonify(error="Cannot create a request for another user or college."), 403
+    if not all(name in request_data for name in ("moduleId", "description", "preferredTime", "location")):
+        return jsonify(error="Missing request fields."), 400
+    request_data["studentId"] = user["user_id"]
+    request_data["collegeId"] = user["college_id"]
     request_proposal_service = current_app.config['request_proposal_service']
     tutoring_request = TutoringRequest(id=uuid.uuid4().hex, **request_data)
     return request_proposal_service.create_request(tutoring_request), 201
 
 
 @bp.route('/requests/<request_id>', methods=['PUT'])
+@dashboard_user
 def update_request(request_id):
-    request_data = request.get_json()
+    user = g.request_user
+    if "student" not in user["roles"]:
+        return jsonify(error="Student role required."), 403
+    request_data = request.get_json(silent=True)
+    allowed = {"moduleId", "description", "preferredTime", "location", "budget"}
+    if not isinstance(request_data, dict) or not request_data or set(request_data) - allowed:
+        return jsonify(error="Invalid editable request fields."), 400
     request_proposal_service = current_app.config['request_proposal_service']
-    return request_proposal_service.update_request(request_id, request_data), 200
+    result = request_proposal_service.update_owned_request(
+        request_id, user["user_id"], user["college_id"], request_data
+    )
+    if result is None:
+        return jsonify(error="Request not found or cannot be updated."), 404
+    return result, 200
 
 @bp.route('/requests/<student_id>', methods=['GET'])
+@dashboard_user
 def get_requests(student_id):
     request_proposal_service = current_app.config['request_proposal_service']
-    return request_proposal_service.get_requests(student_id), 200
+    user = g.request_user
+    if student_id == user["user_id"] and "student" in user["roles"]:
+        modules = None
+    elif "tutor" in user["roles"]:
+        modules = user["tutor_modules"]
+    else:
+        return jsonify(error="Not authorized."), 403
+    return request_proposal_service.get_authorized_requests(
+        student_id, user["college_id"], modules
+    ), 200

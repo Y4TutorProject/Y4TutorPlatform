@@ -1,18 +1,42 @@
 """ handles requests to the request-proposal service"""
 
 from urllib.error import HTTPError
+from urllib.parse import quote
 
 from flask import Blueprint, request, current_app, render_template, g, url_for, redirect, abort, flash
 import requests
 from users_client import login_required
-from .sessions import LMS_ERRORS, _student_modules
+from .sessions import LMS_ERRORS, _student_modules, module_tutor_ids
 from notification_handler import send_create_request_notification
+from student_requests_client import student_requests_request
 
 bp = Blueprint('tutor_requests', __name__)
 
 
-def _request_service_url(path):
-    return current_app.config["STUDENT_REQUEST_API_URL"].rstrip("/") + path
+@bp.get("/student-requests/<student_id>")
+@login_required
+def tutor_student_requests(student_id):
+    module_id = request.args.get("module_id", "")
+    if "tutor" not in g.user.get("roles", []):
+        abort(403)
+    if not module_id:
+        abort(400)
+    try:
+        if g.user["id"] not in module_tutor_ids(module_id):
+            abort(403)
+        response = student_requests_request(
+            "GET", f"/requests/{quote(student_id, safe='')}", tutor_modules=[module_id]
+        )
+        response.raise_for_status()
+        return response.json()
+    except LMS_ERRORS as error:
+        if isinstance(error, HTTPError):
+            error.close()
+        current_app.logger.warning("Tutor request lookup failed (%s)", type(error).__name__)
+        abort(503)
+    except requests.RequestException as error:
+        current_app.logger.warning("Student request service failed (%s)", type(error).__name__)
+        abort(503)
 
 
 def _form_fields():
@@ -34,12 +58,15 @@ def _form_fields():
 @bp.route('/myrequests', methods=['GET'])
 @login_required
 def my_requests():
-    user_requests = requests.get(
-        _request_service_url(f"/requests/{g.user.get('id')}"),
-        headers={"Authorization": request.headers.get("Authorization")},
-        timeout=5   
-    )
-    tutoring_requests = user_requests.json()
+    try:
+        user_requests = student_requests_request(
+            "GET", f"/requests/{quote(g.user['id'], safe='')}"
+        )
+        user_requests.raise_for_status()
+        tutoring_requests = user_requests.json()
+    except (requests.RequestException, ValueError) as error:
+        current_app.logger.warning("Student request lookup failed (%s)", type(error).__name__)
+        abort(503)
     module_names = {}
     module_error = None
     try:
@@ -64,14 +91,9 @@ def create_request():
     data["studentId"] = g.user["id"]
     data["collegeId"] = g.user.get("college_id")
     try:
-        response = requests.post(
-            _request_service_url("/requests"),
-            headers={"Authorization": request.headers.get("Authorization")},
-            json=data,
-            timeout=5
-        )
+        response = student_requests_request("POST", "/requests", data)
         current_app.logger.info("Request created successfully with ID %s", response.json().get("id"))
-    except requests.RequestException:
+    except (requests.RequestException, ValueError):
         response = None
     if response is None or response.status_code != 201:
         flash("Failed to create request.", "danger")
@@ -98,19 +120,15 @@ def create_request():
 def update_request():
     request_id = request.form.get("id", "")
     data = _form_fields()
-    headers = {"Authorization": request.headers.get("Authorization")}
     try:
-        owned = requests.get(
-            _request_service_url(f"/requests/{g.user['id']}"), headers=headers, timeout=5
-        ).json()
+        owned_response = student_requests_request("GET", f"/requests/{quote(g.user['id'], safe='')}")
+        owned_response.raise_for_status()
+        owned = owned_response.json()
         # Students may only edit their own requests.
         if request_id not in [item["id"] for item in owned]:
             abort(404)
-        response = requests.put(
-            _request_service_url(f"/requests/{request_id}"),
-            headers=headers,
-            json=data,
-            timeout=5
+        response = student_requests_request(
+            "PUT", f"/requests/{quote(request_id, safe='')}", data
         )
     except (requests.RequestException, ValueError):
         response = None

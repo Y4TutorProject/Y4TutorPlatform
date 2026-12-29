@@ -21,6 +21,14 @@ class MongoRequestsDAO:
             [("id", 1)],
             unique=True,
         )
+        self.collection.database["request_auth_nonces"].create_index(
+            "expiresAt", expireAfterSeconds=0
+        )
+
+    def register_auth_nonce(self, nonce, expires_at):
+        self.collection.database["request_auth_nonces"].insert_one(
+            {"_id": nonce, "expiresAt": expires_at}
+        )
 
     def create_request(self, request):
         return self.collection.insert_one(request.to_dict())
@@ -37,8 +45,26 @@ class MongoRequestsDAO:
     def get_requests_by_student_id(self, studentId):
         return list(self.collection.find({"studentId": studentId}, {"_id": 0}))
 
+    def get_authorized_requests(self, student_id, college_id, modules=None):
+        query = {"studentId": student_id, "collegeId": college_id}
+        if modules is not None:
+            query["moduleId"] = {"$in": modules}
+        return list(self.collection.find(query, {"_id": 0}))
+
+    def update_owned_request(self, request_id, student_id, college_id, update_fields):
+        from pymongo import ReturnDocument
+        return self.collection.find_one_and_update(
+            {
+                "id": request_id, "studentId": student_id, "collegeId": college_id,
+                "status": {"$nin": ["Accepted", "Cancelled"]},
+            },
+            {"$set": update_fields},
+            projection={"_id": 0},
+            return_document=ReturnDocument.AFTER,
+        )
+
     def get_requests_by_module_id(self,collegeId, moduleId):
-        return list(self.collection.find({"collegeId": collegeId, " moduleId": moduleId}, {"_id": 0}))
+        return list(self.collection.find({"collegeId": collegeId, "moduleId": moduleId}, {"_id": 0}))
 
     def get_requests_by_status(self, status):
         return list(self.collection.find({"status": status}, {"_id": 0}))

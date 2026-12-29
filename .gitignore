@@ -13,6 +13,7 @@ sessions_svc/sessions_db_data/
 moderation_svc/moderation_db_data/
 payments_svc/payments_db_data/
 reviews_svc/reviews_db_data/
+student_request_svc/student_request_db_data/
 /Moodle/moodle
 /Moodle/moodledb
 /Moodle/assets

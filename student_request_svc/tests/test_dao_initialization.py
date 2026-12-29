@@ -1,4 +1,9 @@
 import unittest
+import hashlib
+import hmac
+import json
+import time
+import uuid
 from unittest.mock import Mock, call, patch
 
 from pymongo.errors import PyMongoError
@@ -27,20 +32,34 @@ class DAOInitializationTests(unittest.TestCase):
 
     def test_create_request_returns_json_after_inserting(self):
         requests_dao = Mock()
-        app = create_app(requests_dao=requests_dao, proposals_dao=Mock())
+        app = create_app(
+            config={"DASHBOARD_SHARED_SECRET": "test-secret"},
+            requests_dao=requests_dao, proposals_dao=Mock(),
+        )
         payload = {
-            "id": "request-1",
             "studentId": "student-1",
+            "collegeId": "college-1",
             "moduleId": "module-1",
             "description": "Help with Python",
             "preferredTime": "2027-01-15T14:00:00",
             "location": "Library",
         }
 
-        response = app.test_client().post("/requests", json=payload)
+        context = json.dumps({
+            "user_id": "student-1", "college_id": "college-1", "roles": ["student"],
+            "tutor_modules": [], "issued_at": int(time.time()), "nonce": uuid.uuid4().hex,
+        }, separators=(",", ":"))
+        body = json.dumps(payload).encode()
+        message = b"\n".join([b"POST", b"/requests", context.encode(), body])
+        signature = hmac.new(b"test-secret", message, hashlib.sha256).hexdigest()
+        response = app.test_client().post(
+            "/requests", data=body,
+            headers={"Content-Type": "application/json", "X-Request-Context": context,
+                     "X-Dashboard-Signature": signature},
+        )
 
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json["id"], payload["id"])
+        self.assertTrue(response.json["id"])
         self.assertEqual(response.json["status"], "Open")
         self.assertIsNone(response.json["acceptedProposalId"])
         saved_request = requests_dao.create_request.call_args.args[0]
@@ -93,7 +112,6 @@ class DAOInitializationTests(unittest.TestCase):
 
         for method, field in (
             ("get_requests_by_student_id", "studentId"),
-            ("get_requests_by_module_id", "moduleId"),
             ("get_requests_by_status", "status"),
             ("get_requests_by_request_id", "id"),
         ):
@@ -103,6 +121,12 @@ class DAOInitializationTests(unittest.TestCase):
                 dao.collection.find.assert_called_with(
                     {field: "value"}, {"_id": 0}
                 )
+
+        result = dao.get_requests_by_module_id("college-1", "module-1")
+        self.assertEqual(result, [{"id": "request-1"}])
+        dao.collection.find.assert_called_with(
+            {"collegeId": "college-1", "moduleId": "module-1"}, {"_id": 0}
+        )
 
 
 if __name__ == "__main__":

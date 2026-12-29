@@ -20,6 +20,8 @@ flowchart LR
     gateway -->|Webhooks| payments[Payments service]
     dashboard -->|Session checks through gateway| gateway
     dashboard -->|Signed chat requests| messaging
+    dashboard -->|Signed tutoring requests| studentrequests[Student request service]
+    studentrequests --> studentrequestsdb[(Student requests database)]
     users -->|Internal module tutor role lookup| lms
     users --> usersdb[(Users database)]
     registration --> usersdb
@@ -64,6 +66,7 @@ The diagram omits individual route prefixes for readability. See the API overvie
 | LMS API and worker | Connections, imports, scheduled syncs and module participation | LMS database, college API and Moodle |
 | Messaging | Stored chats, messages, read state, message reports and [Socket.IO](http://Socket.IO) delivery | Messaging database and moderation API |
 | Matching | Standalone preference-vector ranking endpoint | Supplied vectors |
+| Student requests | Student tutoring requests and proposal counts; proposal workflows are not yet implemented | Student requests database |
 | Sessions and worker | Session requests, booked sessions and signed session events for reviews and payments | Sessions database |
 | Payments and worker | Checkout, held payments, refunds, tutor payouts and provider webhooks | Payments database and Stripe |
 | Reviews | Reviews after completed sessions, who can review and until when, and ratings | Reviews database |
