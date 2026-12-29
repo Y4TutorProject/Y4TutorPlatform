@@ -18,13 +18,14 @@ def render_requests():
         app.jinja_loader,
         FileSystemLoader(ROOT / "frontend_shared" / "templates"),
     ])
-    app.add_url_rule("/myrequests", endpoint="tutor_requests.my_requests", view_func=lambda: "")
-    app.add_url_rule("/create_request", endpoint="tutor_requests.create_request", view_func=lambda: "")
-    app.add_url_rule("/update_request", endpoint="tutor_requests.update_request", view_func=lambda: "")
+    app.add_url_rule("/requests/myrequests", endpoint="tutor_requests.my_requests", view_func=lambda: "")
+    app.add_url_rule("/requests/create_request", endpoint="tutor_requests.create_request", view_func=lambda: "")
+    app.add_url_rule("/requests/update_request", endpoint="tutor_requests.update_request", view_func=lambda: "")
+    app.add_url_rule("/requests/delete_request", endpoint="tutor_requests.delete_request", view_func=lambda: "")
     app.jinja_env.globals["csrf_token"] = lambda: "test-token"
 
     def render(requests, module_names=None):
-        with app.test_request_context("/myrequests"):
+        with app.test_request_context("/requests/myrequests"):
             return render_template(
                 "request-proposal/myrequests.html",
                 requests=requests,
@@ -55,6 +56,8 @@ def test_request_cards_show_relevant_details(render_requests):
     assert "Library" in html
     assert "&#8364;25.00" in html
     assert 'data-id="request-id"' in html
+    assert 'data-request-id="request-id"' in html
+    assert 'data-delete-url="/requests/delete_request"' in html
     assert 'data-module-id="module-id"' in html
     assert "proposal-id" not in html
 
@@ -112,7 +115,7 @@ def test_requests_page_uses_app_config_and_renders_requests(monkeypatch):
     })
     client = app.test_client()
     client.set_cookie("tutor_session", "test-session")
-    response = client.get("/myrequests")
+    response = client.get("/requests/myrequests")
 
     assert response.status_code == 200
     assert calls == ["/requests/student-1"]
@@ -146,7 +149,7 @@ def test_requests_remain_visible_when_module_lookup_fails(monkeypatch, caplog):
     client = app.test_client()
     client.set_cookie("tutor_session", "test-session")
 
-    response = client.get("/myrequests")
+    response = client.get("/requests/myrequests")
 
     assert response.status_code == 200
     assert b"Python help" in response.data
@@ -183,7 +186,7 @@ def test_requests_page_reports_service_unavailable(signed_in, monkeypatch, caplo
         raise requests.ConnectionError("unavailable")
 
     monkeypatch.setattr("routes.tutor_requests.student_requests_request", fail_lookup)
-    assert signed_in.get("/myrequests").status_code == 503
+    assert signed_in.get("/requests/myrequests").status_code == 503
     assert "Student request lookup failed" in caplog.text
 
 
@@ -213,7 +216,7 @@ def test_create_request_saves_and_notifies_despite_notification_failure(signed_i
     monkeypatch.setattr("routes.tutor_requests.student_requests_request", post)
     monkeypatch.setattr("routes.tutor_requests.send_create_request_notification", notify)
 
-    response = signed_in.post("/create_request", data=FORM)
+    response = signed_in.post("/requests/create_request", data=FORM)
 
     assert response.status_code == 302
     assert sent == [("/requests", {
@@ -236,7 +239,7 @@ def test_update_request_is_limited_to_own_requests(signed_in, monkeypatch, reque
 
     monkeypatch.setattr("routes.tutor_requests.student_requests_request", call)
 
-    response = signed_in.post("/update_request", data={**FORM, "id": request_id})
+    response = signed_in.post("/requests/update_request", data={**FORM, "id": request_id})
 
     assert response.status_code == status
     assert sent == ["/requests/mine"] * updated
@@ -264,7 +267,7 @@ def test_tutor_request_read_requires_lms_membership(monkeypatch, eligible, statu
     app = create_app({"TESTING": True, "SECRET_KEY": "test-key"})
     client = app.test_client()
     client.set_cookie("tutor_session", "test-session")
-    response = client.get("/student-requests/student-1?module_id=module-1")
+    response = client.get("/requests/student-requests/student-1?module_id=module-1")
 
     assert response.status_code == status
     assert calls == ([("GET", "/requests/student-1", {"tutor_modules": ["module-1"]})]
