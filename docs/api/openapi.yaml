@@ -174,7 +174,7 @@ paths:
           description: Request not found, not owned by the caller or not editable.
         '503':
           description: Authentication nonce storage is unavailable.
-  /api/dashboard/student-requests/{student_id}:
+  /requests/student-requests/{student_id}:
     get:
       tags: [Student requests]
       summary: List a student's requests for a module the caller tutors

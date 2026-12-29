@@ -11,7 +11,7 @@ its API directly as it is intended to be accessed internallythrough the dashboar
 
 ## Dashboard flow
 
-The signed-in student opens **My requests** at `/myrequests` to see their
+The signed-in student opens **My requests** at `/requests/myrequests` to see their
 requests, status and proposal counts. The page looks up module names through
 the LMS service and displays a warning if the lookup fails.
 
@@ -26,7 +26,7 @@ After creation, the dashboard attempts to look up module tutors and send a
 batch notification. The request has already been saved; Failed notifications do not affect the saved request.
 The notification link uses `/requests/<request_id>` (to be implemented)
 
-Tutors can call `GET /api/dashboard/student-requests/<student_id>?module_id=<id>`.
+Tutors can call `GET /requests/student-requests/<student_id>?module_id=<id>`.
 The dashboard checks the tutor's module membership with the LMS, then signs the
 verified module ID into the service request. A failed membership check denies
 access; an unavailable LMS or request service returns `503`.
