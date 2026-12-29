@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.errors import DuplicateKeyError
@@ -22,6 +23,7 @@ class MongoReviewsDAO:
         self.windows = self.db["review_windows"]
         self.reviews = self.db["reviews"]
         self.alerts = self.db["review_alerts"]
+        self.notifications = self.db["notifications"]
 
     def connect_to_database(self):
         self.client.admin.command("ping")
@@ -36,6 +38,9 @@ class MongoReviewsDAO:
         self.reviews.create_index([("reviewerId", ASCENDING), ("createdAt", DESCENDING)])
         self.alerts.create_index([("userId", ASCENDING), ("kind", ASCENDING), ("raisedAt", DESCENDING)])
         self.alerts.create_index([("sent", ASCENDING)])
+        self.notifications.create_index([("key", ASCENDING)], unique=True)
+        self.notifications.create_index([("status", ASCENDING), ("createdAt", ASCENDING)])
+        self.notifications.create_index([("deleteAt", ASCENDING)], expireAfterSeconds=0)
 
     def open_window(self, window):
         """Save a session's review window. sessions_svc may send the same event again, so a
@@ -118,3 +123,30 @@ class MongoReviewsDAO:
 
     def mark_alert_sent(self, alert_id):
         self.alerts.update_one({"id": alert_id}, {"$set": {"sent": True}})
+
+    # Notifications for notification_svc. The key stops one being saved twice. One not sent
+    # within NOTIFICATION_EXPIRY is dropped, and sent ones are deleted after NOTIFICATION_KEEP.
+
+    NOTIFICATION_EXPIRY = timedelta(hours=24)
+    NOTIFICATION_KEEP = timedelta(days=30)
+
+    def queue_notification(self, key, kind, recipient_id, role, payload, now):
+        self.notifications.update_one({"key": key}, {"$setOnInsert": {
+            "kind": kind, "recipientId": recipient_id, "role": role, "payload": payload, "status": "pending", "attempts": 0,
+            "createdAt": now.replace(microsecond=0).isoformat(), "deleteAt": now + self.NOTIFICATION_KEEP}},
+            upsert=True)
+
+    def list_pending_notifications(self, now, limit=20):
+        """The oldest pending notifications. Ones too old to send are dropped first."""
+        too_old = (now - self.NOTIFICATION_EXPIRY).replace(microsecond=0).isoformat()
+        self.notifications.update_many({"status": "pending", "createdAt": {"$lt": too_old}},
+                                       {"$set": {"status": "expired"}})
+        return list(self.notifications.find({"status": "pending"}, {"_id": 0}).sort("createdAt", ASCENDING).limit(limit))
+
+    def notification_failed(self, key):
+        """A try that may or may not have been saved, so the next one is sent as a retry."""
+        self.notifications.update_one({"key": key}, {"$inc": {"attempts": 1}})
+
+    def notification_done(self, key, status):
+        """Sent, refused by notification_svc, or not_sent when it isn't set up."""
+        self.notifications.update_one({"key": key, "status": "pending"}, {"$set": {"status": status}})

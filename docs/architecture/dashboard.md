@@ -242,6 +242,32 @@ one of them.
 user's unread warnings and current mute under the navigation on every page. If
 moderation is unavailable, the page loads without them.
 
+## Notifications from other services
+
+payments_svc and reviews_svc send their notifications to `POST /internal/notifications`, signed
+with `NOTIFICATIONS_SHARED_SECRET` in `X-Service-Signature`, as only the dashboard calls
+notification_svc (decision log entries 038 and 041). It takes `key`, `type`, `recipientId`,
+`role`, `payload` and `retry`. The route is in `routes/service_notifications.py` and needs no
+CSRF token.
+
+It only passes on `review_requested`, `review_received`, `payment_received`, `tip_received`,
+`refund_issued` and `payout_sent`, each to the roles that type is for and with only the payload
+values it uses. It then sends it as the dashboard's other notifications are, with the key added
+to the payload as `ref`, which isn't shown.
+
+notification_svc saves a notification before emailing it, so if the email fails or is slow, the
+service tries again with `retry: true`. The dashboard then looks for the key in the person's 20
+newest notifications first. If it is there, it answers `200` with `alreadySent` and sends nothing,
+so nobody gets the same notification twice. In that case the email is not tried again.
+
+| Answer | Means |
+| --- | --- |
+| `201` | Sent |
+| `200` | Already saved by an earlier try |
+| `400` | Refused here or by notification_svc. Not tried again |
+| `401` | Not signed with the shared secret. Tried again, so set the secret |
+| `502` | notification_svc is down. Tried again |
+
 ## Help page
 
 `/help` is linked as **Help** in the navigation. Students raise tickets with

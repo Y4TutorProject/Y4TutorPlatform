@@ -115,6 +115,10 @@ REVIEW_ALERT_COUNT, REVIEW_ALERT_DAYS
 How many low reviews in how many days raise an automatic ticket. Default 3 and 30. The
 service does not start with either below 1.
 
+DASHBOARD_API_URL, NOTIFICATIONS_SHARED_SECRET
+The dashboard, which passes [notifications](#notifications) on, and the secret they are signed
+with. The same secret as in the dashboard and payments_svc. Without both, none are sent.
+
 `REVIEWS_API_URL` in sessions_svc and the dashboard is `http://reviews_svc:5000` in Docker Compose.
 
 ## Reviews on the profile
@@ -147,3 +151,20 @@ At `REVIEW_ALERT_COUNT` or more it saves an alert in `review_alerts`, at most on
 per person in that time, and sends it to moderation_svc's `/internal/review-alerts` with the
 reviews it counted. An alert moderation doesn't accept stays unsent and is tried again after
 the next review. See decision log entry 040.
+
+## Notifications
+
+reviews_svc tells people through the dashboard, which passes each notification on to
+notification_svc. See [notifications from other services](dashboard.md#notifications-from-other-services).
+
+- When a review window opens, the student and tutor each get `review_requested`, with the
+  session date and the last day to review. It links to the sessions list.
+- When a review is saved, the person reviewed gets `review_received` with its stars, linking to
+  the reviews on their profile.
+
+Each is saved in `notifications` with a key, such as `review_requested:<session ID>:student`, and
+sent straight after. A repeated session event opens no new window, so nobody is asked twice.
+If the dashboard or notification_svc is down, the review or event is still saved, and the
+notification is sent after the next event or review, marked as a retry. Refused, `not_sent`,
+`expired` after 24 hours and deleted after 30 days work as in
+[payments](payments.md#notifications).

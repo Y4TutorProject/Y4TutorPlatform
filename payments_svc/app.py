@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 from flask import Flask, jsonify, request
 
 from payments_svc.providers.PaymentProvider import InvalidWebhook, ProviderError
-from payments_svc.payments_dao.MongoPaymentsDAO import reprice_id, tip_id
+from payments_svc.notifications_client import euro, session_when
+from payments_svc.payments_dao.MongoPaymentsDAO import TIP_PREFIX, reprice_id, tip_id
 from payments_svc.payouts import check_account, start_payout, summary
 from payments_svc.refund_policy import (
     REVIEW_TIME, cancellation_fees, charges_cancellation_fee, cooling_off_end, dispute_period_end, in_cooling_off,
@@ -57,6 +58,10 @@ def create_app(config=None, dao=None, provider=None):
         EVENTS_SHARED_SECRET=os.environ.get("EVENTS_SHARED_SECRET"),
         MODERATION_SHARED_SECRET=os.environ.get("MODERATION_SHARED_SECRET"),
         MODERATION_API_URL=os.environ.get("MODERATION_API_URL"),
+        # The dashboard, which passes worker.py's notifications on to notification_svc, and the
+        # secret they are signed with. Without both, none are sent.
+        DASHBOARD_API_URL=os.environ.get("DASHBOARD_API_URL"),
+        NOTIFICATIONS_SHARED_SECRET=os.environ.get("NOTIFICATIONS_SHARED_SECRET"),
         SESSIONS_API_URL=os.environ.get("SESSIONS_API_URL"),
         # Turns on the routes behind the test buttons. Keep it off in deployment.
         DEV_MODE=os.environ.get("DEV_MODE", "false").lower() == "true",
@@ -114,6 +119,8 @@ def create_app(config=None, dao=None, provider=None):
             return jsonify({"received": True}), 200
 
         dao.record_session_status(session["id"], SESSION_STATUSES[event])
+        if isinstance(session.get("startTime"), str):
+            dao.save_start_time(session["id"], session["startTime"])
         if event == "session.completed":
             dao.start_dispute_period(session["id"], dispute_period_end(session, datetime.now(timezone.utc)))
         if event == "session.cancelled":
@@ -190,7 +197,8 @@ def create_app(config=None, dao=None, provider=None):
             return jsonify({"error": "You can only tip after a completed session that was not refunded or disputed."}), 409
         tip = dao.start_checkout({"id": tip_id(session_id), "tutorId": session_payment["tutorId"], "studentId": student_id,
                                   "price": amount}, 0, datetime.now(timezone.utc), tip_for=session_id,
-                                 college_id=session_payment.get("collegeId"))
+                                 college_id=session_payment.get("collegeId"),
+                                 start_time=session_payment.get("startTime"))
         if tip["status"] != "awaiting_payment":
             return jsonify({"error": "You have already tipped for this session."}), 409
         return _checkout_url(tip, f"tipped={session_id}")
@@ -212,7 +220,8 @@ def create_app(config=None, dao=None, provider=None):
             return jsonify({"error": "This session cannot be moved to a higher price now."}), 409
         reprice = dao.start_checkout({"id": reprice_id(session_id, at), "tutorId": main["tutorId"], "studentId": student_id,
                                       "price": price}, main["platformPercent"], datetime.now(timezone.utc),
-                                     college_id=main.get("collegeId"), reprice_for=session_id, reprice_at=at)
+                                     college_id=main.get("collegeId"), reprice_for=session_id, reprice_at=at,
+                                     start_time=main.get("startTime"))
         if reprice["status"] != "awaiting_payment":
             return jsonify({"error": "You have already paid for this new time."}), 409
         return _checkout_url(reprice, f"rescheduled={session_id}")
@@ -440,8 +449,14 @@ def create_app(config=None, dao=None, provider=None):
         if event.type != "payment.succeeded":
             return True
         if not event.session_id or not event.provider_payment_id or not dao.mark_paid(
-                event.session_id, event.provider_payment_id, datetime.now(timezone.utc)):
+                event.session_id, event.provider_payment_id, now):
             app.logger.warning("Payment event %s does not match a session", event.id)
+        elif event.session_id.startswith(TIP_PREFIX):
+            tip = next(iter(dao.get_payments([event.session_id])), None)
+            # A second payment for the same tip is refunded, so only the first is told about.
+            if tip and tip.get("providerPaymentId") == event.provider_payment_id:
+                dao.queue_notification(f"tip:{tip['sessionId']}", "tip_received", tip["tutorId"], "tutor",
+                                       {"amount": euro(tip["amount"]), **session_when(tip.get("startTime"))}, now)
         return True
 
     @app.route("/webhooks/<provider_name>", methods=["POST"])

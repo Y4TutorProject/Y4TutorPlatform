@@ -85,6 +85,7 @@ python3.12 -m venv .venv-matching
 | Dashboard review routes | `test_dashboard_reviews.py` |
 | Reporting and hiding reviews, and automatic review tickets in moderation | `test_review_moderation.py` |
 | Tutor payouts | `test_payouts.py`, `payouts_ui.test.cjs` |
+| Notifications from payments and reviews, and the dashboard route that passes them on | `test_payments_notifications.py`, `test_reviews_notifications.py`, `test_dashboard_service_notifications.py` |
 | Session disputes | `test_disputes.py`, `test_help_tickets.py`, `moderation_actions_ui.test.cjs`, `help_ui.test.cjs` |
 | Chargebacks and refund watch | `test_chargebacks.py`, `test_refund_watch.py`, `test_help_tickets.py`, `moderation_actions_ui.test.cjs` |
 | Tips | `test_tips.py`, `test_dashboard_sessions.py`, `sessions_ui.test.cjs`, `payouts_ui.test.cjs` |

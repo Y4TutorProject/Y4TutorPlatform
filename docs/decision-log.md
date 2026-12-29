@@ -481,3 +481,15 @@ These entries record implemented decisions. Reasons and alternatives were writte
 **Other options:** Hiding or lowering low reviews automatically, a share of low reviews instead of a count, or only flagging tutors.
 
 **Trade-off:** A busy tutor gets more reviews, so reaches 3 low ones sooner than a quiet tutor with the same share. The ticket shows the reviews so admins can judge, and the numbers can be tuned once there are real reviews.
+
+## 041 - Payments and reviews send notifications through the dashboard
+
+**Date:** 2026-12-29
+
+**Decision:** payments_svc and reviews_svc send notifications to a signed dashboard route, which checks each one and passes it on to notification_svc, keeping entry 038. Each service saves a notification with a key before sending it, and sends it again if the dashboard or notification_svc is down. The dashboard adds the key to the payload and, on a retry, sends nothing if the person already has a notification with that key.
+
+**Why:** Entry 038 keeps notification_svc behind one caller. The dashboard limits the other services to their own six types, roles and values, so they can't send messages or ticket notifications. Saving first means a notification about money isn't lost when a service is down, and checking the key stops a duplicate when the first try was saved but its email failed.
+
+**Other options:** Calling notification_svc directly with the dashboard secret, which entry 038 rules out, or a key that notification_svc itself checks, which needs a change to it.
+
+**Trade-off:** Another hop and another secret. The dashboard looks only at the person's 20 newest notifications, so a retry after many others arrive could still send twice, and when it finds the key it doesn't send the failed email again.

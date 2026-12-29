@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documented notifications from payments and reviews: booked sessions, tips, refunds, payouts, review requests and new reviews, sent through the dashboard's `/internal/notifications` route without duplicates, `NOTIFICATIONS_SHARED_SECRET` and decision log entry 041.
 - Documented the Reviews section on the profile, with the reviews about you and Report on each.
 - Documented reporting reviews, admins hiding a reported review when resolving its ticket, automatic tickets for people who get or give many low reviews, their settings and decision log entry 040.
 - Documented ratings on tutor cards and reading a tutor's reviews, a student's rating on tutors' requests, the ratings call to reviews_svc, and decision log entry 039 on how reviews move tutors in the list.

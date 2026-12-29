@@ -35,6 +35,8 @@ def create_app(config=None):
         "NOTIFICATIONS_API_URL", "http://gateway/api/notifications"
     )
     app.config["DASHBOARD_SHARED_SECRET"] = os.getenv("DASHBOARD_SHARED_SECRET")
+    # Signs notifications payments_svc and reviews_svc send through the dashboard.
+    app.config["NOTIFICATIONS_SHARED_SECRET"] = os.getenv("NOTIFICATIONS_SHARED_SECRET")
     app.config["SECRET_KEY"] = os.getenv("SESSION_SECRET")
     if config:
         app.config.update(config)

@@ -3,6 +3,10 @@
 sessions_svc sends a signed `session.completed` event, which opens a review window for the
 session's student and tutor (YGPT-119). While it is open, each of them can leave one review
 of the other (YGPT-120 to YGPT-123). The dashboard signs every other request.
+
+Both people are told when a window opens, and each person is told when they get a review,
+through the dashboard, which passes them on to notification_svc. Each notification is saved first and sent straight after; one that
+fails waits for the next event or review.
 """
 import hashlib
 import hmac
@@ -13,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Flask, jsonify, request
 
 from reviews_svc.moderation_client import ModerationClient, ModerationUnavailable
+from reviews_svc.notifications_client import NotificationsClient, NotificationsUnavailable, day, session_when
 from reviews_svc.reviews_dao.MongoReviewsDAO import DuplicateReview
 
 SESSION_COMPLETED = "session.completed"
@@ -33,6 +38,8 @@ MAX_REPORT_DETAILS = 1000
 LOW_RATING = 2
 # The automatic checks, and who each one is about.
 ALERT_KINDS = {"low_ratings": "revieweeId", "harsh_reviews": "reviewerId"}
+# Who a review is about, by its direction, for their notification.
+REVIEWEE_ROLE = {"student_to_tutor": "tutor", "tutor_to_student": "student"}
 
 
 def timestamp(when):
@@ -88,13 +95,17 @@ def review_text(review):
     return f"{stars} {review['rating']} out of 5. " + (review.get("comment") or "No comment.")
 
 
-def create_app(config=None, dao=None, moderation=None):
+def create_app(config=None, dao=None, moderation=None, notifications=None):
     app = Flask(__name__)
     app.config.from_mapping(
         EVENTS_SHARED_SECRET=os.environ.get("EVENTS_SHARED_SECRET"),
         DASHBOARD_SHARED_SECRET=os.environ.get("DASHBOARD_SHARED_SECRET"),
         MODERATION_SHARED_SECRET=os.environ.get("MODERATION_SHARED_SECRET"),
         MODERATION_API_URL=os.environ.get("MODERATION_API_URL"),
+        # The dashboard, which passes notifications on to notification_svc, and the secret they
+        # are signed with. Without both, none are sent.
+        DASHBOARD_API_URL=os.environ.get("DASHBOARD_API_URL"),
+        NOTIFICATIONS_SHARED_SECRET=os.environ.get("NOTIFICATIONS_SHARED_SECRET"),
         REVIEW_WINDOW_DAYS=os.environ.get("REVIEW_WINDOW_DAYS") or 14,
         # An automatic ticket is raised when someone gets, or gives, this many low reviews
         # within REVIEW_ALERT_DAYS. At most one of each kind per person in that time.
@@ -108,6 +119,8 @@ def create_app(config=None, dao=None, moderation=None):
     alert_window = timedelta(days=positive_int("REVIEW_ALERT_DAYS", app.config["REVIEW_ALERT_DAYS"]))
     moderation = moderation or ModerationClient(app.config["MODERATION_API_URL"],
                                                 app.config["MODERATION_SHARED_SECRET"])
+    notifications = notifications or NotificationsClient(app.config["DASHBOARD_API_URL"],
+                                                         app.config["NOTIFICATIONS_SHARED_SECRET"])
 
     if dao is None:
         from reviews_svc.reviews_dao.MongoReviewsDAO import MongoReviewsDAO
@@ -149,6 +162,7 @@ def create_app(config=None, dao=None, moderation=None):
 
         now = datetime.now(timezone.utc)
         ended = session_end(session, now)
+        closes_at = timestamp(ended + window_length)
         opened = dao.open_window({
             "sessionId": session["id"],
             "studentId": session["studentId"],
@@ -156,8 +170,15 @@ def create_app(config=None, dao=None, moderation=None):
             "moduleId": session.get("moduleId"),
             "sessionEndedAt": timestamp(ended),
             "openedAt": timestamp(now),
-            "closesAt": timestamp(ended + window_length),
+            "closesAt": closes_at,
         })
+        if opened:
+            when = session_when(session.get("startTime")) or session_when(timestamp(ended))
+            for role in ("student", "tutor"):
+                dao.queue_notification(f"review_requested:{session['id']}:{role}", "review_requested",
+                                       session[f"{role}Id"], role,
+                                       {"session_date": when.get("session_date"), "closes_on": day(closes_at)}, now)
+        send_notifications()
         return jsonify({"received": True, "opened": opened}), 200
 
     @app.route("/reviews", methods=["POST"])
@@ -212,9 +233,12 @@ def create_app(config=None, dao=None, moderation=None):
         except DuplicateReview:
             return jsonify({"error": "You have already reviewed this session."}), 409
         review.pop("_id", None)
+        dao.queue_notification(f"review_received:{review['id']}", "review_received", review["revieweeId"],
+                               REVIEWEE_ROLE[review["direction"]], {"rating": rating}, datetime.now(timezone.utc))
         if rating <= LOW_RATING:
             check_low_reviews(review)
         send_unsent_alerts()
+        send_notifications()
         return jsonify({"review": review}), 201
 
     def check_low_reviews(review):
@@ -249,6 +273,25 @@ def create_app(config=None, dao=None, moderation=None):
                 dao.mark_alert_sent(alert["id"])
             else:
                 app.logger.warning("moderation_svc refused review alert %s with %s", alert["id"], status)
+
+    def send_notifications():
+        """Send saved notifications, oldest first. If notification_svc is down, the rest wait.
+        If it isn't set up, they are dropped, so none pile up to be sent later."""
+        for note in dao.list_pending_notifications(datetime.now(timezone.utc)):
+            if not notifications.configured:
+                dao.notification_done(note["key"], "not_sent")
+                continue
+            try:
+                sent = notifications.send(note["key"], note["kind"], note["recipientId"], note["role"],
+                                          {k: v for k, v in note["payload"].items() if v is not None},
+                                          retry=note.get("attempts", 0) > 0)
+            except NotificationsUnavailable as error:
+                dao.notification_failed(note["key"])
+                app.logger.warning("Notification %s not sent (%s)", note["key"], error)
+                return
+            if not sent:
+                app.logger.warning("notification_svc refused notification %s", note["key"])
+            dao.notification_done(note["key"], "sent" if sent else "refused")
 
     @app.route("/reviews/<review_id>/report", methods=["POST"])
     def report_review(review_id):

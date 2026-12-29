@@ -106,3 +106,5 @@ The dashboard signs backend requests to messaging with `DASHBOARD_SHARED_SECRET`
 The sessions and reviews services also require requests signed with `DASHBOARD_SHARED_SECRET`. It signs the events it sends to reviews and payments with a separate `EVENTS_SHARED_SECRET`.
 
 Services that file reports with the moderation service sign them with `MODERATION_SHARED_SECRET`. Moderation uses the same secret to ask the sessions service to cancel sessions.
+
+The payments and reviews services send their notifications to the dashboard, signed with `NOTIFICATIONS_SHARED_SECRET`. Only the dashboard calls the notification service (decision log entries 038 and 041).
