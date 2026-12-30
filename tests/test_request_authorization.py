@@ -8,9 +8,9 @@ import mongomock
 import pytest
 from pymongo.errors import PyMongoError
 
-from app import create_app
-from request_proposal_dao.ProposalsDAO import MongoProposalsDAO
-from request_proposal_dao.RequestsDAO import MongoRequestsDAO
+from student_request_svc.app import create_app
+from student_request_svc.request_proposal_dao.ProposalsDAO import MongoProposalsDAO
+from student_request_svc.request_proposal_dao.RequestsDAO import MongoRequestsDAO
 
 
 @pytest.fixture

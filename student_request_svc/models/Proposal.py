@@ -5,7 +5,7 @@ Attributes:
 status: Pending, Accepted, Rejected, Withdrawn
 createdAt, updatedAt (ISO 8601 UTC strings)
     """
-from models.timestamps import utc_now
+from timestamps import utc_now
 
 
 class Proposal:

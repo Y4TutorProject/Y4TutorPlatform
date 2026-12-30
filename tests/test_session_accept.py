@@ -9,10 +9,10 @@ import mongomock
 import pytest
 import requests
 
-from models.Proposal import Proposal
-from request_proposal_dao.ProposalsDAO import MongoProposalsDAO
-from request_proposal_dao.RequestsDAO import MongoRequestsDAO
-from request_proposal_service import ProposalTransitionError, RequestProposalService
+from student_request_svc.models.Proposal import Proposal
+from student_request_svc.request_proposal_dao.ProposalsDAO import MongoProposalsDAO
+from student_request_svc.request_proposal_dao.RequestsDAO import MongoRequestsDAO
+from student_request_svc.request_proposal_service import ProposalTransitionError, RequestProposalService
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ def statuses(service):
 
 
 def test_accept_sends_a_signed_session_then_marks_accepted(service):
-    with patch("request_proposal_service.requests.post", return_value=Mock(status_code=201)) as post:
+    with patch("student_request_svc.request_proposal_service.requests.post", return_value=Mock(status_code=201)) as post:
         service.session_accepted("r1", "p1", "t1")
 
     body = post.call_args.kwargs["data"]
@@ -58,7 +58,7 @@ def test_accept_sends_a_signed_session_then_marks_accepted(service):
     {"side_effect": requests.ConnectionError()},
 ])
 def test_failed_session_leaves_statuses_pending(service, outcome):
-    with patch("request_proposal_service.requests.post", **outcome), \
+    with patch("student_request_svc.request_proposal_service.requests.post", **outcome), \
             pytest.raises(ProposalTransitionError) as error:
         service.session_accepted("r1", "p1", "t1")
 
