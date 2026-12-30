@@ -85,6 +85,25 @@ def my_requests():
         module_error=module_error,
     )
 
+
+@bp.get("/<request_id>/proposals")
+@login_required
+def request_proposals(request_id):
+    if "student" not in g.user.get("roles", []):
+        abort(403)
+    try:
+        response = student_requests_request("GET", f"/proposals/{quote(request_id, safe='')}")
+        if response.status_code == 404:
+            abort(404)
+        response.raise_for_status()
+        proposals = response.json()
+        if not isinstance(proposals, list):
+            raise ValueError("Invalid proposal list")
+        return proposals
+    except (requests.RequestException, ValueError) as error:
+        current_app.logger.warning("Request proposal lookup failed (%s)", type(error).__name__)
+        abort(503)
+
 @bp.route("/create_request", methods=['POST'])
 @login_required
 def create_request():
@@ -214,7 +233,34 @@ def get_my_proposals():
     try:
         response = student_requests_request("GET", f"/proposals/me")
         response.raise_for_status()
-        return response.json()
+        data =  response.json()
+        # for each proposal, use the request ID to fetch additional request details
+        for proposal in data:
+            request_id = proposal.get("requestId")
+            if request_id:
+                try:
+                    request_response = student_requests_request("GET", f"/requests/get_request/{quote(request_id, safe='')}")
+                    request_response.raise_for_status()
+                    proposal["requestDetails"] = request_response.json()
+                except (requests.RequestException, ValueError):
+                    current_app.logger.warning("Failed to get request details for request: %s", request_id)
+        return data
     except (requests.RequestException, ValueError):
         current_app.logger.warning("Failed to get proposals for user: %s", g.user["id"])
         return []
+
+
+@bp.route("/requests/proposals/withdraw/<proposal_id>", methods=["POST"])
+@login_required
+def withdraw_proposal(proposal_id):
+    try:
+        response = student_requests_request("POST", "/proposals/withdraw_proposal", {"proposalId": proposal_id})
+        if response.status_code == 200:
+            flash("Proposal withdrawn successfully.", "success")
+        else:
+            response.raise_for_status()
+            flash("Failed to withdraw proposal.", "danger")
+    except (requests.RequestException, ValueError) as e:
+        current_app.logger.warning("Failed to withdraw proposal: %s. %s", proposal_id, str(e))
+        flash("Failed to withdraw proposal.", "danger")
+    return redirect(url_for('dashboard.dashboard'))

@@ -219,6 +219,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
         return card;
     }
+    globalThis.createDashboardTutorCard = tutorCard;
 
     // Add event listeners to module buttons to fetch and display tutors for the selected module
     moduleButtons.forEach(button => {
