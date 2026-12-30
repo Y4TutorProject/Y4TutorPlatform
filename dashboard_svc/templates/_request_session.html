@@ -1,6 +1,7 @@
 {# Opened by openSessionRequest() in session_request.js. Needs sessions.css on the page. #}
 <dialog id="request-dialog" class="request-dialog" aria-labelledby="request-title">
   <form id="request-form" method="dialog" data-csrf="{{ csrf_token() }}">
+    <input type="hidden" name="type" value="direct">
     <h2 id="request-title">Request a session</h2>
     <p>Your tutor sets the price when they accept. The session is booked once you pay.</p>
     {# The amounts are shown before paying, by feeTerms() in sessions.js, once the tutor sets the price. #}

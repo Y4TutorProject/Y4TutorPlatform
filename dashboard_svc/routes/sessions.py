@@ -106,28 +106,28 @@ def modules_with_tutor(tutor_id):
         return _lms_unavailable(error)
 
 
-@bp.post("/proposals")
-@login_required
-def request_session():
-    """Ask a tutor for a session in one of the student's modules."""
-    data = _json_body()
-    tutor_id, module_id = data.get("tutorId"), data.get("moduleId")
-    if not isinstance(tutor_id, str) or not isinstance(module_id, str):
-        return {"error": "Choose a tutor and module."}, 400
-    try:
-        modules = _student_modules()
-        if module_id not in modules or not _is_tutor_for(tutor_id, module_id):
-            return {"error": "This person is not a tutor for that module."}, 400
-    except LMS_ERRORS as error:
-        return _lms_unavailable(error)
-    return _call(sessions_request, "POST", "/proposals", {
-        "tutorId": tutor_id,
-        "studentId": g.user["id"],
-        "moduleId": module_id,
-        "moduleName": modules[module_id],
-        "startTime": data.get("startTime"),
-        "endTime": data.get("endTime"),
-    })
+# @bp.post("/proposals")
+# @login_required
+# def request_session():
+#     """Ask a tutor for a session in one of the student's modules."""
+#     data = _json_body()
+#     tutor_id, module_id = data.get("tutorId"), data.get("moduleId")
+#     if not isinstance(tutor_id, str) or not isinstance(module_id, str):
+#         return {"error": "Choose a tutor and module."}, 400
+#     try:
+#         modules = _student_modules()
+#         if module_id not in modules or not _is_tutor_for(tutor_id, module_id):
+#             return {"error": "This person is not a tutor for that module."}, 400
+#     except LMS_ERRORS as error:
+#         return _lms_unavailable(error)
+#     return _call(sessions_request, "POST", "/proposals", {
+#         "tutorId": tutor_id,
+#         "studentId": g.user["id"],
+#         "moduleId": module_id,
+#         "moduleName": modules[module_id],
+#         "startTime": data.get("startTime"),
+#         "endTime": data.get("endTime"),
+#     })
 
 
 @bp.post("/proposals/<proposal_id>/accept")

@@ -11,12 +11,6 @@
     </div>
     {% if modules %}
     <ul class="module-list">
-          <!-- direct request for this tutor & requested session from student proposal -->
-      <button type="button" class="request-module-btn"
-          data-url="{{ url_for('tutor_requests.get_requests_for_module', module_id=module.module_id) }}" aria-pressed="false">
-          <span class="module-icon" aria-hidden="true">{{ loop.index }}</span>
-          <span class="module-name">Your requests</span>
-        </button>
       {% for module in modules %}
       <li>
         <button type="button" class="request-module-btn"
@@ -43,6 +37,10 @@
       <div class="tutor-state">
         <p>Select a module to view its requests.</p>
       </div>
+    </div>
+    <!-- if they select the  -->
+    <div>
+
     </div>
   </section>
 </div>

@@ -42,6 +42,7 @@
           <h2 class="h5 mb-0">{{ module_names.get(tutoring_request.moduleId) or 'Module name unavailable' }}</h2>
           <button type="button" class="btn btn-outline-primary view-request-proposals"
             data-url="{{ url_for('tutor_requests.request_proposals', request_id=tutoring_request.id) if tutoring_request.id else '' }}"
+            data-request-id="{{ tutoring_request.id or '' }}"
             data-module-id="{{ tutoring_request.moduleId or '' }}"
             data-module-name="{{ module_names.get(tutoring_request.moduleId) or 'Module name unavailable' }}"
             aria-controls="request-proposals" aria-expanded="false">View {{ tutoring_request.proposalCount or 0 }} proposals</button>
@@ -72,7 +73,8 @@
   </li>
   {% endfor %}
 </ul>
-<section id="request-proposals" class="tutor-section mt-4" aria-labelledby="request-proposals-title" hidden>
+<section id="request-proposals" class="tutor-section mt-4" aria-labelledby="request-proposals-title"
+  data-session-url="{{ url_for('tutor_requests.request_session') }}" data-csrf="{{ csrf_token() }}" hidden>
   <div class="tutor-heading">
     <h2 id="request-proposals-title">Proposals</h2>
     <p id="request-proposals-module"></p>
@@ -204,6 +206,5 @@
   document.getElementById("close-request-modal").addEventListener("click", () => requestModal.close());
   document.getElementById("cancel-request-modal").addEventListener("click", () => requestModal.close());
 </script>
-{% include "_request_session.html" %}
 <script src="{{ url_for('static', filename='request_proposals.js') }}" defer></script>
 {% endblock %}

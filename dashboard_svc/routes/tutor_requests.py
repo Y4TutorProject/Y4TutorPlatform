@@ -3,12 +3,13 @@
 from urllib.error import HTTPError
 from urllib.parse import quote
 
-from flask import Blueprint, request, current_app, render_template, g, url_for, redirect, abort, flash
+from flask import Blueprint, request, current_app, render_template, g, url_for, redirect, abort, flash, jsonify
 import requests
 from users_client import login_required
 from .sessions import LMS_ERRORS, _student_modules, module_tutor_ids
 from notification_handler import send_create_request_notification, send_proposal_created_notification
 from student_requests_client import student_requests_request
+
 
 
 # requests here should be prefixed with /requests
@@ -263,4 +264,85 @@ def withdraw_proposal(proposal_id):
     except (requests.RequestException, ValueError) as e:
         current_app.logger.warning("Failed to withdraw proposal: %s. %s", proposal_id, str(e))
         flash("Failed to withdraw proposal.", "danger")
+    return redirect(url_for('dashboard.dashboard'))
+
+@bp.route("/request_session", methods=["POST"])
+@login_required
+def request_session():
+    """ student requests a tutoring session, either directly or via a proposal. Expects form data with type, request_id, proposal_id, and details. Returns a redirect to the dashboard with a flash message indicating success or failure. """
+    try:
+        session_type = request.form.get("type")
+        tutor_id = request.form.get("tutorId")
+        startTime = request.form.get("startTime")
+        endTime = request.form.get("endTime")
+        request_id = request.form.get("request_id")
+        proposal_id = request.form.get("proposal_id")
+        details = {
+            "startTime": startTime,
+            "endTime": endTime
+        }
+        body = {
+            "studentId": g.user.get("id"),
+            "type": session_type,
+            "tutorId": tutor_id,
+            "request_id": request_id,
+            "proposal_id": proposal_id,
+            "details": details
+        }
+        current_app.logger.info("Requesting session with details: %s", body)
+
+        response = student_requests_request("POST", "/requests/sessions/request_session", body)
+        if response.status_code == 201:
+            current_app.logger.info("Session requested successfully for tutor: %s", tutor_id)
+            flash("Session requested successfully. The tutor will be notified.", "success")
+        else:
+            current_app.logger.warning("Failed to request session for tutor: %s", tutor_id)
+            response.raise_for_status()
+            flash("Failed to request session.", "danger")
+    except (requests.RequestException, ValueError) as e:
+        current_app.logger.warning("Failed to request session: %s. %s", request_id, str(e))
+        flash("Failed to request session.", "danger")
+    return redirect(url_for('tutor_requests.my_requests'))
+
+@bp.route("/session_requests/", defaults={'status': None}, methods=["GET"])
+@bp.route("/session_requests/<status>", methods=["GET"])
+@login_required
+def session_requests(status):
+    try:
+        url = "/requests/sessions/tutor_session_requests/"
+        if status:
+            url += status
+        response = student_requests_request("GET", url)
+        if response.status_code == 200:
+            session_requests = response.json()
+            return jsonify(session_requests), 200
+        else:
+            response.raise_for_status()
+            return jsonify({"error": "Failed to fetch session requests."}), 500
+    except (requests.RequestException, ValueError) as e:
+        current_app.logger.warning("Failed to fetch session requests: %s", str(e))
+        return jsonify({"error": "Failed to fetch session requests."}), 500
+
+@bp.route("/accept_session", methods=["POST"])
+@login_required
+def accept_session():
+    try:
+        if "tutor" not in g.user.get("roles", []):
+            flash("Only tutors can accept sessions.", "danger")
+            return redirect(url_for('tutor_requests.dashboard'))
+        request_id = request.form.get("request_id")
+        proposal_id = request.form.get("proposal_id")
+        body = {
+            "request_id": request_id,
+            "proposal_id": proposal_id
+        }
+        response = student_requests_request("POST", "/requests/sessions/accept_session", body)
+        if response.status_code == 200:
+            flash("Session accepted successfully.", "success")
+        else:
+            response.raise_for_status()
+            flash("Failed to accept session.", "danger")
+    except (requests.RequestException, ValueError) as e:
+        current_app.logger.warning("Failed to accept session: %s", str(e))
+        flash("Failed to accept session.", "danger")
     return redirect(url_for('dashboard.dashboard'))

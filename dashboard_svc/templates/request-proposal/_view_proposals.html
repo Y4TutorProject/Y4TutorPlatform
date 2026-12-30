@@ -2,6 +2,7 @@
 <section aria-labelledby="proposals-title"
 data-proposal-fetch-url="{{ url_for('tutor_requests.get_my_proposals') }}"
 data-proposal-withdraw-url="{{ url_for('tutor_requests.withdraw_proposal', proposal_id='__proposal_id__') }}"
+data-proposal-accept-url="{{ url_for('tutor_requests.accept_session') }}"
 data-csrf="{{ csrf_token() }}"
 >
   <div class="tutor-heading">
@@ -9,6 +10,11 @@ data-csrf="{{ csrf_token() }}"
       <h2 id="proposals-title">Your proposals</h2>
       
     </div>
+  </div>
+  <div class="view-toggle" role="group" aria-label="Filter proposals by status">
+    <button type="button" data-proposal-status="Pending" aria-controls="proposal-results" aria-pressed="true">Pending</button>
+    <button type="button" data-proposal-status="Pending_Confirmation" aria-controls="proposal-results" aria-pressed="false">Pending Confirmation</button>
+    <button type="button" data-proposal-status="Withdrawn" aria-controls="proposal-results" aria-pressed="false">Withdrawn</button>
   </div>
   <div id="proposal-results" class="proposal-list" aria-live="polite" aria-busy="true">Loading proposals...</div>
   <script src="{{ url_for('static', filename='view_proposals.js') }}" defer></script>
