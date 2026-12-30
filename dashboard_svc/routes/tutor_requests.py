@@ -340,8 +340,12 @@ def accept_session():
         if response.status_code == 200:
             flash("Session accepted successfully.", "success")
         else:
-            response.raise_for_status()
-            flash("Failed to accept session.", "danger")
+            try:
+                reason = response.json().get("error", "")
+            except (ValueError, AttributeError):
+                reason = ""
+            current_app.logger.warning("Failed to accept session (%s): %s", response.status_code, reason)
+            flash(f"Failed to accept session. {reason}".strip(), "danger")
     except (requests.RequestException, ValueError) as e:
         current_app.logger.warning("Failed to accept session: %s", str(e))
         flash("Failed to accept session.", "danger")
