@@ -8,11 +8,13 @@ From Docker containers use `http://payments_svc:5000`. From the host machine use
 
 ## How a payment works
 
-1. A student [requests a session](sessions.md#requests) and the tutor accepts at a price.
+1. The student selects an offer in the [student request service](student-requests.md).
    When the student pays, the dashboard calls `/checkouts` for the address of Stripe's page.
 2. Stripe's webhook marks the payment as paid. The page the student returns to is not
    proof of payment.
-3. `payments_worker` asks the sessions service to book the session, then holds the money.
+3. `payments_worker` expects the request service to have created the session in
+   `sessions_svc`. It confirms that the session exists, then holds the money. It does
+   not create the session; if it has not arrived yet, the payment is refunded.
 
 ```mermaid
 stateDiagram-v2

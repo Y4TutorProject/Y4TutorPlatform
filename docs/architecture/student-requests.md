@@ -38,6 +38,8 @@ access; an unavailable LMS or request service returns `503`.
 | `POST` | `/requests` | Creates a student's own request and returns it with `201` |
 | `GET` | `/requests/<student_id>` | Lists the student's own requests, or the requests for the tutor's signed module scope |
 | `PUT` | `/requests/<request_id>` | Updates an owned, editable request and returns it with `200` |
+| `POST` | `/proposals/<proposal_id>/select` | Selects a pending proposal for an owned request; rejects other pending proposals |
+| `POST` | `/proposals/<proposal_id>/decline` | Lets the selected tutor decline, reopening the request and restoring proposals rejected by that selection |
 
 Every call requires `X-Request-Context` and `X-Dashboard-Signature`. The
 dashboard sets the context from the verified user: `user_id`, `college_id`,
@@ -87,6 +89,12 @@ The service reads `MONGO_URI` and `MONGO_DB_NAME` (default
 `requests` collection has a unique index on `id`; the `proposals` collection
 has unique indexes on `id` and on `(requestId, tutorId)`. Each list result
 includes a count of the proposals stored for that request.
+
+Proposal creation, selection and decline require MongoDB transactions. The
+Compose configuration runs `student_request_db` as a single-node replica set.
+Selection and decline currently update proposal state only; they are not yet
+connected to session requests, payments or notifications.
+Back up existing request data before deploying the replica-set change.
 
 Possible future work:
 

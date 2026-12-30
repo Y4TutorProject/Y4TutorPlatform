@@ -205,7 +205,7 @@ admin's own session. See the
 [rules](users.md#restricting-accounts). If it refuses or fails, the ticket is not changed.
 
 For a ban or tutor removal, the service then asks the
-[sessions service](sessions.md#suspended-banned-and-removed-people) to cancel
+[sessions service](sessions.md) to cancel
 sessions that have not started. The other person in each one sees a notice with
 the time and who it was with, but not why. The ticket's `resolution` has the number
 of `cancelledSessions`. If cancelling fails, the account stays changed, the ticket
