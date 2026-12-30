@@ -18,7 +18,9 @@ class Element {
     replaceChildren(...children) { this.children = []; this.append(...children); }
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
     setAttribute(name, value) { this.attributes[name] = value; }
+    getAttribute(name) { return this.attributes[name]; }
     addEventListener(name, callback) { this[name] = callback; }
+    scrollIntoView() {}
     querySelector(selector) { return selector === ".module-name" ? this.name : null; }
     get childElementCount() { return this.children.length; }
 }
@@ -44,6 +46,44 @@ function dashboard(fetch, csrf = "page-token") {
     vm.runInNewContext(code, { document, fetch, console: { error() {} } });
     return { buttons, results, selected };
 }
+
+test("request proposals show only proposing tutors using dashboard cards", async () => {
+    const button = new Element("button");
+    button.dataset = { url: "/requests/r1/proposals", moduleId: "m1", moduleName: "Maths" };
+    const panel = new Element("section");
+    const results = new Element("div");
+    const label = new Element("p");
+    const cards = [];
+    const document = {
+        addEventListener: (_, callback) => callback(),
+        querySelectorAll: () => [button],
+        getElementById: id => ({
+            "request-proposals": panel, "request-proposals-results": results,
+            "request-proposals-module": label,
+        })[id],
+        createElement: tag => new Element(tag),
+    };
+    const fetch = async url => ({
+        ok: true,
+        json: async () => url === "/requests/r1/proposals"
+            ? [{ tutorId: "t1", status: "Pending" }]
+            : { tutors: [{ id: "t1", username: "Tutor" }, { id: "t2" }] },
+    });
+    const code = fs.readFileSync(path.join(__dirname, "..", "frontend_shared", "static", "request_proposals.js"), "utf8");
+    vm.runInNewContext(code, {
+        document, fetch, console, createDashboardTutorCard: (tutor, module) => {
+            cards.push({ tutor, module });
+            return new Element("article");
+        },
+    });
+    await button.click();
+    assert.equal(cards.length, 1);
+    assert.equal(cards[0].tutor.id, "t1");
+    assert.equal(cards[0].module.id, "m1");
+    assert.equal(results.children[0].children[0].children[0].textContent, "Proposal status: Pending");
+    assert.equal(button.getAttribute("aria-expanded"), "true");
+    assert.equal(results.getAttribute("aria-busy"), "false");
+});
 
 test("renders tutor cards and preference pills", async () => {
     const ui = dashboard(async url => {

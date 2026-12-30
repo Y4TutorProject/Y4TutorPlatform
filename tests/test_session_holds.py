@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from sessions_svc import worker
 from tests.test_sessions_svc import (  # noqa: F401  (fixtures)
-    MODERATION_SECRET, accounts, book, client, dao, make_client, signed_get, signed_post, start_in_the_past, waiting_events,
+    MODERATION_SECRET, book, client, dao, make_client, signed_get, signed_post, start_in_the_past, waiting_events,
 )
 
 LATER = {"startTime": "2999-12-05T10:00:00+00:00", "endTime": "2999-12-05T11:00:00+00:00"}

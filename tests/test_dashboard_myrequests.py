@@ -22,6 +22,7 @@ def render_requests():
     app.add_url_rule("/requests/create_request", endpoint="tutor_requests.create_request", view_func=lambda: "")
     app.add_url_rule("/requests/update_request", endpoint="tutor_requests.update_request", view_func=lambda: "")
     app.add_url_rule("/requests/delete_request", endpoint="tutor_requests.delete_request", view_func=lambda: "")
+    app.add_url_rule("/requests/<request_id>/proposals", endpoint="tutor_requests.request_proposals", view_func=lambda request_id: "")
     app.jinja_env.globals["csrf_token"] = lambda: "test-token"
 
     def render(requests, module_names=None):
@@ -59,6 +60,8 @@ def test_request_cards_show_relevant_details(render_requests):
     assert 'data-request-id="request-id"' in html
     assert 'data-delete-url="/requests/delete_request"' in html
     assert 'data-module-id="module-id"' in html
+    assert 'data-url="/requests/request-id/proposals"' in html
+    assert 'id="request-proposals"' in html
     assert "proposal-id" not in html
 
 
@@ -200,6 +203,28 @@ class ServiceResponse:
 
     def raise_for_status(self):
         pass
+
+
+def test_request_proposals_are_proxied_for_student(signed_in, monkeypatch):
+    calls = []
+
+    def service(method, path):
+        calls.append((method, path))
+        return ServiceResponse(200, [{"id": "proposal-1", "tutorId": "tutor-1"}])
+
+    monkeypatch.setattr("routes.tutor_requests.student_requests_request", service)
+    response = signed_in.get("/requests/request-1/proposals")
+    assert response.status_code == 200
+    assert response.json == [{"id": "proposal-1", "tutorId": "tutor-1"}]
+    assert calls == [("GET", "/proposals/request-1")]
+
+
+def test_request_proposals_do_not_expose_another_students_request(signed_in, monkeypatch):
+    monkeypatch.setattr(
+        "routes.tutor_requests.student_requests_request",
+        lambda *args: ServiceResponse(404, {}),
+    )
+    assert signed_in.get("/requests/other/proposals").status_code == 404
 
 
 def test_create_request_saves_and_notifies_despite_notification_failure(signed_in, monkeypatch):
