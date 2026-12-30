@@ -51,10 +51,37 @@ document.addEventListener("DOMContentLoaded", () => {
             proposals.forEach(proposal => {
                 const tutor = tutors.get(proposal.tutorId);
                 let card;
+                const actionStatus = document.createElement("p");
+                actionStatus.setAttribute("role", "status");
                 if (tutor) {
                     card = globalThis.createDashboardTutorCard(tutor, {
                         id: button.dataset.moduleId,
                         name: button.dataset.moduleName,
+                    }, event => {
+                        if (!panel.dataset.sessionUrl || !button.dataset.requestId || !proposal.id) {
+                            actionStatus.textContent = "Cannot request this session: request details are missing.";
+                            return;
+                        }
+                        const form = document.createElement("form");
+                        form.method = "POST";
+                        form.action = panel.dataset.sessionUrl;
+                        form.hidden = true;
+                        Object.entries({
+                            csrf_token: panel.dataset.csrf,
+                            type: "proposal",
+                            request_id: button.dataset.requestId,
+                            proposal_id: proposal.id,
+                            tutorId: proposal.tutorId,
+                        }).forEach(([name, value]) => {
+                            const input = document.createElement("input");
+                            input.type = "hidden";
+                            input.name = name;
+                            input.value = value;
+                            form.append(input);
+                        });
+                        document.body.append(form);
+                        event.currentTarget.disabled = true;
+                        form.submit();
                     });
                 } else {
                     card = document.createElement("article");
@@ -65,7 +92,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
                 const status = document.createElement("p");
                 status.textContent = `Proposal status: ${proposal.status || "Unavailable"}`;
-                card.append(status);
+                card.append(status, actionStatus);
                 grid.append(card);
             });
             results.replaceChildren(grid);

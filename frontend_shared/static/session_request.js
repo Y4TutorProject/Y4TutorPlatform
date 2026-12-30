@@ -4,10 +4,11 @@
 let requestingTutor = null;
 
 /** Open the dialog for a tutor ({id, name}) and the modules ([{id, name}]) to choose from. */
-function openSessionRequest(tutor, modules) {
+function openSessionRequest(tutor, modules, type = "direct") {
   requestingTutor = tutor;
   const form = document.getElementById("request-form");
   form.reset();
+  form.elements.namedItem("type").value = type;
   document.getElementById("request-title").textContent = `Request a session with ${tutor.name}`;
   document.getElementById("request-status").textContent = "";
   document.getElementById("request-module").replaceChildren(...modules.map(module => {
@@ -30,10 +31,11 @@ document.getElementById("request-form").addEventListener("submit", async event =
   button.disabled = true;
   status.textContent = "";
   try {
-    await requestJSON("/api/dashboard/proposals", {
+    await requestJSON("/api/dashboard/requests/request_session", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRFToken": form.dataset.csrf },
       body: JSON.stringify({
+        type: field("type"),
         tutorId: requestingTutor.id,
         moduleId: field("moduleId"),
         startTime: start.toISOString(),
