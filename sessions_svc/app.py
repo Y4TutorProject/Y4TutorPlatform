@@ -98,9 +98,9 @@ def create_app(config=None, dao=None):
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
             return jsonify({"error": "Expected a JSON object"}), 400
-        fields = ("id", "tutorId", "studentId", "moduleId")
+        fields = ("id", "request_id", "tutorId", "studentId", "moduleId")
         if not all(isinstance(data.get(field), str) and data[field].strip() for field in fields):
-            return jsonify({"error": "id, tutorId, studentId and moduleId are required"}), 400
+            return jsonify({"error": "id, request_id, tutorId, studentId and moduleId are required"}), 400
         if data["tutorId"] == data["studentId"]:
             return jsonify({"error": "A session must have two different participants"}), 400
         start, end = _utc_time(data.get("startTime")), _utc_time(data.get("endTime"))
@@ -117,6 +117,7 @@ def create_app(config=None, dao=None):
 
         session = Session({
             **{field: data[field] for field in fields},
+            "request_id": data["request_id"],
             "startTime": start,
             "endTime": end,
             "price": price,
