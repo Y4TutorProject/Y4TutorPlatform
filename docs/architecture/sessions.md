@@ -14,11 +14,17 @@ From Docker containers use `http://sessions_svc:5000`. From the host machine use
 The request/proposal owner creates a session after its own workflow decides a
 session should exist, then sends the full record to `POST /internal/sessions`.
 The call is signed with `STUDENT_REQUESTS_SHARED_SECRET` in
-`X-Student-Requests-Signature`. Required fields are `id`, `tutorId`, `studentId`,
-`moduleId`, `startTime`, `endTime`, and `price` (whole cents). The service
+`X-Student-Requests-Signature`. Required fields are `id`, `request_id`,
+`tutorId`, `studentId`, `moduleId`, `startTime`, `endTime`, and `price` (whole
+cents). The service
 normalizes timestamps to UTC, requires a future start, a duration of at most
 eight hours, and a price from €0.50 to €1,000. It always stores the initial
 status as `booked`, regardless of a supplied status.
+
+For proposal requests, `student_request_svc` creates the session when the tutor
+accepts. It uses the proposal ID as the session ID, reads `preferredTime` as
+Irish time, books 60 minutes, and charges the student's budget (€20 if none).
+The request and proposal become `Accepted` only after the session is saved.
 
 The session ID is unique. Repeating the create call with the same ID returns
 the existing session (`200`) without reapplying changes or queueing another
