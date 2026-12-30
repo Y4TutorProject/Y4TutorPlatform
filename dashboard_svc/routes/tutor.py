@@ -6,11 +6,9 @@ from clean_text import clean_deep
 from users_client import login_required, open_upstream, upstream_request
 
 
-
-
 def render_tutor_dashboard(user, can_manage_college):
     modules = get_modules_for_tutor(user["id"])
-    current_app.logger.info("Rendering tutor dashboard for user: %s. [modules: %s]", user["id"], modules)
+    current_app.logger.info("Rendering tutor dashboard")
     return render_template(
         "tutor_dashboard.html",
         role="tutor",

@@ -25,6 +25,27 @@
       element("p", "mt-3", request.description || "No description provided.")
     );
 
+    const proposeButton = element("button", "btn btn-primary mt-3", "Propose");
+    proposeButton.type = "button";
+    const proposalStatus = element("p", "session-status");
+    proposalStatus.setAttribute("role", "status");
+    proposeButton.addEventListener("click", () => {
+      if (typeof request.id !== "string" || !request.id.trim()) {
+        proposalStatus.textContent = "Cannot propose: the request ID is missing.";
+        return;
+      }
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = viewRequests.dataset.proposeUrl.replace("__request_id__", encodeURIComponent(request.id));
+      const csrf = document.createElement("input");
+      csrf.type = "hidden";
+      csrf.name = "csrf_token";
+      csrf.value = viewRequests.dataset.csrf;
+      form.append(csrf);
+      document.body.append(form);
+      proposeButton.disabled = true;
+      form.submit();
+    });
     const details = element("dl", "row mb-0");
     const budget = typeof request.budget === "number" && Number.isFinite(request.budget)
       ? `€${request.budget.toFixed(2)}` : "Not specified";
@@ -37,7 +58,7 @@
     ].forEach(([label, value]) => {
       details.append(element("dt", "col-sm-5", label), element("dd", "col-sm-7", value));
     });
-    card.append(details);
+    card.append(details, proposeButton, proposalStatus);
     return card;
   }
 

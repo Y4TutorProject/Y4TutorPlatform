@@ -50,14 +50,17 @@ def send_notification(notification_type):
         return jsonify(error="recipient_id is required."), 400
     if not isinstance(recipient_role, str) or not recipient_role.strip():
         return jsonify(error="recipient_role is required."), 400
-
     service = current_app.extensions["notification_service"]
+    recipient_email = data.get("recipient_email")
+    if recipient_email is None:
+        recipient_email = service.email_lookup(recipient_id)
+
     try:
         notification = service.send_notification(
             notification_type=notification_type,
             recipient_id=recipient_id,
             recipient_role=recipient_role,
-            recipient_email=data.get("recipient_email"),
+            recipient_email=recipient_email,
             actor_id=data.get("actor_id"),
             payload=data.get("payload"),
         )

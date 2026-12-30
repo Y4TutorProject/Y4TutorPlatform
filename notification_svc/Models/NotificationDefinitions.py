@@ -63,9 +63,10 @@ NOTIFICATION_DEFINITIONS = {
     ),
     NotificationType.TUTORING_REQUEST_PROPOSAL: NotificationDefinition(
         "Tutoring proposal received",
-        "{tutor_name} proposed a tutoring session for {module_name} on "
-        "{session_date} at {session_time}.",
+        "{tutor_name} proposed a tutoring session for your request {request_id}. View proposal here: {link}",
         frozenset({"student", "tutor"}),
+        link="/requests/{request_id}",
+        email=True,
     ),
     NotificationType.TUTORING_REQUEST_PROPOSAL_ACCEPTED: NotificationDefinition(
         "Tutoring proposal accepted",

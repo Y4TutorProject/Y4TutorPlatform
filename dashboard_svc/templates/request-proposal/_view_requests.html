@@ -1,6 +1,8 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='student_dashboard.css') }}?v=5">
 
-<div class="dashboard-layout" id="view-requests">
+<div class="dashboard-layout" id="view-requests"
+  data-propose-url="{{ url_for('tutor_requests.create_proposal', request_id='__request_id__') }}"
+  data-csrf="{{ csrf_token() }}">
   <aside class="module-sidebar" aria-labelledby="request-modules-title">
     <div class="sidebar-heading">
       <h2 id="request-modules-title">Your modules</h2>

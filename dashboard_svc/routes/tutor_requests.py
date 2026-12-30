@@ -7,8 +7,9 @@ from flask import Blueprint, request, current_app, render_template, g, url_for, 
 import requests
 from users_client import login_required
 from .sessions import LMS_ERRORS, _student_modules, module_tutor_ids
-from notification_handler import send_create_request_notification
+from notification_handler import send_create_request_notification, send_proposal_created_notification
 from student_requests_client import student_requests_request
+
 
 # requests here should be prefixed with /requests
 bp = Blueprint('tutor_requests', __name__, url_prefix='/requests')
@@ -161,7 +162,7 @@ def delete_request():
         flash("Failed to delete request. Try again later!", "danger")
     return redirect(url_for('tutor_requests.my_requests'))
 
-
+                                                             
 @bp.route("/requests/module/<module_id>")
 @login_required
 def get_requests_for_module(module_id):
@@ -172,4 +173,48 @@ def get_requests_for_module(module_id):
     except (requests.RequestException, ValueError):
         current_app.logger.warning("Failed to get requests for module: %s", module_id)
         return []
-    
+
+
+
+@bp.route("/requests/<request_id>/propose", methods=['POST'])
+@login_required
+def create_proposal(request_id):
+    try:
+        response = student_requests_request(
+            "POST", f"/proposals/create_proposal", {"requestId": request_id}
+        )
+        if response.status_code == 404:
+            flash("Request not found.", "warning")
+        elif response.status_code == 200:
+            flash("Request is not available.", "warning")
+        elif response.status_code == 403:
+            flash("Invalid permission.", "danger")
+        elif response.status_code == 201:
+            # get the requester's id and send a notification
+            request_response = student_requests_request("GET", f"/requests/get_request/{quote(request_id, safe='')}")
+            request_response.raise_for_status()
+            request_data = request_response.json()
+            current_app.logger.info("Retrieved request data: %s", request_data)
+            recipient_id = request_data.get("studentId")
+            send_proposal_created_notification(request_id, g.user["id"], g.user.get("username"), recipient_id)
+            flash("Proposal created successfully.", "success")
+        else:
+            response.raise_for_status()
+            current_app.logger.warning("Failed to create proposal for request: %s - %s : %s", request_id, response.status_code if response else "No response", response.text if response else "No response")
+            flash("Failed to create proposal.", "danger")
+    except (requests.RequestException, ValueError) as e:
+        current_app.logger.warning("Failed to create proposal for request: %s. %s", request_id, str(e))
+        flash("Failed to create proposal.", "danger")
+    return redirect(url_for('dashboard.dashboard'))
+
+
+@bp.route("/requests/proposals/me")
+@login_required
+def get_my_proposals():
+    try:
+        response = student_requests_request("GET", f"/proposals/me")
+        response.raise_for_status()
+        return response.json()
+    except (requests.RequestException, ValueError):
+        current_app.logger.warning("Failed to get proposals for user: %s", g.user["id"])
+        return []

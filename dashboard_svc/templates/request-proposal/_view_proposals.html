@@ -1,0 +1,14 @@
+
+<section aria-labelledby="proposals-title"
+data-proposal-fetch-url="{{ url_for('tutor_requests.get_my_proposals')}}"
+>
+  <div class="tutor-heading">
+    <div>
+      <h2 id="proposals-title">Your proposals</h2>
+      <p>Keep track of proposals you've sent to students.</p>
+    </div>
+  </div>
+  <div id="proposal-results" class="proposal-list" aria-live="polite" aria-busy="true">Loading proposals...</div>
+  <script src="{{ url_for('static', filename='view_proposals.js') }}" defer></script>
+    
+</section>

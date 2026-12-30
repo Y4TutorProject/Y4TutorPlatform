@@ -37,6 +37,9 @@ class MongoProposalsDAO:
     def get_proposal_by_id(self, id):
         return self.collection.find_one({"id": id}, {"_id": 0})
 
+    def get_proposals_by_tutor_id(self, tutorId):
+        return list(self.collection.find({"tutorId": tutorId}, {"_id": 0}))
+
     def update_proposal(self, id, update_fields):
         return self.collection.update_one({"id": id}, {"$set": update_fields})
 
