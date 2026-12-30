@@ -528,6 +528,7 @@ and completing proposal workflows remain future work.
 **Trade-off:** Adds a shared secret to manage and rotate, but simplifies verification and keeps the service secure without complex authentication flows.
 
 ## 044 - Handle proposal transition errors in student request service
+
 **Date:** 2026-12-29
 
 **Decision:** The student_request_svc will handle errors that occur during proposal transitions by logging the error, notifying the relevant parties, and ensuring the system remains in a consistent state. The service will not automatically retry failed transitions but will provide mechanisms for manual intervention and retry.
