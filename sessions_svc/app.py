@@ -1,19 +1,16 @@
 import hashlib
 import hmac
 import os
-import uuid
 from datetime import datetime, timedelta, timezone
 
 from flask import Flask, jsonify, request
 
-from sessions_svc.accounts_client import AccountsUnavailable, get_restrictions
 from sessions_svc.events_client import (
     SESSION_BOOKED, SESSION_CANCELLED, SESSION_COMPLETED, SESSION_REPRICED, events_to_send,
 )
 from sessions_svc.models.Session import Session
 from sessions_svc.objects.SessionStatus import SessionStatus
 
-PROPOSAL_TEXT_FIELDS = ["tutorId", "studentId", "moduleId", "moduleName"]
 MIN_PRICE = 50  # cents; Stripe refuses less
 MAX_PRICE = 100_000
 MAX_LENGTH = timedelta(hours=8)
@@ -31,7 +28,7 @@ def _utc_time(value):
 
 
 def _is_upcoming(session, now):
-    """Whether a session has not started. Times are not checked when booking, so an unreadable one counts."""
+    """Whether a session has not started; treat an unreadable stored time as upcoming."""
     try:
         start = datetime.fromisoformat(session.startTime)
     except (TypeError, ValueError):
@@ -43,11 +40,9 @@ def create_app(config=None, dao=None):
     app = Flask(__name__)
     app.config.from_mapping(
         DASHBOARD_SHARED_SECRET=os.environ.get("DASHBOARD_SHARED_SECRET"),
+        STUDENT_REQUESTS_SHARED_SECRET=os.environ.get("STUDENT_REQUESTS_SHARED_SECRET"),
         # Signs requests from moderation to cancel sessions.
         MODERATION_SHARED_SECRET=os.environ.get("MODERATION_SHARED_SECRET"),
-        # For checking that both people may take part in a new session.
-        USERS_API_URL=os.environ.get("USERS_API_URL"),
-        COLLEGE_SYNC_TOKEN=os.environ.get("COLLEGE_SYNC_TOKEN"),
         EVENTS_SHARED_SECRET=os.environ.get("EVENTS_SHARED_SECRET"),
         REVIEWS_API_URL=os.environ.get("REVIEWS_API_URL"),
         PAYMENTS_API_URL=os.environ.get("PAYMENTS_API_URL"),
@@ -77,10 +72,12 @@ def create_app(config=None, dao=None):
 
     @app.before_request
     def require_signature():
-        """Payments and moderation sign /internal/ requests and the dashboard signs the rest."""
+        """Internal callers and the dashboard sign requests with their respective secrets."""
         if request.endpoint == "health":
             return None
-        if request.path.startswith("/internal/payments/"):
+        if request.path == "/internal/sessions":
+            caller, secret = "Student-Requests", "STUDENT_REQUESTS_SHARED_SECRET"
+        elif request.path.startswith("/internal/payments/"):
             caller, secret = "Payments", "EVENTS_SHARED_SECRET"
         elif request.path.startswith("/internal/"):
             caller, secret = "Moderation", "MODERATION_SHARED_SECRET"
@@ -95,159 +92,58 @@ def create_app(config=None, dao=None):
     def health():
         return jsonify({'status': 'healthy'}), 200
 
-    def _who_is_unavailable(tutor_id, student_id):
-        """"tutor" or "student" if an admin action stops them taking part, or None (YGPT-116)."""
-        tutor = get_restrictions(app.config, tutor_id)
-        if tutor is None or tutor["suspended"] or tutor["tutorRemoved"]:
-            return "tutor"
-        student = get_restrictions(app.config, student_id)
-        if student is None or student["suspended"]:
-            return "student"
-        return None
-
-    def _accounts_unavailable(error):
-        app.logger.warning("Account check failed (%s)", error)
-        return jsonify({"error": "Booking is unavailable right now. Try again soon."}), 503
-
-    def _account_error(proposal, asked_by):
-        """Why this pair cannot have a session, worded for the person asking, or None."""
-        try:
-            unavailable = _who_is_unavailable(proposal["tutorId"], proposal["studentId"])
-        except AccountsUnavailable as error:
-            return _accounts_unavailable(error)
-        if unavailable is None:
-            return None
-        if unavailable == asked_by:
-            return jsonify({"error": "Your account cannot book sessions."}), 403
-        return jsonify({"error": f"This {unavailable} is not available for booking."}), 409
-
-    @app.route('/proposals', methods=['POST'])
-    def create_proposal():
-        """A student asks a tutor for a session. It has no price until the tutor accepts."""
+    @app.route('/internal/sessions', methods=['POST'])
+    def create_session():
+        """Save a session created by student_request_svc. Safe to retry by session ID."""
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
             return jsonify({"error": "Expected a JSON object"}), 400
-        if not all(isinstance(data.get(field), str) and data[field].strip() for field in PROPOSAL_TEXT_FIELDS):
-            return jsonify({"error": "A tutor and module are required."}), 400
+        fields = ("id", "tutorId", "studentId", "moduleId")
+        if not all(isinstance(data.get(field), str) and data[field].strip() for field in fields):
+            return jsonify({"error": "id, tutorId, studentId and moduleId are required"}), 400
         if data["tutorId"] == data["studentId"]:
-            return jsonify({"error": "You cannot request a session with yourself."}), 400
+            return jsonify({"error": "A session must have two different participants"}), 400
         start, end = _utc_time(data.get("startTime")), _utc_time(data.get("endTime"))
         now = datetime.now(timezone.utc)
         if not start or not end:
-            return jsonify({"error": "A start and end time are required."}), 400
+            return jsonify({"error": "A timezone-aware start and end time are required"}), 400
         if datetime.fromisoformat(start) <= now:
-            return jsonify({"error": "The session must start in the future."}), 400
+            return jsonify({"error": "The session must start in the future"}), 400
         if not timedelta(0) < datetime.fromisoformat(end) - datetime.fromisoformat(start) <= MAX_LENGTH:
-            return jsonify({"error": "The session must end after it starts, and last 8 hours at most."}), 400
-
-        proposal = {
-            "id": str(uuid.uuid4()),
-            **{field: data[field] for field in PROPOSAL_TEXT_FIELDS},
-            "startTime": start,
-            "endTime": end,
-            "price": None,
-            "status": "requested",
-            "closedBy": None,
-            "createdAt": now.replace(microsecond=0).isoformat(),
-        }
-        error = _account_error(proposal, "student")
-        if error:
-            return error
-        dao.add_proposal(proposal)
-        return jsonify(proposal), 201
-
-    @app.route('/proposals/<proposal_id>/accept', methods=['POST'])
-    def accept_proposal(proposal_id):
-        """The tutor accepts a request and sets the price. The student then pays to book it."""
-        data = request.get_json(silent=True)
-        data = data if isinstance(data, dict) else {}
-        proposal = dao.get_proposal(proposal_id)
-        if proposal is None:
-            return jsonify({"error": "Session request not found"}), 404
-        if data.get("userId") != proposal["tutorId"]:
-            return jsonify({"error": "You are not the tutor for this session"}), 403
+            return jsonify({"error": "The session must end after it starts and last at most 8 hours"}), 400
         price = data.get("price")
         if type(price) is not int or not MIN_PRICE <= price <= MAX_PRICE:
-            return jsonify({"error": "The price must be between €0.50 and €1,000."}), 400
-        if datetime.fromisoformat(proposal["startTime"]) <= datetime.now(timezone.utc):
-            return jsonify({"error": "This start time has passed."}), 409
-        error = _account_error(proposal, "tutor")
-        if error:
-            return error
-        if not dao.move_proposal(proposal_id, "open", allowed=("requested",), price=price):
-            return jsonify({"error": "This request is no longer waiting for an answer."}), 409
-        return jsonify(dao.get_proposal(proposal_id)), 200
+            return jsonify({"error": "The price must be between €0.50 and €1,000"}), 400
 
-    @app.route('/proposals/<proposal_id>', methods=['GET'])
-    def get_proposal(proposal_id):
-        proposal = dao.get_proposal(proposal_id)
-        if proposal is None:
-            return jsonify({"error": "Session request not found"}), 404
-        return jsonify(proposal), 200
-
-    @app.route('/proposals/<proposal_id>/close', methods=['POST'])
-    def close_proposal(proposal_id):
-        """Either person turns down or takes back a request or offer that has not been paid for."""
-        data = request.get_json(silent=True)
-        user_id = data.get("userId") if isinstance(data, dict) else None
-        proposal = dao.get_proposal(proposal_id)
-        if proposal is None:
-            return jsonify({"error": "Session request not found"}), 404
-        if not user_id or user_id not in (proposal["tutorId"], proposal["studentId"]):
-            return jsonify({"error": "You are not part of this session"}), 403
-        closed_by = "tutor" if user_id == proposal["tutorId"] else "student"
-        if not dao.move_proposal(proposal_id, "closed", allowed=("requested", "open"), closedBy=closed_by):
-            return jsonify({"error": "This request is no longer open."}), 409
-        return jsonify(dao.get_proposal(proposal_id)), 200
+        session = Session({
+            **{field: data[field] for field in fields},
+            "startTime": start,
+            "endTime": end,
+            "price": price,
+            "status": SessionStatus.BOOKED.value,
+        })
+        if not dao.add_session(session, events_to_send(app.config, SESSION_BOOKED)):
+            return jsonify(dao.get_session(session.id).to_dict()), 200
+        return jsonify(dao.get_session(session.id).to_dict()), 201
 
     @app.route('/internal/payments/confirm', methods=['POST'])
-    def confirm_proposal():
-        """Create the session for a proposal that has been paid for.
-
-        Safe to repeat. A 404 or 409 means it cannot be booked, so payments refunds
-        the student. After a 503, payments asks again.
-        """
+    def confirm_session():
+        """Confirm that student_request_svc has already created the paid session."""
         data = request.get_json(silent=True)
-        proposal_id = data.get("proposalId") if isinstance(data, dict) else None
-        if not isinstance(proposal_id, str) or not proposal_id:
+        session_id = data.get("proposalId") if isinstance(data, dict) else None
+        if not isinstance(session_id, str) or not session_id:
             return jsonify({"error": "proposalId is required"}), 400
-        existing = dao.get_session(proposal_id)
-        if existing:
-            return jsonify(existing.to_dict()), 200
-        proposal = dao.get_proposal(proposal_id)
-        if proposal is None:
-            return jsonify({"error": "Session request not found"}), 404
-
-        if proposal["status"] == "open":
-            try:
-                unavailable = _who_is_unavailable(proposal["tutorId"], proposal["studentId"])
-            except AccountsUnavailable as error:
-                return _accounts_unavailable(error)
-            started = datetime.fromisoformat(proposal["startTime"]) <= datetime.now(timezone.utc)
-            if unavailable or started:
-                dao.move_proposal(proposal_id, "failed", allowed=("open",))
-                return jsonify({"error": "This session can no longer be booked."}), 409
-        # "confirmed" without a session means an earlier attempt stopped here.
-        if not dao.move_proposal(proposal_id, "confirmed", allowed=("open", "confirmed")):
-            return jsonify({"error": "This offer is no longer open."}), 409
-
-        session = Session({**proposal, "status": SessionStatus.BOOKED.value})
-        dao.add_session(session, events_to_send(app.config, SESSION_BOOKED))
-        return jsonify(dao.get_session(proposal_id).to_dict()), 201
+        session = dao.get_session(session_id)
+        if session is None:
+            return jsonify({"error": "Session not found"}), 404
+        return jsonify(session.to_dict()), 200
 
     @app.route('/users/<user_id>/sessions', methods=['GET'])
     def list_for_user(user_id):
-        """Every request this person made or received, with the session if it was booked."""
-        proposals = dao.list_proposals(user_id)
-        sessions = dao.get_sessions([proposal["id"] for proposal in proposals])
-        def with_session(proposal):
-            session = sessions.get(proposal["id"])
-            if session is None:
-                return {**proposal, "session": None}
-            # A rescheduled session has new times and maybe a new price, which replace the ones first asked for.
-            return {**proposal, "startTime": session.startTime, "endTime": session.endTime, "price": session.price,
-                    "session": session.to_dict()}
-        return jsonify({"proposals": [with_session(proposal) for proposal in proposals]}), 200
+        """List this person's sessions; retain the old wrapper for existing dashboard clients."""
+        sessions = [session.to_dict() for session in dao.list_for_user(user_id)]
+        legacy_items = [{**session, "session": session} for session in sessions]
+        return jsonify({"sessions": sessions, "proposals": legacy_items}), 200
 
     @app.route('/sessions/<session_id>', methods=['GET'])
     def get_session(session_id):
