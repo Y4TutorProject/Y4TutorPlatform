@@ -1,7 +1,9 @@
 from flask import Blueprint, g, jsonify, request
 import uuid
 from flask import current_app
+from pymongo.errors import DuplicateKeyError, PyMongoError
 from models.Proposal import Proposal
+from request_proposal_service import ProposalTransitionError
 from request_auth import dashboard_user
 from app_logger import get_logger
 
@@ -33,9 +35,54 @@ def send_proposal():
         return jsonify({"error": "Cannot send proposal for this request"}), 400
 
 
-    proposal = request_service.send_proposal(requestId, tutor_id=user["user_id"])
+    try:
+        proposal = request_service.send_proposal(requestId, tutor_id=user["user_id"])
+    except ProposalTransitionError as e:
+        return jsonify(error=e.message), e.status_code
+    except DuplicateKeyError:
+        return jsonify(error="Proposal already sent for this request."), 409
+    except PyMongoError:
+        current_app.logger.exception("Proposal creation failed")
+        return jsonify(error="Proposal service unavailable. Please retry."), 503
 
     return jsonify(proposal), 201
+
+
+def transition_response(transition, *args):
+    """Handle the transition of a proposal and return an appropriate response."""
+    try:
+        return jsonify(transition(*args)), 200
+    except ProposalTransitionError as e:
+        return jsonify(error=e.message), e.status_code
+    except PyMongoError:
+        current_app.logger.exception("Proposal transition failed")
+        return jsonify(error="Proposal update unavailable. Please retry."), 503
+
+
+@bp.route('/<proposal_id>/select', methods=['POST'])
+@dashboard_user
+def select_proposal(proposal_id):
+    """Select a tutor's proposal for the logged-in student's request."""
+    user = g.request_user
+    if "student" not in user["roles"]:
+        return jsonify(error="Student role required."), 403
+    return transition_response(
+        current_app.config["request_proposal_service"].select_proposal,
+        proposal_id, user["user_id"], user["college_id"],
+    )
+
+
+@bp.route('/<proposal_id>/decline', methods=['POST'])
+@dashboard_user
+def decline_proposal(proposal_id):
+    """Decline the selection of the logged-in tutor's proposal."""
+    user = g.request_user
+    if "tutor" not in user["roles"]:
+        return jsonify(error="Tutor role required."), 403
+    return transition_response(
+        current_app.config["request_proposal_service"].decline_proposal,
+        proposal_id, user["user_id"], user["college_id"],
+    )
     
 
 @bp.route('/withdraw_proposal', methods=['POST'])
@@ -63,6 +110,8 @@ def withdraw_proposal():
         request_service.withdraw_proposal(proposal_id, user["user_id"]) 
         current_app.logger.info("Proposal withdrawn successfully: %s", proposal_id)
         return jsonify({"message": "Proposal withdrawn successfully"}), 200
+    except ProposalTransitionError as e:
+        return jsonify(error=e.message), e.status_code
     except Exception as e:
         current_app.logger.error("Error withdrawing proposal: %s", e)
         return jsonify({"error": "Error withdrawing proposal"}), 500
@@ -85,10 +134,17 @@ def my_proposals():
         return jsonify({"error": "Error getting proposals"}), 500
 
 @bp.route('/<request_id>', methods=['GET'])
+@dashboard_user
 def get_proposals_by_request(request_id):
     """Get all proposals for a specific tutoring request."""
     request_proposal_service = current_app.config["request_proposal_service"]
     try:
+        user = g.request_user
+        tutoring_request = request_proposal_service.get_request_by_id(request_id)
+        if ("student" not in user["roles"] or not tutoring_request
+                or tutoring_request.get("studentId") != user["user_id"]
+                or tutoring_request.get("collegeId") != user["college_id"]):
+            return jsonify(error="Request not found."), 404
         proposals = request_proposal_service.get_proposals_by_request_id(request_id)
         return jsonify(proposals), 200
     except Exception as e:

@@ -26,7 +26,8 @@ def create_request():
     if not isinstance(request_data, dict):
         return jsonify(error="JSON object required."), 400
     allowed = {"moduleId", "description", "preferredTime", "location", "budget"}
-    if set(request_data) - (allowed | {"studentId", "collegeId"}):
+    if set(request_data) - (allowed | {"studentId", "collegeId"
+    }):
         return jsonify(error="Unsupported request fields."), 400
     if (request_data.get("studentId", user["user_id"]) != user["user_id"]
             or request_data.get("collegeId", user["college_id"]) != user["college_id"]):

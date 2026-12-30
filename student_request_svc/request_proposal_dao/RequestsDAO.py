@@ -1,5 +1,7 @@
 import os
 
+from models.timestamps import utc_now
+
 class MongoRequestsDAO:
     def __init__(self,uri=None, db_name=None, collection_name="requests"):
         from pymongo import MongoClient
@@ -30,6 +32,29 @@ class MongoRequestsDAO:
             {"_id": nonce, "expiresAt": expires_at}
         )
 
+    def run_transaction(self, callback):
+        """Run callback(session) atomically, retrying transient failures."""
+        from pymongo import ReadPreference
+        from pymongo.read_concern import ReadConcern
+        from pymongo.write_concern import WriteConcern
+
+        with self.client.start_session() as session:
+            return session.with_transaction(
+                callback,
+                read_concern=ReadConcern("snapshot"),
+                write_concern=WriteConcern("majority"),
+                read_preference=ReadPreference.PRIMARY,
+            )
+
+    def find_request(self, request_id, session):
+        return self.collection.find_one({"id": request_id}, {"_id": 0}, session=session)
+
+    def transition_request(self, query, update_fields, session):
+        result = self.collection.update_one(
+            query, {"$set": {**update_fields, "updatedAt": utc_now()}}, session=session
+        )
+        return result.matched_count == 1
+
     def create_request(self, request):
         return self.collection.insert_one(request.to_dict())
 
@@ -37,7 +62,9 @@ class MongoRequestsDAO:
         return self.collection.find_one({"id": id}, {"_id": 0})
 
     def update_request(self, id, update_fields):
-        return self.collection.update_one({"id": id}, {"$set": update_fields})
+        return self.collection.update_one(
+            {"id": id}, {"$set": {**update_fields, "updatedAt": utc_now()}}
+        )
 
     def delete_request(self, id):
         return self.collection.delete_one({"id": id})
@@ -66,7 +93,7 @@ class MongoRequestsDAO:
                 "id": request_id, "studentId": student_id, "collegeId": college_id,
                 "status": {"$nin": ["Accepted", "Cancelled"]},
             },
-            {"$set": update_fields},
+            {"$set": {**update_fields, "updatedAt": utc_now()}},
             projection={"_id": 0},
             return_document=ReturnDocument.AFTER,
         )
