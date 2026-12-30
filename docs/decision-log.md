@@ -514,3 +514,26 @@ again in the request service, or publish a request-created event.
 claims, and authentication requires MongoDB to record nonces. Tutor reads
 depend on LMS availability. Notifications are best-effort; publishing events
 and completing proposal workflows remain future work.
+
+## 043 - Student requests shared secret for dashboard verification
+
+**Date:** 2026-12-29
+
+**Decision:** The student_request_svc uses a shared secret to verify requests coming from the dashboard. The dashboard signs requests with this secret, and the service checks it before processing any student tutoring request.
+
+**Why:** Ensures that only the dashboard can create or modify student tutoring requests, maintaining the integrity and security of the service.
+
+**Other options:** Relying solely on signed JWTs from the dashboard, or using a more complex OAuth flow.
+
+**Trade-off:** Adds a shared secret to manage and rotate, but simplifies verification and keeps the service secure without complex authentication flows.
+
+## 044 - Handle proposal transition errors in student request service
+**Date:** 2026-12-29
+
+**Decision:** The student_request_svc will handle errors that occur during proposal transitions by logging the error, notifying the relevant parties, and ensuring the system remains in a consistent state. The service will not automatically retry failed transitions but will provide mechanisms for manual intervention and retry.
+
+**Why:** Proposal transitions are critical to maintaining the integrity of tutoring requests and sessions. Handling errors explicitly ensures that failures are visible and can be addressed without corrupting the state of the system.
+
+**Other options:** Automatically retrying failed transitions, or rolling back related changes in other services.
+
+**Trade-off:** Adds complexity to error handling and requires monitoring and manual intervention, but prevents silent failures and maintains system consistency.
