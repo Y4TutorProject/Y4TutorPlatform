@@ -5,6 +5,7 @@ from urllib.error import HTTPError, URLError
 import pytest
 
 from dashboard_svc.app import create_app
+from  dashboard_svc.matching import ranking_score
 
 
 @pytest.fixture(autouse=True)
@@ -530,10 +531,8 @@ def test_a_much_better_match_stays_ahead_of_good_reviews(frontend, monkeypatch, 
     (50, {"count": 5, "average": 1.0}, 45),
 ])
 def test_ranking_score(similarity, rating, expected):
-    from matching import ranking_score
     assert ranking_score(similarity, rating) == pytest.approx(expected)
 
 
 def test_one_review_moves_a_tutor_less_than_two_points():
-    from matching import ranking_score
     assert ranking_score(50, {"count": 1, "average": 5.0}) - 50 < 2

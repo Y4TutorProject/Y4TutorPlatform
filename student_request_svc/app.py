@@ -4,13 +4,13 @@ import os
 from flask import Flask
 from pymongo.errors import PyMongoError
 
-from app_logger import get_logger, init_logging
-from proposals_routes import bp as proposals_bp
-from requests_routes import bp as requests_bp
-from request_proposal_service import RequestProposalService
-from request_proposal_dao.ProposalsDAO import MongoProposalsDAO 
-from request_proposal_dao.RequestsDAO import MongoRequestsDAO
-from session_management import bp as session_bp
+from .app_logger import get_logger, init_logging
+from .proposals_routes import bp as proposals_bp
+from .requests_routes import bp as requests_bp
+from .request_proposal_service import RequestProposalService
+from .request_proposal_dao.ProposalsDAO import MongoProposalsDAO 
+from .request_proposal_dao.RequestsDAO import MongoRequestsDAO
+from .session_management import bp as session_bp
 
 
 def create_app(config=None, requests_dao=None, proposals_dao=None):

@@ -5,7 +5,7 @@ from urllib.request import Request
 
 from flask import current_app
 
-from users_client import session_headers
+from .users_client import session_headers
 
 # How far reviews can move a tutor up or down the list, in match points, and how many reviews it
 # takes to count for half of that (decision 039).

@@ -5,7 +5,7 @@ Attributes:
 status: Pending, Accepted, Rejected, Withdrawn
 createdAt, updatedAt (ISO 8601 UTC strings)
     """
-from timestamps import utc_now
+from student_request_svc.models.timestamps import utc_now
 
 
 class Proposal:

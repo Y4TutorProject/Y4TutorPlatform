@@ -5,10 +5,13 @@ from urllib.parse import quote
 import requests
 from flask import Blueprint, abort, current_app, g, request
 
-from clean_text import clean_deep
-from reviews_client import rating_summaries
-from sessions_client import payments_request, sessions_request
-from users_client import login_required, open_upstream, upstream_request
+from ..clean_text import clean_deep
+try:
+    from ..reviews_client import rating_summaries
+except ImportError:
+    from reviews_client import rating_summaries
+from ..sessions_client import payments_request, sessions_request
+from ..users_client import login_required, open_upstream, upstream_request
 from .messaging import add_chat_usernames
 
 

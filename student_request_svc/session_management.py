@@ -1,10 +1,10 @@
-from flask import Blueprint, app, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 import uuid
 from flask import current_app
-from models.Request import TutoringRequest
-from request_auth import dashboard_user
-from request_proposal_service import ProposalTransitionError
-from app_logger import get_logger
+from .models.Request import TutoringRequest
+from .request_auth import dashboard_user
+from .request_proposal_service import ProposalTransitionError
+from .app_logger import get_logger
 
 bp = Blueprint('session', __name__, url_prefix='/requests/sessions') 
 logger = get_logger()

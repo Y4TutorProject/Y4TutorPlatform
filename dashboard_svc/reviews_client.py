@@ -2,7 +2,10 @@
 import requests
 from flask import current_app
 
-from sessions_client import reviews_request
+try:
+    from .sessions_client import reviews_request
+except ImportError:
+    from sessions_client import reviews_request
 
 
 def rating_summaries(user_ids, role):

@@ -1,6 +1,6 @@
 import os
 
-from models.timestamps import utc_now
+from student_request_svc.models.timestamps import utc_now
 
 class MongoRequestsDAO:
     def __init__(self,uri=None, db_name=None, collection_name="requests"):

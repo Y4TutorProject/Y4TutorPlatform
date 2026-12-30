@@ -4,10 +4,10 @@ from pathlib import Path
 from flask import Flask, g
 from jinja2 import ChoiceLoader, FileSystemLoader
 
-from routes import register_routes
-from routes.account import can_manage_college, is_platform_admin
-from routes.roles import resolve_active_role, switchable_roles
-from users_client import create_opener
+from .routes import register_routes
+from .routes.account import can_manage_college, is_platform_admin
+from .routes.roles import resolve_active_role, switchable_roles
+from .users_client import create_opener
 
 
 from flask_wtf.csrf import CSRFProtect

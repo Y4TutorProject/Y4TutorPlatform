@@ -3,7 +3,7 @@ from urllib.error import HTTPError, URLError
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
-from users_client import login_required, users_api_json_request
+from ..users_client import login_required, users_api_json_request
 from .tutor import needs_teaching_preferences
 
 bp = Blueprint("account", __name__)

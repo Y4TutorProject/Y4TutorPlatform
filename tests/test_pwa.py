@@ -5,7 +5,7 @@ from dashboard_svc.app import create_app
 
 
 def test_pwa_resources_are_public_and_have_correct_scope():
-    client = create_app({'TESTING': True}).test_client()
+    client = create_app({'TESTING': True, 'SECRET_KEY': 'test-key'}).test_client()
     response = client.get('/manifest.webmanifest')
     manifest = json.loads(response.data)
     assert response.mimetype == 'application/manifest+json'

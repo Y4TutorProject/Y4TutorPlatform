@@ -1,11 +1,10 @@
 from flask import Blueprint, g, jsonify, request
-import uuid
 from flask import current_app
 from pymongo.errors import DuplicateKeyError, PyMongoError
-from models.Proposal import Proposal
-from request_proposal_service import ProposalTransitionError
-from request_auth import dashboard_user
-from app_logger import get_logger
+from .models.Proposal import Proposal
+from .request_proposal_service import ProposalTransitionError
+from .request_auth import dashboard_user
+from .app_logger import get_logger
 
 bp = Blueprint('proposals', __name__, url_prefix='/proposals')           
 

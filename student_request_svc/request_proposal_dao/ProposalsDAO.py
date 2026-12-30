@@ -2,8 +2,8 @@ import os
 
 from pymongo import ASCENDING, MongoClient
 
-from models.Proposal import Proposal
-from models.timestamps import utc_now
+from student_request_svc.models.Proposal import Proposal
+from student_request_svc.models.timestamps import utc_now
 
 # rejectedBySelectionId is internal bookkeeping and is never returned to callers.
 PUBLIC_FIELDS = {"_id": 0, "rejectedBySelectionId": 0}

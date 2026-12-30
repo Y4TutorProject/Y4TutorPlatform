@@ -8,8 +8,8 @@ from unittest.mock import Mock, call, patch
 
 from pymongo.errors import PyMongoError
 
-from app import create_app
-from request_proposal_dao.RequestsDAO import MongoRequestsDAO
+from student_request_svc.app import create_app
+from student_request_svc.request_proposal_dao.RequestsDAO import MongoRequestsDAO
 
 
 class DAOInitializationTests(unittest.TestCase):
@@ -65,8 +65,8 @@ class DAOInitializationTests(unittest.TestCase):
         saved_request = requests_dao.create_request.call_args.args[0]
         self.assertEqual(response.json, saved_request.to_dict())
 
-    @patch("app.MongoProposalsDAO")
-    @patch("app.MongoRequestsDAO")
+    @patch("student_request_svc.app.MongoProposalsDAO")
+    @patch("student_request_svc.app.MongoRequestsDAO")
     def test_app_passes_database_config_to_daos(self, requests_class, proposals_class):
         config = {"MONGO_URI": "mongodb://example.test", "MONGO_DB_NAME": "test_db"}
 
@@ -82,7 +82,7 @@ class DAOInitializationTests(unittest.TestCase):
         self.assertIs(app.extensions["requests_dao"], requests_class.return_value)
         self.assertIs(app.extensions["proposals_dao"], proposals_class.return_value)
 
-    @patch("app.get_logger")
+    @patch("student_request_svc.app.get_logger")
     def test_database_failure_is_logged_and_reraised(self, get_logger):
         requests_dao = Mock()
         requests_dao.connect_to_database.side_effect = PyMongoError("connection error")

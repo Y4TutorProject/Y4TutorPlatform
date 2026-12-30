@@ -15,7 +15,7 @@ import hmac
 import requests
 from flask import Blueprint, current_app, jsonify, request
 
-from notification_handler import get_notifications, post_notification
+from ..notification_handler import get_notifications, post_notification
 
 bp = Blueprint("service_notifications", __name__)
 

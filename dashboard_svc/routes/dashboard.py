@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from users_client import login_required
+from ..users_client import login_required
 from .roles import switchable_roles, resolve_active_role
 from .account import _preference_onboarding, can_manage_college, is_platform_admin
 from .admin import render_admin_dashboard

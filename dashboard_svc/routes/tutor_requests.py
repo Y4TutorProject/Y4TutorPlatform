@@ -5,10 +5,10 @@ from urllib.parse import quote
 
 from flask import Blueprint, request, current_app, render_template, g, url_for, redirect, abort, flash, jsonify
 import requests
-from users_client import login_required
+from ..users_client import login_required
 from .sessions import LMS_ERRORS, _student_modules, module_tutor_ids
-from notification_handler import send_create_request_notification, send_proposal_created_notification
-from student_requests_client import student_requests_request
+from ..notification_handler import send_create_request_notification, send_proposal_created_notification
+from ..student_requests_client import student_requests_request
 
 
 

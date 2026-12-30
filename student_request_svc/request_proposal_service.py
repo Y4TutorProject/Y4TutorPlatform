@@ -17,15 +17,15 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from models.ProposalStatus import ProposalStatus
-from models.Request import TutoringRequest
-from models.Proposal import Proposal
-from models.timestamps import utc_now
-from app_logger import get_logger
+
+from .models.ProposalStatus import ProposalStatus
+from .models.Request import TutoringRequest
+from .models.Proposal import Proposal
+from .models.timestamps import utc_now
+from .app_logger import get_logger
 
 logger = get_logger(__name__)
 
-# preferredTime comes from a datetime-local input, so it has no timezone.
 LOCAL_TIMEZONE = ZoneInfo("Europe/Dublin")
 SESSION_LENGTH = timedelta(minutes=60)
 DEFAULT_PRICE_CENTS = 2000

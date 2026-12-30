@@ -16,7 +16,7 @@ Attributes:
     createdAt (str, optional): ISO 8601 UTC time the request was created.
     updatedAt (str, optional): ISO 8601 UTC time the request was last updated.
 """
-from models.timestamps import utc_now
+from .timestamps import utc_now
 
 
 class TutoringRequest:

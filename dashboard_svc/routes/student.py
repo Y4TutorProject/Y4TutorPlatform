@@ -4,10 +4,10 @@ from urllib.parse import quote
 
 from flask import Blueprint, abort, current_app, g, redirect, render_template, request
 
-from clean_text import clean_deep
-from matching import get_similarity_scores, ranking_score
-from reviews_client import rating_summaries
-from users_client import login_required, open_upstream, upstream_request
+from ..clean_text import clean_deep
+from ..matching import get_similarity_scores, ranking_score
+from ..reviews_client import rating_summaries
+from ..users_client import login_required, open_upstream, upstream_request
 
 
 bp = Blueprint("student", __name__)

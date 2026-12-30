@@ -2,8 +2,8 @@ from flask import current_app, json, render_template
 from urllib.parse import quote
 from urllib.error import URLError
 import requests
-from clean_text import clean_deep
-from users_client import login_required, open_upstream, upstream_request
+from ..clean_text import clean_deep
+from ..users_client import open_upstream, upstream_request
 
 
 def render_tutor_dashboard(user, can_manage_college):

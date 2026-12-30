@@ -1,7 +1,7 @@
 from flask import Blueprint, abort, g
 
-from sessions_client import payments_request
-from users_client import login_required
+from ..sessions_client import payments_request
+from ..users_client import login_required
 from .sessions import _call, _json_body
 from .tutor import is_tutor
 

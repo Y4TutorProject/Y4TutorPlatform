@@ -1,9 +1,9 @@
 from flask import Blueprint, g, jsonify, request
 import uuid
 from flask import current_app
-from models.Request import TutoringRequest
-from request_auth import dashboard_user
-from app_logger import get_logger
+from .models.Request import TutoringRequest
+from .request_auth import dashboard_user
+from .app_logger import get_logger
 
 bp = Blueprint('student_request', __name__) 
 

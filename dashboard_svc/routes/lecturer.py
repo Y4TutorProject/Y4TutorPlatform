@@ -4,8 +4,8 @@ from urllib.error import HTTPError, URLError
 
 from flask import abort, redirect, render_template
 
-from clean_text import clean_deep
-from users_client import open_upstream, upstream_request
+from ..clean_text import clean_deep
+from ..users_client import open_upstream, upstream_request
 
 
 def render_lecturer_dashboard(user, can_manage_college, modules=None):
