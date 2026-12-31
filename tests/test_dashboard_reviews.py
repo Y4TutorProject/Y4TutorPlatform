@@ -44,7 +44,7 @@ class Services:
 @pytest.fixture
 def services(monkeypatch):
     services = Services()
-    monkeypatch.setattr("routes.reviews.reviews_request", services.reviews)
+    monkeypatch.setattr("dashboard_svc.routes.reviews.reviews_request", services.reviews)
     return services
 
 

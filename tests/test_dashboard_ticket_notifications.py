@@ -9,8 +9,6 @@ import mongomock
 import pytest
 import requests
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dashboard_svc"))
-
 from dashboard_svc.app import create_app
 
 
@@ -70,7 +68,7 @@ def dashboard(monkeypatch):
 def sent(monkeypatch):
     calls = []
     monkeypatch.setattr(
-        "routes.help_tickets.send_ticket_update_notification",
+        "dashboard_svc.routes.help_tickets.send_ticket_update_notification",
         lambda *args, **kwargs: calls.append((args, kwargs)),
     )
     return calls
@@ -97,7 +95,7 @@ def test_notification_center_renders_service_response(dashboard, monkeypatch, it
         assert allow_redirects is False
         return Response()
 
-    monkeypatch.setattr("notification_handler.requests.get", get)
+    monkeypatch.setattr("dashboard_svc.notification_handler.requests.get", get)
     response = client.get("/notification-center")
 
     assert response.status_code == 200
@@ -127,7 +125,7 @@ def test_notification_center_displays_safe_links_as_cards(dashboard, monkeypatch
         def json(self):
             return {"items": items}
 
-    monkeypatch.setattr("notification_handler.requests.get", lambda *args, **kwargs: Response())
+    monkeypatch.setattr("dashboard_svc.notification_handler.requests.get", lambda *args, **kwargs: Response())
     response = client.get("/notification-center")
 
     assert response.status_code == 200
@@ -145,8 +143,8 @@ def test_notification_center_displays_safe_links_as_cards(dashboard, monkeypatch
 def test_badge_and_mark_read_use_the_authenticated_user(dashboard, monkeypatch):
     _, client, _ = dashboard
     seen = []
-    monkeypatch.setattr("notification_handler.get_unread_count", lambda user_id: seen.append(("count", user_id)) or 3)
-    monkeypatch.setattr("notification_handler.mark_notifications_read", lambda user_id: seen.append(("read", user_id)) or 2)
+    monkeypatch.setattr("dashboard_svc.notification_handler.get_unread_count", lambda user_id: seen.append(("count", user_id)) or 3)
+    monkeypatch.setattr("dashboard_svc.notification_handler.mark_notifications_read", lambda user_id: seen.append(("read", user_id)) or 2)
 
     assert client.get("/notification-unread-count?recipient_id=other").json == {"count": 3}
     assert client.post("/notification-center/read", json={"recipient_id": "other"}).json == {"marked": 2}
@@ -159,8 +157,8 @@ def test_badge_and_mark_read_report_upstream_failure(dashboard, monkeypatch):
     def fail(_):
         raise requests.ConnectionError("unavailable")
 
-    monkeypatch.setattr("notification_handler.get_unread_count", fail)
-    monkeypatch.setattr("notification_handler.mark_notifications_read", fail)
+    monkeypatch.setattr("dashboard_svc.notification_handler.get_unread_count", fail)
+    monkeypatch.setattr("dashboard_svc.notification_handler.mark_notifications_read", fail)
     assert client.get("/notification-unread-count").status_code == 503
     assert client.post("/notification-center/read").status_code == 503
 
@@ -196,8 +194,8 @@ def test_notification_center_read_flow_with_real_notification_service(dashboard,
     def post(url, headers, timeout, allow_redirects):
         return Response(upstream.post(urlsplit(url).path, headers=headers))
 
-    monkeypatch.setattr("notification_handler.requests.get", get)
-    monkeypatch.setattr("notification_handler.requests.post", post)
+    monkeypatch.setattr("dashboard_svc.notification_handler.requests.get", get)
+    monkeypatch.setattr("dashboard_svc.notification_handler.requests.post", post)
 
     assert client.get("/notification-unread-count").json == {"count": 1}
     page = client.get("/notification-center")
