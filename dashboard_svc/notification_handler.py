@@ -173,7 +173,7 @@ def send_create_request_notification(
     student_name,
 ):
     # Imported here because the routes package imports this module.
-    from routes.sessions import module_tutor_ids, _student_modules
+    from .routes.sessions import module_tutor_ids, _student_modules
 
     recipient_ids = [tutor_id for tutor_id in module_tutor_ids(module_id) if tutor_id != actor_id]
     module = _student_modules().get(module_id)
