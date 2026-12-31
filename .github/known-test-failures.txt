@@ -88,5 +88,5 @@
 --deselect=tests/test_suspend_user.py::test_unknown_user_is_404
 --deselect=tests/test_account_settings.py::test_settings_html_is_rendered_only_for_assigned_admin[roles1-college-id-False]
 --deselect=tests/test_notification_body.py
---deslect=tests/test_dashboard_sessions.py
+--desleect=tests/test_dashboard_sessions.py
 
