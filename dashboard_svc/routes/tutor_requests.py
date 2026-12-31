@@ -3,12 +3,14 @@
 from urllib.error import HTTPError
 from urllib.parse import quote
 
-from flask import Blueprint, request, current_app, render_template, g, url_for, redirect, abort, flash
+from flask import Blueprint, request, current_app, render_template, g, url_for, redirect, abort, flash, jsonify
 import requests
-from users_client import login_required
+from ..users_client import login_required
 from .sessions import LMS_ERRORS, _student_modules, module_tutor_ids
-from notification_handler import send_create_request_notification
-from student_requests_client import student_requests_request
+from ..notification_handler import send_create_request_notification, send_proposal_created_notification
+from ..student_requests_client import student_requests_request
+
+
 
 # requests here should be prefixed with /requests
 bp = Blueprint('tutor_requests', __name__, url_prefix='/requests')
@@ -83,6 +85,25 @@ def my_requests():
         module_names=module_names,
         module_error=module_error,
     )
+
+
+@bp.get("/<request_id>/proposals")
+@login_required
+def request_proposals(request_id):
+    if "student" not in g.user.get("roles", []):
+        abort(403)
+    try:
+        response = student_requests_request("GET", f"/proposals/{quote(request_id, safe='')}")
+        if response.status_code == 404:
+            abort(404)
+        response.raise_for_status()
+        proposals = response.json()
+        if not isinstance(proposals, list):
+            raise ValueError("Invalid proposal list")
+        return proposals
+    except (requests.RequestException, ValueError) as error:
+        current_app.logger.warning("Request proposal lookup failed (%s)", type(error).__name__)
+        abort(503)
 
 @bp.route("/create_request", methods=['POST'])
 @login_required
@@ -160,3 +181,172 @@ def delete_request():
         current_app.logger.warning("Failed to delete request: %s - %s : %s", request_id, response.status_code if response else "No response", response.text if response else "No response")
         flash("Failed to delete request. Try again later!", "danger")
     return redirect(url_for('tutor_requests.my_requests'))
+
+                                                             
+@bp.route("/requests/module/<module_id>")
+@login_required
+def get_requests_for_module(module_id):
+    try:
+        response = student_requests_request("GET", f"/requests/module/{quote(module_id, safe='')}")
+        response.raise_for_status()
+        return response.json()
+    except (requests.RequestException, ValueError):
+        current_app.logger.warning("Failed to get requests for module: %s", module_id)
+        return []
+
+
+
+@bp.route("/requests/<request_id>/propose", methods=['POST'])
+@login_required
+def create_proposal(request_id):
+    try:
+        response = student_requests_request(
+            "POST", f"/proposals/create_proposal", {"requestId": request_id}
+        )
+        if response.status_code == 404:
+            flash("Request not found.", "warning")
+        elif response.status_code == 200:
+            flash("Request is not available.", "warning")
+        elif response.status_code == 403:
+            flash("Invalid permission.", "danger")
+        elif response.status_code == 201:
+            # get the requester's id and send a notification
+            request_response = student_requests_request("GET", f"/requests/get_request/{quote(request_id, safe='')}")
+            request_response.raise_for_status()
+            request_data = request_response.json()
+            current_app.logger.info("Retrieved request data: %s", request_data)
+            recipient_id = request_data.get("studentId")
+            send_proposal_created_notification(request_id, g.user["id"], g.user.get("username"), recipient_id)
+            flash("Proposal created successfully.", "success")
+        else:
+            response.raise_for_status()
+            current_app.logger.warning("Failed to create proposal for request: %s - %s : %s", request_id, response.status_code if response else "No response", response.text if response else "No response")
+            flash("Failed to create proposal.", "danger")
+    except (requests.RequestException, ValueError) as e:
+        current_app.logger.warning("Failed to create proposal for request: %s. %s", request_id, str(e))
+        flash("Failed to create proposal.", "danger")
+    return redirect(url_for('dashboard.dashboard'))
+
+
+@bp.route("/requests/proposals/me")
+@login_required
+def get_my_proposals():
+    try:
+        response = student_requests_request("GET", f"/proposals/me")
+        response.raise_for_status()
+        data =  response.json()
+        # for each proposal, use the request ID to fetch additional request details
+        for proposal in data:
+            request_id = proposal.get("requestId")
+            if request_id:
+                try:
+                    request_response = student_requests_request("GET", f"/requests/get_request/{quote(request_id, safe='')}")
+                    request_response.raise_for_status()
+                    proposal["requestDetails"] = request_response.json()
+                except (requests.RequestException, ValueError):
+                    current_app.logger.warning("Failed to get request details for request: %s", request_id)
+        return data
+    except (requests.RequestException, ValueError):
+        current_app.logger.warning("Failed to get proposals for user: %s", g.user["id"])
+        return []
+
+
+@bp.route("/requests/proposals/withdraw/<proposal_id>", methods=["POST"])
+@login_required
+def withdraw_proposal(proposal_id):
+    try:
+        response = student_requests_request("POST", "/proposals/withdraw_proposal", {"proposalId": proposal_id})
+        if response.status_code == 200:
+            flash("Proposal withdrawn successfully.", "success")
+        else:
+            response.raise_for_status()
+            flash("Failed to withdraw proposal.", "danger")
+    except (requests.RequestException, ValueError) as e:
+        current_app.logger.warning("Failed to withdraw proposal: %s. %s", proposal_id, str(e))
+        flash("Failed to withdraw proposal.", "danger")
+    return redirect(url_for('dashboard.dashboard'))
+
+@bp.route("/request_session", methods=["POST"])
+@login_required
+def request_session():
+    """ student requests a tutoring session, either directly or via a proposal. Expects form data with type, request_id, proposal_id, and details. Returns a redirect to the dashboard with a flash message indicating success or failure. """
+    try:
+        session_type = request.form.get("type")
+        tutor_id = request.form.get("tutorId")
+        startTime = request.form.get("startTime")
+        endTime = request.form.get("endTime")
+        request_id = request.form.get("request_id")
+        proposal_id = request.form.get("proposal_id")
+        details = {
+            "startTime": startTime,
+            "endTime": endTime
+        }
+        body = {
+            "studentId": g.user.get("id"),
+            "type": session_type,
+            "tutorId": tutor_id,
+            "request_id": request_id,
+            "proposal_id": proposal_id,
+            "details": details
+        }
+        current_app.logger.info("Requesting session with details: %s", body)
+
+        response = student_requests_request("POST", "/requests/sessions/request_session", body)
+        if response.status_code == 201:
+            current_app.logger.info("Session requested successfully for tutor: %s", tutor_id)
+            flash("Session requested successfully. The tutor will be notified.", "success")
+        else:
+            current_app.logger.warning("Failed to request session for tutor: %s", tutor_id)
+            response.raise_for_status()
+            flash("Failed to request session.", "danger")
+    except (requests.RequestException, ValueError) as e:
+        current_app.logger.warning("Failed to request session: %s. %s", request_id, str(e))
+        flash("Failed to request session.", "danger")
+    return redirect(url_for('tutor_requests.my_requests'))
+
+@bp.route("/session_requests/", defaults={'status': None}, methods=["GET"])
+@bp.route("/session_requests/<status>", methods=["GET"])
+@login_required
+def session_requests(status):
+    try:
+        url = "/requests/sessions/tutor_session_requests/"
+        if status:
+            url += status
+        response = student_requests_request("GET", url)
+        if response.status_code == 200:
+            session_requests = response.json()
+            return jsonify(session_requests), 200
+        else:
+            response.raise_for_status()
+            return jsonify({"error": "Failed to fetch session requests."}), 500
+    except (requests.RequestException, ValueError) as e:
+        current_app.logger.warning("Failed to fetch session requests: %s", str(e))
+        return jsonify({"error": "Failed to fetch session requests."}), 500
+
+@bp.route("/accept_session", methods=["POST"])
+@login_required
+def accept_session():
+    try:
+        if "tutor" not in g.user.get("roles", []):
+            flash("Only tutors can accept sessions.", "danger")
+            return redirect(url_for('tutor_requests.dashboard'))
+        request_id = request.form.get("request_id")
+        proposal_id = request.form.get("proposal_id")
+        body = {
+            "request_id": request_id,
+            "proposal_id": proposal_id
+        }
+        response = student_requests_request("POST", "/requests/sessions/accept_session", body)
+        if response.status_code == 200:
+            flash("Session accepted successfully.", "success")
+        else:
+            try:
+                reason = response.json().get("error", "")
+            except (ValueError, AttributeError):
+                reason = ""
+            current_app.logger.warning("Failed to accept session (%s): %s", response.status_code, reason)
+            flash(f"Failed to accept session. {reason}".strip(), "danger")
+    except (requests.RequestException, ValueError) as e:
+        current_app.logger.warning("Failed to accept session: %s", str(e))
+        flash("Failed to accept session.", "danger")
+    return redirect(url_for('dashboard.dashboard'))

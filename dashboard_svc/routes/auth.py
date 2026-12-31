@@ -1,7 +1,7 @@
 import requests
 from flask import Blueprint, g, redirect, render_template
 
-from users_client import login_required
+from ..users_client import login_required
 from .account import _preference_onboarding
 
 bp = Blueprint("auth", __name__)

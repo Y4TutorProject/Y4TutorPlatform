@@ -67,9 +67,9 @@ def test_dashboard_notifies_other_chat_member_after_callback(dashboard, monkeypa
     def send_notification(**kwargs):
         notification_calls.append(kwargs)
 
-    monkeypatch.setattr("routes.messaging.messaging_post", messaging_post)
+    monkeypatch.setattr("dashboard_svc.routes.messaging.messaging_post", messaging_post)
     monkeypatch.setattr(
-        "routes.messaging.send_new_message_notification",
+        "dashboard_svc.routes.messaging.send_new_message_notification",
         send_notification,
     )
 
@@ -98,7 +98,7 @@ def test_dashboard_does_not_notify_for_a_chat_the_user_does_not_have(
     notifications = []
 
     monkeypatch.setattr(
-        "routes.messaging.messaging_post",
+        "dashboard_svc.routes.messaging.messaging_post",
         lambda *args: SimpleNamespace(
             ok=True,
             status_code=200,
@@ -106,7 +106,7 @@ def test_dashboard_does_not_notify_for_a_chat_the_user_does_not_have(
         ),
     )
     monkeypatch.setattr(
-        "routes.messaging.send_new_message_notification",
+        "dashboard_svc.routes.messaging.send_new_message_notification",
         lambda **kwargs: notifications.append(kwargs),
     )
 

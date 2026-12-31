@@ -8,10 +8,45 @@
 {% endblock %}
 {% block dashboard_content %}
 <header class="dashboard-heading">
-  <h1>Tutor Dashboard</h1>
+  <h1>Your Tutor Dashboard</h1>
 </header>
-{# Placeholder for testing session requests until the tutor dashboard is designed. #}
-<p class="sessions-placeholder"><strong>Placeholder for testing.</strong> The finished tutor dashboard will replace this page.</p>
+
+{% for category, message in get_flashed_messages(with_categories=true) %}
+<p class="alert alert-{{ category }}" role="status">{{ message }}</p>
+{% endfor %}
+
+<div class="view-toggle" data-active="requests" role="group" aria-label="Dashboard view">
+  <button type="button" id="view-requests-btn" aria-pressed="true" aria-controls="requests-section">Requests</button>
+  <button type="button" id="view-proposals-btn" aria-pressed="false" aria-controls="proposals-section">Proposals</button>
+</div>
+
+<div class="dashboard-view" id="requests-section">
+  {% include "request-proposal/_view_requests.html" %}
+</div>
+<div class="dashboard-view" id="proposals-section" hidden>
+  {% include "request-proposal/_view_proposals.html" %}
+</div>
+
+<script>
+  (() => {
+    const toggle = document.querySelector(".view-toggle");
+    const views = ["requests", "proposals"];
+
+    function show(active) {
+      toggle.dataset.active = active;
+      views.forEach((view) => {
+        const selected = view === active;
+        document.getElementById(`${view}-section`).hidden = !selected;
+        document.getElementById(`view-${view}-btn`).setAttribute("aria-pressed", selected);
+      });
+    }
+
+    views.forEach((view) => {
+      document.getElementById(`view-${view}-btn`).addEventListener("click", () => show(view));
+    });
+  })();
+</script>
+
 {% with session_role = "tutor" %}{% include "_sessions.html" %}{% endwith %}
 {% include "_payouts.html" %}
 {% endblock %}

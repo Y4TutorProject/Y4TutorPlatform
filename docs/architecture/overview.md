@@ -106,7 +106,7 @@ The college service owns academic courses and modules. The LMS service stores im
 
 The dashboard signs backend requests to messaging with `DASHBOARD_SHARED_SECRET`. Messaging uses its own session cookie and checks that a user belongs to the chat.
 
-The sessions and reviews services also require requests signed with `DASHBOARD_SHARED_SECRET`. It signs the events it sends to reviews and payments with a separate `EVENTS_SHARED_SECRET`.
+The sessions and reviews services also require dashboard requests signed with `DASHBOARD_SHARED_SECRET`. `student_request_svc` signs session creation requests to `sessions_svc` with a separate `STUDENT_REQUESTS_SHARED_SECRET`; sessions signs the events it sends to reviews and payments with `EVENTS_SHARED_SECRET`.
 
 Services that file reports with the moderation service sign them with `MODERATION_SHARED_SECRET`. Moderation uses the same secret to ask the sessions service to cancel sessions.
 

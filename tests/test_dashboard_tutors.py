@@ -5,6 +5,7 @@ from urllib.error import HTTPError, URLError
 import pytest
 
 from dashboard_svc.app import create_app
+from  dashboard_svc.matching import ranking_score
 
 
 @pytest.fixture(autouse=True)
@@ -15,7 +16,7 @@ def ratings(monkeypatch):
     def summaries(user_ids, role):
         answer["asked"].append((list(user_ids), role))
         return answer["value"]
-    monkeypatch.setattr("routes.student.rating_summaries", summaries)
+    monkeypatch.setattr("dashboard_svc.routes.student.rating_summaries", summaries)
     return answer
 
 
@@ -34,6 +35,18 @@ def frontend(monkeypatch):
 
 def json_response(data):
     return BytesIO(json.dumps(data).encode())
+
+
+def test_tutor_module_response_is_mapped_for_dashboard(frontend, monkeypatch):
+    from dashboard_svc.routes.tutor import get_modules_for_tutor
+
+    app, _ = frontend
+    monkeypatch.setattr("dashboard_svc.routes.tutor.open_upstream", lambda _: json_response({
+        "modules": [{"id": "module-1", "display_name": "Web & SQL"}],
+    }))
+    with app.test_request_context("/dashboard", headers={"Cookie": "tutor_session=signed-session"}):
+        assert get_modules_for_tutor("tutor-1") == [
+            {"module_id": "module-1", "module_name": "Web & SQL"}]
 
 
 def test_student_dashboard_renders_sidebar_and_tutor_area(frontend, monkeypatch):
@@ -361,7 +374,7 @@ def test_message_tutor_rejects_self_chat_before_calling_messaging(frontend, monk
         json_response({'user': {'id': 'me', 'username': 'Me', 'email_verified': True}}))
     def unexpected(*args, **kwargs):
         pytest.fail('A self-chat must never reach messaging.')
-    monkeypatch.setattr('routes.messaging.messaging_post', unexpected)
+    monkeypatch.setattr('dashboard_svc.routes.messaging.messaging_post', unexpected)
     response = client.get('/getmessages?user_id=me&username=Me')
     assert response.status_code == 400
     assert 'You cannot message yourself.' in response.text
@@ -381,7 +394,7 @@ def test_message_tutor_opens_another_users_chat(frontend, monkeypatch):
     def messaging(client, path, payload):
         calls.append((path,payload))
         return Reply({'chatId':'chat-1'} if path=='/mychats/new' else {'chats':[]})
-    monkeypatch.setattr('routes.messaging.messaging_post', messaging)
+    monkeypatch.setattr('dashboard_svc.routes.messaging.messaging_post', messaging)
     response=client.get('/getmessages?user_id=another-tutor&username=Tutor')
     assert response.status_code==200
     assert 'data-open-chat-id="chat-1"' in response.text
@@ -422,7 +435,7 @@ def test_conversations_show_current_usernames(frontend, monkeypatch, path):
         ]})
 
     monkeypatch.setattr(app.extensions["users_opener"], "open", upstream)
-    monkeypatch.setattr("routes.messaging.messaging_post", messaging)
+    monkeypatch.setattr("dashboard_svc.routes.messaging.messaging_post", messaging)
     response = client.get(path)
 
     assert response.status_code == 200
@@ -449,7 +462,7 @@ def test_conversations_report_username_lookup_failure(frontend, monkeypatch):
             return {"chats": [{"chatId": "chat-1", "otherUserId": "tutor-1"}]}
 
     monkeypatch.setattr(app.extensions["users_opener"], "open", upstream)
-    monkeypatch.setattr("routes.messaging.messaging_post", lambda *args: Reply())
+    monkeypatch.setattr("dashboard_svc.routes.messaging.messaging_post", lambda *args: Reply())
     response = client.get("/messages")
 
     assert response.status_code == 502
@@ -518,10 +531,8 @@ def test_a_much_better_match_stays_ahead_of_good_reviews(frontend, monkeypatch, 
     (50, {"count": 5, "average": 1.0}, 45),
 ])
 def test_ranking_score(similarity, rating, expected):
-    from matching import ranking_score
     assert ranking_score(similarity, rating) == pytest.approx(expected)
 
 
 def test_one_review_moves_a_tutor_less_than_two_points():
-    from matching import ranking_score
     assert ranking_score(50, {"count": 1, "average": 5.0}) - 50 < 2

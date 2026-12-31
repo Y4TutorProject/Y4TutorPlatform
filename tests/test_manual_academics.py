@@ -85,11 +85,21 @@ def test_manual_tutor_assignment_and_removal_affect_lookup(setup_manual):
     _, modules = create_catalog(s)
     assign(s, s['student'], modules[0])
     assigned = assign(s, s['tutor'], modules[0], role='tutor').json['assignment']
+    s['actor'](s['tutor'].id)
+    memberships = s['lms'].application.extensions['lms_database'].module_memberships
+    memberships.insert_one({'college_id': s['id'], 'user_id': str(s['tutor'].id),
+                            'module_id': modules[0]['id'], 'roles': ['tutor']})
+    assert s['lms'].get('/tutors/me/modules').json == {
+        'modules': [{'id': modules[0]['id'], 'display_name': modules[0]['name']}]}
+    memberships.delete_one({'college_id': s['id'], 'user_id': str(s['tutor'].id),
+                            'module_id': modules[0]['id']})
     s['actor'](s['student'].id)
     path = f"/students/me/modules/{modules[0]['id']}/tutors"
     assert s['lms'].get(path).json['tutor_ids'] == [str(s['tutor'].id)]
     s['actor'](s['admin']['id'])
     assert s['college'].delete(s['base'] + '/assignments/' + assigned['id'], headers=s['headers']).status_code == 200
+    s['actor'](s['tutor'].id)
+    assert s['lms'].get('/tutors/me/modules').json == {'modules': []}
     s['actor'](s['student'].id)
     assert s['lms'].get(path).json['tutor_ids'] == []
 

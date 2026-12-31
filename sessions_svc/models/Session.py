@@ -4,6 +4,7 @@ from datetime import datetime
 class Session:
     def __init__(self, sessionData: dict):
         self.id: str = sessionData['id']
+        self.request_id: str = sessionData['request_id']
         self.tutorId: str = sessionData['tutorId']
         self.studentId: str = sessionData['studentId']
         self.moduleId: str = sessionData['moduleId']
@@ -32,6 +33,7 @@ class Session:
     def to_dict(self):
         return {
             "id": self.id,
+            "request_id": self.request_id,
             "tutorId": self.tutorId,
             "studentId": self.studentId,
             "moduleId": self.moduleId,

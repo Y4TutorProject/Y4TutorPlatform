@@ -5,7 +5,7 @@ from urllib.request import Request
 
 from flask import Blueprint, abort, current_app, g, redirect, render_template
 
-from users_client import login_required, open_upstream, upstream_request
+from ..users_client import login_required, open_upstream, upstream_request
 from .account import is_platform_admin
 
 bp = Blueprint("platform", __name__)

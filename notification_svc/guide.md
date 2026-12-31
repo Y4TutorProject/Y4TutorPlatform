@@ -67,7 +67,7 @@ for tutor approval messages.
 | Session reminder | `Reminder: the session for {student_name} with {tutor_name} is on {session_date} at {session_time}.` | `student_name`, `tutor_name`, `session_date`, `session_time` |
 | New message | `{actor_name} sent you a message: {link}` | `actor_name` |
 | Tutoring request | `{student_name} requested tutoring in {module_name}. View request here: {link}` | `request_id`, `student_name`, `module_name` |
-| Tutoring proposal | `{tutor_name} proposed a tutoring session for {module_name} on {session_date} at {session_time}.` | `tutor_name`, `module_name`, `session_date`, `session_time` |
+| Tutoring proposal | `{tutor_name} proposed a tutoring session for your request {request_id}. View proposal here: {link}` | `tutor_name`, `module_name`, `session_date`, `session_time`, `request_id`, `link` |
 | Tutoring proposal accepted | `{student_name} accepted your tutoring proposal for {module_name}.` | `student_name`, `module_name` |
 | Ticket updated | `An update has been made to your ticket. View more information here: {link}` | `link` |
 

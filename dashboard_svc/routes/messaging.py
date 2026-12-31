@@ -14,9 +14,9 @@ from flask import (
     request,
 )
 
-from messaging_client import forward_messaging_cookie, messaging_post
-from notification_handler import send_new_message_notification
-from users_client import login_required, open_upstream, upstream_request
+from ..messaging_client import forward_messaging_cookie, messaging_post
+from ..notification_handler import send_new_message_notification
+from ..users_client import login_required, open_upstream, upstream_request
 
 
 bp = Blueprint("messaging", __name__)

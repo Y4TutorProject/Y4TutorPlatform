@@ -2,8 +2,8 @@
 signed, with the signed-in person as the reviewer, so nobody can review as someone else."""
 from flask import Blueprint, g, request
 
-from sessions_client import reviews_request
-from users_client import login_required
+from ..sessions_client import reviews_request
+from ..users_client import login_required
 from .messaging import add_chat_usernames
 from .sessions import _call, _json_body, _path
 

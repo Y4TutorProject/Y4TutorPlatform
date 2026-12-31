@@ -1,42 +1,44 @@
 # Sessions Service
 
-`sessions_svc` stores the sessions students request and the ones that are booked, and
-tells the reviews and payments services when a session is booked, completed or
-cancelled. Scheduling and calendar features build on it under YGPT-34 and YGPT-33.
+`sessions_svc` stores booked tutoring sessions and tells the reviews and payments
+services when a session is booked, completed or cancelled. Proposal and request
+decisions belong to `student_request_svc`, which is the source of new session
+records. Scheduling and calendar features build on it under YGPT-34 and YGPT-33.
 People use it from the [dashboards and Messages](dashboard.md#sessions).
 
 From Docker containers use `http://sessions_svc:5000`. From the host machine use
 `http://localhost:5056`. Through the gateway the API is at `/api/sessions/`.
 
-## Requests
+## Session creation
 
-A request becomes a session only when the student pays:
+The request/proposal owner creates a session after its own workflow decides a
+session should exist, then sends the full record to `POST /internal/sessions`.
+The call is signed with `STUDENT_REQUESTS_SHARED_SECRET` in
+`X-Student-Requests-Signature`. Required fields are `id`, `request_id`,
+`tutorId`, `studentId`, `moduleId`, `startTime`, `endTime`, and `price` (whole
+cents). The service
+normalizes timestamps to UTC, requires a future start, a duration of at most
+eight hours, and a price from €0.50 to €1,000. It always stores the initial
+status as `booked`, regardless of a supplied status.
 
-1. The student asks a tutor for a time, with `POST /proposals`.
-2. The tutor accepts and sets the price. It cannot change after that.
-3. The student pays through the [payments service](payments.md).
-4. Payments calls `/internal/payments/confirm`, which creates the session with the
-   same ID as the request.
+For proposal requests, `student_request_svc` creates the session when the tutor
+accepts. It uses the proposal ID as the session ID, reads `preferredTime` as
+Irish time, books 60 minutes, and charges the student's budget (€20 if none).
+The request and proposal become `Accepted` only after the session is saved.
 
-Confirming checks both accounts again and that the session has not started. If it
-can no longer be booked the answer is `409`, and payments refunds the student.
+The session ID is unique. Repeating the create call with the same ID returns
+the existing session (`200`) without reapplying changes or queueing another
+`session.booked` event; a new session returns `201`.
 
-| Status | Meaning |
-|---|---|
-| `requested` | Waiting for the tutor. It has no price yet |
-| `open` | Accepted, and waiting for the student to pay |
-| `confirmed` | Paid for and booked |
-| `closed` | Turned down or cancelled before payment. `closedBy` is `tutor` or `student` |
-| `failed` | Paid for, but it could no longer be booked |
-
-A request must start in the future and last at most 8 hours. The price must be from €0.50
-to €1,000.
+Payments may call `/internal/payments/confirm` after payment. This endpoint
+only confirms that the session already exists; it does not create it. If the
+upstream service has not created it, the response is `404`.
 
 ## Session record
 
 | Field | Notes |
 |---|---|
-| `id` | UUID, the same as the request |
+| `id` | Unique session ID supplied by `student_request_svc` |
 | `tutorId`, `studentId` | Must be different users |
 | `moduleId` | Module the session is for |
 | `startTime`, `endTime` | UTC timestamps as strings |
@@ -110,42 +112,26 @@ body is empty.
 
 | Method | Path | Result |
 |---|---|---|
-| `POST` | `/proposals` | `201` with the new request, `400` if a field is invalid, or `403`, `409` or `503` from the [account check](#suspended-banned-and-removed-people) |
-| `GET` | `/proposals/<id>` | `200`, or `404` |
-| `POST` | `/proposals/<id>/accept` | `200` with the price set, `400`, `403`, `404`, `409` or `503` |
-| `POST` | `/proposals/<id>/close` | `200`, `403`, `404`, or `409` if it is booked or closed |
-| `GET` | `/users/<id>/sessions` | `200` with their requests, each with its session if it was booked. A booked request has the session's times, which change if it is rescheduled |
+| `GET` | `/users/<id>/sessions` | `200` with their sessions. `sessions` is the current response; `proposals` remains as a compatibility wrapper containing only sessions |
 | `GET` | `/sessions/<id>` | `200`, or `404` |
 | `POST` | `/sessions/<id>/cancel` | `200`, `403`, `404`, or `409` if it started or is not booked |
 | `POST` | `/sessions/<id>/continue` | `200`, `403` unless the student, `404`, or `409` if not waiting for their choice or the time passed |
 | `POST` | `/sessions/<id>/reschedule` | `200`, `400` for a bad time, `403`, `404`, or `409` if not booked, started or held |
 | `POST` | `/sessions/<id>/reschedule/answer` | `200`, `400`, `403` if the asker accepts, `404`, or `409` if nothing is waiting or a higher price is not paid |
 | `POST` | `/test/sessions/<id>/complete` | `200`, `403`, `404`, or `409` if not booked. Only when `DEV_MODE` is on |
-| `POST` | `/internal/payments/confirm` | `201` with the session, `200` if it already exists, `404`, `409` or `503` |
+| `POST` | `/internal/sessions` | `201` with a new session, `200` if its ID already exists, or `400` for invalid session data |
+| `POST` | `/internal/payments/confirm` | `200` if the session already exists, `404` otherwise; does not create a session |
 | `POST` | `/internal/cancel-upcoming` | `200` with the sessions cancelled for a moderation ticket |
 | `POST` | `/internal/payments/reschedule-paid` | `200` with the moved session, also if it already moved, or `409` if it can no longer move |
 | `POST` | `/internal/hold-upcoming` | `200` with the student's held sessions |
 | `POST` | `/internal/release-holds` | `200` with the student's sessions waiting for a choice |
 | `GET` | `/health` | `200` |
 
-The body of an accept, close, cancel, continue or reschedule request has the `userId` of the person asking. Payments
+The body of a cancel, continue or reschedule request has the `userId` of the person asking.
+The session-creation caller signs `/internal/sessions` with
+`STUDENT_REQUESTS_SHARED_SECRET` in `X-Student-Requests-Signature`. Payments
 signs `/internal/payments/confirm` with `EVENTS_SHARED_SECRET` in
 `X-Payments-Signature`.
-
-## Suspended, banned and removed people
-
-When a student sends a request, when the tutor accepts it and before it is booked, the service asks the users API about both people at
-`/internal/users/<user_id>/restrictions`, with `X-College-Sync-Token`.
-
-| Response | When |
-|---|---|
-| `403` | The person asking is suspended, banned, unknown, or a tutor whose status was removed |
-| `409` | The other person is. The message does not say which |
-| `503` | The users API cannot answer, so nothing is saved |
-
-Booking a paid request returns `409` for either person.
-
-Someone whose tutor status was removed can still book as a student.
 
 A suspension keeps sessions that are already booked. After a ban or tutor removal,
 moderation calls `/internal/cancel-upcoming` with `userId`, `ticketId` and
@@ -187,8 +173,8 @@ Shared with the dashboard to sign requests to this service.
 MODERATION_SHARED_SECRET
 Shared with the moderation service to sign requests to cancel, hold and release sessions.
 
-USERS_API_URL, COLLEGE_SYNC_TOKEN
-Users API and service token for checking accounts. Booking returns `503` without them.
+STUDENT_REQUESTS_SHARED_SECRET
+Shared with `student_request_svc` to sign session-creation calls.
 
 DEV_MODE
 Turns on the [test buttons](dashboard.md#session-test-buttons). Keep it off in deployment.

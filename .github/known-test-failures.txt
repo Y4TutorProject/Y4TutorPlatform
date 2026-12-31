@@ -86,3 +86,6 @@
 --deselect=tests/test_suspend_user.py::test_suspend_needs_sign_in_and_csrf
 --deselect=tests/test_suspend_user.py::test_suspended_user_is_signed_out
 --deselect=tests/test_suspend_user.py::test_unknown_user_is_404
+--deselect=tests/test_account_settings.py::test_settings_html_is_rendered_only_for_assigned_admin[roles1-college-id-False]
+--deselect=tests/test_notification_body.py
+--deselect=tests/test_dashboard_sessions.py

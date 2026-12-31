@@ -76,10 +76,10 @@ def services(monkeypatch):
     def summaries(user_ids, role):
         services.ratings_asked.append((list(user_ids), role))
         return services.ratings
-    monkeypatch.setattr("routes.sessions.rating_summaries", summaries)
-    monkeypatch.setattr("routes.sessions.sessions_request", services.sessions)
-    monkeypatch.setattr("routes.sessions.payments_request", services.payments)
-    monkeypatch.setattr("routes.messaging.messaging_post", lambda client, path, payload: ChatReply(
+    monkeypatch.setattr("dashboard_svc.routes.sessions.rating_summaries", summaries)
+    monkeypatch.setattr("dashboard_svc.routes.sessions.sessions_request", services.sessions)
+    monkeypatch.setattr("dashboard_svc.routes.sessions.payments_request", services.payments)
+    monkeypatch.setattr("dashboard_svc.routes.messaging.messaging_post", lambda client, path, payload: ChatReply(
         200, {"chats": [{"chatId": "c1", "otherUserId": "tutor-1", "timestamp": ""}]}))
     return services
 
@@ -299,7 +299,7 @@ def test_payouts_are_only_for_tutors(frontend, services, method, path):
 
 
 def test_tutors_use_their_own_payouts(frontend, services, monkeypatch):
-    monkeypatch.setattr("routes.payouts.payments_request", services.payments)
+    monkeypatch.setattr("dashboard_svc.routes.payouts.payments_request", services.payments)
     services.user = {**TUTOR, "email": "tutor@example.com"}
     frontend.get("/payouts/mine")
     frontend.post("/payouts/setup", json={"tutorId": "someone-else"})

@@ -5,7 +5,7 @@ from dashboard_svc.app import create_app
 
 
 def test_pwa_resources_are_public_and_have_correct_scope():
-    client = create_app({'TESTING': True}).test_client()
+    client = create_app({'TESTING': True, 'SECRET_KEY': 'test-key'}).test_client()
     response = client.get('/manifest.webmanifest')
     manifest = json.loads(response.data)
     assert response.mimetype == 'application/manifest+json'
@@ -43,7 +43,7 @@ def test_gateway_exposes_root_pwa_resources():
 
 def test_all_role_templates_include_mobile_navigation():
     from flask import render_template
-    app = create_app({'TESTING': True})
+    app = create_app({'TESTING': True, 'SECRET_KEY': 'test-secret'})
     for role, template in [('student', 'student_dashboard.html'), ('tutor', 'tutor_dashboard.html'),
                            ('lecturer', 'lecturer_dashboard.html'), ('college_admin', 'admin_dashboard.html')]:
         with app.test_request_context('/dashboard'):

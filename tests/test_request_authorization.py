@@ -8,9 +8,9 @@ import mongomock
 import pytest
 from pymongo.errors import PyMongoError
 
-from app import create_app
-from request_proposal_dao.ProposalsDAO import MongoProposalsDAO
-from request_proposal_dao.RequestsDAO import MongoRequestsDAO
+from student_request_svc.app import create_app
+from student_request_svc.request_proposal_dao.ProposalsDAO import MongoProposalsDAO
+from student_request_svc.request_proposal_dao.RequestsDAO import MongoRequestsDAO
 
 
 @pytest.fixture
@@ -135,6 +135,25 @@ def test_only_owner_can_update_editable_fields_and_open_request(api):
     assert signed(client, "PUT", path, {}, {"location": "Home"}).json["location"] == "Home"
     collection.update_one({"id": "request-1"}, {"$set": {"status": "Accepted"}})
     assert signed(client, "PUT", path, {}, {"location": "Elsewhere"}).status_code == 404
+
+
+def test_request_proposals_are_visible_only_to_owner_in_same_college(api):
+    client, collection = api
+    collection.insert_one({
+        "id": "request-1", "studentId": "student-1", "collegeId": "college-1",
+        "status": "Open",
+    })
+    proposals = client.application.extensions["proposals_dao"].collection
+    proposals.insert_one({"id": "proposal-1", "requestId": "request-1", "tutorId": "tutor-1"})
+    path = "/proposals/request-1"
+
+    assert client.get(path).status_code == 401
+    assert signed(client, "GET", path, {"user_id": "other"}).status_code == 404
+    assert signed(client, "GET", path, {"college_id": "other"}).status_code == 404
+    assert signed(client, "GET", path, {"roles": ["tutor"]}).status_code == 404
+    response = signed(client, "GET", path, {})
+    assert response.status_code == 200
+    assert [proposal["id"] for proposal in response.json] == ["proposal-1"]
 
 
 def test_only_owner_can_delete_open_request_and_its_proposals(api):

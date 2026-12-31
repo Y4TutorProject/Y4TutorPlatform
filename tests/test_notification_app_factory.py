@@ -112,6 +112,59 @@ def test_send_notification_route_passes_service_arguments_by_name():
     }
 
 
+@pytest.mark.parametrize("recipient_email", [None, "provided@example.test"])
+def test_send_notification_route_looks_up_missing_email(monkeypatch, recipient_email):
+    app = create_app(
+        config={"SECRET_KEY": "s" * 32, "DASHBOARD_SHARED_SECRET": "dashboard-secret"},
+        dao=StubStore(),
+    )
+    service = app.extensions["notification_service"]
+    lookups = []
+    sent = []
+    monkeypatch.setattr(service, "email_lookup", lambda user_id: (
+        lookups.append(user_id) or "resolved@example.test"
+    ))
+    monkeypatch.setattr(service, "send_notification", lambda **kwargs: (
+        sent.append(kwargs) or {"id": "notification-1"}
+    ))
+    body = json.dumps({
+        "recipient_id": "student-42", "recipient_role": "student",
+        "recipient_email": recipient_email,
+    }).encode()
+
+    response = app.test_client().post(
+        "/send_notification/session_updated", data=body, headers=signed_headers(body),
+    )
+
+    assert response.status_code == 201
+    assert lookups == (["student-42"] if recipient_email is None else [])
+    assert sent[0]["recipient_email"] == (recipient_email or "resolved@example.test")
+
+
+def test_send_notification_route_reports_failed_email_lookup(monkeypatch):
+    from notification_svc.users_client import UserLookupError
+
+    app = create_app(
+        config={"SECRET_KEY": "s" * 32, "DASHBOARD_SHARED_SECRET": "dashboard-secret"},
+        dao=StubStore(),
+    )
+    service = app.extensions["notification_service"]
+
+    def failed_lookup(user_id):
+        raise UserLookupError("Temporary lookup failure")
+
+    monkeypatch.setattr(service, "email_lookup", failed_lookup)
+    monkeypatch.setattr(service, "send_notification", lambda **kwargs: pytest.fail("Unexpected send"))
+    body = json.dumps({"recipient_id": "student-42", "recipient_role": "student"}).encode()
+
+    response = app.test_client().post(
+        "/send_notification/session_updated", data=body, headers=signed_headers(body),
+    )
+
+    assert response.status_code == 503
+    assert response.json == {"error": "Notification recipient lookup unavailable."}
+
+
 def test_send_notification_route_rejects_missing_recipient_id():
     app = create_app(
         config={

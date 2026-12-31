@@ -6,10 +6,10 @@ from sessions_svc.models.Session import Session
 
 
 class MongoSessionsDAO:
-    """MongoDB access for session proposals and tutoring sessions.
+    """MongoDB access for tutoring sessions.
 
-    A session has the same ID as the proposal it came from. Events waiting to be
-    sent are kept in its `events` list, so they are saved with the change itself.
+    Events waiting to be sent are kept in each session's `events` list, so they
+    are saved with the change itself.
     """
 
     def __init__(self, uri=None, db_name=None, collection_name=None):
@@ -23,7 +23,6 @@ class MongoSessionsDAO:
         self.sessions = self.db[
             collection_name or os.getenv("MONGO_COLLECTION_NAME", "sessions")
         ]
-        self.proposals = self.db["proposals"]
 
     def connect_to_database(self):
         self.client.admin.command("ping")
@@ -38,44 +37,25 @@ class MongoSessionsDAO:
         # For the worker.
         self.sessions.create_index([("status", ASCENDING), ("endTime", ASCENDING)])
         self.sessions.create_index([("events.target", ASCENDING)], sparse=True)
-        self.proposals.create_index([("id", ASCENDING)], unique=True)
-        self.proposals.create_index([("tutorId", ASCENDING), ("startTime", DESCENDING)])
-        self.proposals.create_index([("studentId", ASCENDING), ("startTime", DESCENDING)])
-
-    def add_proposal(self, proposal) -> None:
-        self.proposals.insert_one(dict(proposal))
-
-    def get_proposal(self, proposal_id):
-        return self.proposals.find_one({"id": proposal_id}, {"_id": 0})
-
-    def move_proposal(self, proposal_id, new_status, allowed, **details):
-        """Change a proposal's status if it is one of `allowed`. Returns whether it was."""
-        return self.proposals.update_one(
-            {"id": proposal_id, "status": {"$in": list(allowed)}}, {"$set": {"status": new_status, **details}},
-        ).matched_count == 1
-
-    def list_proposals(self, user_id):
-        """Every proposal this person made or received, latest session first."""
-        return list(self.proposals.find(
-            {"$or": [{"tutorId": user_id}, {"studentId": user_id}]}, {"_id": 0},
-        ).sort("startTime", DESCENDING))
 
     def add_session(self, session, events=()) -> bool:
-        """Add a new session and the events to send. Returns False if it already exists."""
+        """Add a new session and its events. Returns False if its ID already exists."""
         try:
             self.sessions.insert_one({**session.to_dict(), "events": list(events)})
         except DuplicateKeyError:
             return False
         return True
 
-    def get_sessions(self, session_ids):
-        """The sessions with these IDs, by ID."""
-        return {data["id"]: Session(data) for data in self.sessions.find({"id": {"$in": list(session_ids)}})}
-
     def get_session(self, session_id):
         """Retrieve a session by its ID, or None if it doesn't exist."""
         data = self.sessions.find_one({"id": session_id})
         return Session(data) if data else None
+
+    def list_for_user(self, user_id):
+        """All sessions this person teaches or attends, latest start time first."""
+        return [Session(data) for data in self.sessions.find(
+            {"$or": [{"tutorId": user_id}, {"studentId": user_id}]}
+        ).sort("startTime", DESCENDING)]
 
     def list_booked(self, user_id, tutor_only=False):
         """Booked sessions this person is part of, or only the ones they teach."""

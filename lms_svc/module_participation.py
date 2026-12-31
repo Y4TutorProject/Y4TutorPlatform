@@ -21,6 +21,10 @@ class ModuleParticipationStore(ABC):
         """List platform user IDs with an approved tutor role for a module."""
 
     @abstractmethod
+    def modules_for_tutor(self, college_id, user_id):
+        """List module IDs with an approved tutor role for the user."""
+
+    @abstractmethod
     def apply(self, user, module, grade):
         """Submit a module-specific tutor application."""
 
@@ -95,6 +99,12 @@ class ModuleParticipation(ModuleParticipationStore):
             {'college_id': college_id, 'module_id': module_id, 'roles': 'tutor'},
             {'_id': 0, 'user_id': 1})
         return sorted(membership['user_id'] for membership in memberships)
+
+    def modules_for_tutor(self, college_id, user_id):
+        memberships = self.memberships.find(
+            {'college_id': college_id, 'user_id': user_id, 'roles': 'tutor'},
+            {'_id': 0, 'module_id': 1})
+        return sorted(membership['module_id'] for membership in memberships)
 
     def apply(self, user, module, grade):
         now = datetime.now(timezone.utc).isoformat()

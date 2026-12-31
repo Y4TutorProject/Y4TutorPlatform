@@ -161,7 +161,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     // Create a card element for a tutor with their details and messaging option
-    function tutorCard(tutor, module) {
+    function tutorCard(tutor, module, onRequestSession) {
         const card = element("article", "tutor-card");
         const header = element("div", "tutor-card-header");
         const name = tutor.username || "Tutor";
@@ -208,8 +208,8 @@ document.addEventListener("DOMContentLoaded", function () {
         const actions = element("div", "tutor-card-actions");
         const request = element("button", "message-link", "Request session");
         request.type = "button";
-        request.addEventListener("click", () => openSessionRequest(
-            { id: tutor.id, name }, [{ id: module.id, name: module.name }]));
+        request.addEventListener("click", onRequestSession || (() => openSessionRequest(
+            { id: tutor.id, name }, [{ id: module.id, name: module.name }])));
         actions.append(message, request);
         card.append(header, preferences, actions);
         if (tutor.rating && tutor.rating.count) {
@@ -219,6 +219,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
         return card;
     }
+    globalThis.createDashboardTutorCard = tutorCard;
 
     // Add event listeners to module buttons to fetch and display tutors for the selected module
     moduleButtons.forEach(button => {

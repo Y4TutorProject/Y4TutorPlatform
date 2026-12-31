@@ -2,6 +2,7 @@
 import os
 import hmac
 import uuid
+from html import unescape
 
 from flask import Flask, app, jsonify, request
 from pymongo import MongoClient
@@ -168,6 +169,35 @@ def create_app(config=None, database=None, auth_client=None, college_client=None
         if tutors:
             tutors -= auth.removed_tutors(user['college_id'], app.config['COLLEGE_SYNC_TOKEN'])
         return jsonify(tutor_ids=sorted(tutors))
+
+    @app.get("/tutors/me/modules")
+    def current_tutor_modules():
+        user = auth.authenticate(request.cookies.get("tutor_session"), request.headers.get("User-Agent", ""))
+        college_id = user.get('college_id')
+        if not college_id:
+            raise AuthenticationError("Your college is not available.", 404)
+        if user.get('tutor_removed'):
+            return jsonify(modules=[])
+        manual = colleges.get_manual_academic(college_id, user)
+        module_ids = set(participation.modules_for_tutor(college_id, user['id']))
+        module_ids.update(
+            assignment['target_id'] for assignment in manual['assignments']
+            if assignment.get('user_id') == user['id']
+            and assignment['target_type'] == 'module' and assignment['role'] == 'tutor'
+        )
+        if not module_ids:
+            return jsonify(modules=[])
+        connection = sync.connections.get(college_id)
+        catalog = importer.store.get(college_id, connection["provider"], connection["base_url"]) if connection else None
+        modules = {module['id']: module for module in (catalog['modules'] if catalog else [])}
+        modules.update({module['id']: module for module in manual['modules']})
+        if module_ids - modules.keys():
+            app.logger.warning("Tutor module details are missing from the academic catalog")
+            return jsonify(error="Tutor module details are temporarily unavailable."), 503
+        return jsonify(modules=[
+            {'id': module_id, 'display_name': unescape(modules[module_id]['name'])}
+            for module_id in sorted(module_ids)
+        ])
 
     @app.post("/students/me/modules/<module_id>/tutor-application")
     def apply_to_tutor(module_id):

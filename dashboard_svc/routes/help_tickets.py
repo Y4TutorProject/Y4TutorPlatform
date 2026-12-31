@@ -5,8 +5,8 @@ from urllib.parse import quote
 import requests
 from flask import Blueprint, abort, current_app, g, jsonify, redirect, render_template
 
-from notification_handler import send_ticket_update_notification
-from users_client import login_required, open_upstream, upstream_request
+from ..notification_handler import send_ticket_update_notification
+from ..users_client import login_required, open_upstream, upstream_request
 from .account import can_manage_college, is_platform_admin
 from .platform import SignedOut, fetch
 

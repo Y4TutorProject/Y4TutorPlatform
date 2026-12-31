@@ -148,6 +148,23 @@ def send_ticket_update_notification(
     }
     return post_notification(notification_type, payload)
 
+def send_proposal_created_notification(
+    request_id,
+    actor_id,
+    actor_name,
+    recipient_id,
+):
+    payload = {
+        "request_id": request_id,
+        "tutor_name": actor_name
+    }
+    body = {
+        "recipient_id": recipient_id,
+        "recipient_role": "student",
+        "actor_id": actor_id,
+        "payload": payload
+    }
+    return post_notification("tutor_request_created", body)
 
 def send_create_request_notification(
     request_id,
@@ -156,14 +173,14 @@ def send_create_request_notification(
     student_name,
 ):
     # Imported here because the routes package imports this module.
-    from routes.sessions import module_tutor_ids, _student_modules
+    from .routes.sessions import module_tutor_ids, _student_modules
 
     recipient_ids = [tutor_id for tutor_id in module_tutor_ids(module_id) if tutor_id != actor_id]
     module = _student_modules().get(module_id)
     if not module:
         raise ValueError("Invalid module ID")
     payload = {
-        "batch_id": f"tutoring-request-{request_id}",
+        "batch_id": f"tu                     toring-request-{request_id}",
         "recipient_ids": recipient_ids,
         "module_id": module_id,
         "actor_id": actor_id,  
@@ -175,4 +192,5 @@ def send_create_request_notification(
         }
     }
     return post_notification("tutor_request_created", payload, "send_notification_batch")
-    
+
+

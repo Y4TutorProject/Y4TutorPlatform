@@ -3,8 +3,10 @@
 Attributes:
     id, requestId, tutorId
 status: Pending, Accepted, Rejected, Withdrawn
-createdAt, updatedAt
+createdAt, updatedAt (ISO 8601 UTC strings)
     """
+from student_request_svc.models.timestamps import utc_now
+
 
 class Proposal:
     def __init__(self, id, requestId, tutorId, status="Pending", createdAt=None, updatedAt=None):
@@ -12,17 +14,8 @@ class Proposal:
         self.requestId = requestId
         self.tutorId = tutorId
         self.status = status
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt  
-
-    def __post_init__(self):
-        from datetime import datetime
-        if self.createdAt is None:
-            self.createdAt = datetime.now()
-        if self.updatedAt is None:
-            self.updatedAt = datetime.now()
-        else:
-            self.updatedAt = datetime.now()
+        self.createdAt = createdAt or utc_now()
+        self.updatedAt = updatedAt or self.createdAt
 
     def to_dict(self):
         return {

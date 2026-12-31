@@ -33,6 +33,10 @@
 - Added the documentation Actions workflow and Pages deployment configuration.
 - Documented the five-minute limit on tutor role lookups and why it stops dashboard requests timing out.
 
+## 2026-12-29
+
+- Added student request service guide, API reference and decision log entries 043 and 044.
+
 ## 2026-12-28
 
 - Added notifications service guide, API reference and decision log entry.
