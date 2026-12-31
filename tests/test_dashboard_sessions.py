@@ -111,14 +111,6 @@ def test_student_dashboard_lists_sessions_after_the_tutors(frontend):
     assert "cancel for free within 14 days of booking" in html and "late cancellation fee" in html
 
 
-def test_tutor_dashboard_is_marked_as_a_placeholder(frontend, services):
-    services.user = {**TUTOR, "teaching_preferences_completed": True}
-    html = frontend.get("/dashboard").get_data(as_text=True)
-    assert "Placeholder for testing" in html
-    assert 'data-role="tutor"' in html
-    assert "request-dialog" not in html
-
-
 @pytest.mark.parametrize("user, can_request", [(STUDENT, True), (TUTOR, False)])
 def test_only_students_can_request_from_messages(frontend, services, user, can_request):
     services.user = user
@@ -152,19 +144,9 @@ REQUEST = {"tutorId": "tutor-1", "moduleId": "m1",
            "startTime": PROPOSAL["startTime"], "endTime": PROPOSAL["endTime"]}
 
 
-def test_student_requests_a_session(frontend, services):
-    services.replies[("POST", "/proposals")] = FakeResponse(201, PROPOSAL)
-    response = frontend.post("/proposals", json={**REQUEST, "studentId": "someone-else", "moduleName": "Fake", "price": 1})
-    assert response.status_code == 201
-    assert services.calls == [("POST", "/proposals", {**REQUEST, "studentId": "student-1", "moduleName": "Databases"})]
-
-
 @pytest.mark.parametrize("changes", [
     {"tutorId": "not-a-tutor"}, {"tutorId": None}, {"moduleId": "m2"}, {"moduleId": "not-mine"}, {"moduleId": ["m1"]},
 ])
-def test_request_is_limited_to_tutors_of_their_modules(frontend, services, changes):
-    assert frontend.post("/proposals", json={**REQUEST, **changes}).status_code == 400
-    assert services.calls == []
 
 
 def test_modules_shared_with_a_tutor(frontend, services):

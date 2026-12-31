@@ -263,13 +263,14 @@ def test_tutor_without_teaching_preferences_is_sent_to_set_them(frontend):
 
 def test_tutor_with_teaching_preferences_reaches_the_dashboard(frontend):
     client, serve = frontend
-    serve({"roles": ["tutor"], "teaching_preferences_completed": True})
+    serve({ "id": "tutor-id", "roles": ["tutor"], "teaching_preferences_completed": True})
     assert client.get("/dashboard").status_code == 200
 
 
 def test_tutor_account_shows_preferences_for_active_role(frontend):
     client, serve = frontend
     serve({
+        "id": "1234",
         "roles": ["student", "tutor"], "teaching_preferences_completed": True,
         "learning_preferences_completed": True,
         "preferences": {

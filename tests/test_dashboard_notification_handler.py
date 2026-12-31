@@ -69,8 +69,8 @@ def test_create_request_notification_is_sent_to_module_tutors_as_batch(app, monk
         return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {})
 
     monkeypatch.setattr("dashboard_svc.notification_handler.requests.post", post)
-    monkeypatch.setattr("routes.sessions.module_tutor_ids", lambda module_id: ["tutor-1", "student-1"])
-    monkeypatch.setattr("routes.sessions._student_modules", lambda: {"module-1": "Databases"})
+    monkeypatch.setattr("dashboard_svc.routes.sessions.module_tutor_ids", lambda module_id: ["tutor-1", "student-1"])
+    monkeypatch.setattr("dashboard_svc.routes.sessions._student_modules", lambda: {"module-1": "Databases"})
 
     with app.app_context():
         send_create_request_notification("request-1", "module-1", "student-1", "sam")

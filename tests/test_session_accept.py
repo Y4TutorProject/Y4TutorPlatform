@@ -67,7 +67,7 @@ def test_failed_session_leaves_statuses_pending(service, outcome):
 
 
 def test_another_tutor_cannot_accept(service):
-    with patch("request_proposal_service.requests.post") as post, \
+    with patch("student_request_svc.request_proposal_service.requests.post") as post, \
             pytest.raises(ProposalTransitionError):
         service.session_accepted("r1", "p1", "someone-else")
 
