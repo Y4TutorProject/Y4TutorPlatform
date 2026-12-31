@@ -288,9 +288,7 @@ Students and tutors work with sessions inside the pages they already use:
   The student's sessions are listed below the tutors, where they pay or cancel.
 - **Messages:** a student sees **Request session** in the chat heading. If they already have
   a request or an upcoming session with that person, its status is shown instead.
-- **Tutor dashboard:** a list where the tutor sets a price to accept a request, or declines.
-  This is a placeholder for testing, and the page says so. Replace it when the tutor
-  dashboard is designed.
+- **Tutor dashboard:** a list where the tutor views requests from students for their modules, and can accept a request or decline it. Tutor can also view upcoming sessions and their status as well as proposals responses from students.
 
 `dashboard_svc/routes/sessions.py` checks who is asking, and that the tutor is approved for
 the student's module, then calls the [sessions](sessions.md) and [payments](payments.md)
